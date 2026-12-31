@@ -1016,6 +1016,10 @@ pub fn bk_lvo_name(lib_id: u16, lvo: u16) -> str {
         if lvo == 294u16 { return "FindTask" }
         if lvo == 318u16 { return "Wait" }
         if lvo == 324u16 { return "Signal" }
+        if lvo == 120u16 { return "Disable" }
+        if lvo == 126u16 { return "Enable" }
+        if lvo == 132u16 { return "Forbid" }
+        if lvo == 138u16 { return "Permit" }
         if lvo == 168u16 { return "AddIntServer" }
     } else if lib_id == LIB_DOS {
         if lvo == 30u16 { return "Open" }
@@ -1318,10 +1322,11 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_EXEC_BASE, 90u32,  TRAP_EXEC_MAKEFUNCTIONS)
     install_lvo(mut bus, BK_EXEC_BASE, 96u32,  TRAP_EXEC_FINDRESIDENT)
     install_lvo(mut bus, BK_EXEC_BASE, 102u32, TRAP_EXEC_INITRESIDENT)
-    install_lvo(mut bus, BK_EXEC_BASE, 120u32, TRAP_EXEC_FORBID)
-    install_lvo(mut bus, BK_EXEC_BASE, 126u32, TRAP_EXEC_PERMIT)
-    install_lvo(mut bus, BK_EXEC_BASE, 132u32, TRAP_EXEC_DISABLE)
-    install_lvo(mut bus, BK_EXEC_BASE, 138u32, TRAP_EXEC_ENABLE)
+    // Public exec_lib.fd order: Disable, Enable, Forbid, Permit.
+    install_lvo(mut bus, BK_EXEC_BASE, 120u32, TRAP_EXEC_DISABLE)
+    install_lvo(mut bus, BK_EXEC_BASE, 126u32, TRAP_EXEC_ENABLE)
+    install_lvo(mut bus, BK_EXEC_BASE, 132u32, TRAP_EXEC_FORBID)
+    install_lvo(mut bus, BK_EXEC_BASE, 138u32, TRAP_EXEC_PERMIT)
     install_lvo(mut bus, BK_EXEC_BASE, 162u32, TRAP_EXEC_SETINTVECTOR)
     install_lvo(mut bus, BK_EXEC_BASE, 168u32, TRAP_EXEC_ADDINTSERVER)
     install_lvo(mut bus, BK_EXEC_BASE, 174u32, TRAP_EXEC_REMINTSERVER)

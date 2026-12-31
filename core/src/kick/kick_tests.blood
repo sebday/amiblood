@@ -116,6 +116,28 @@ test "Bloodstart MsgPort PutMsg GetMsg round trip" {
     assert m.cpu.d[0u64] == 0u32
 }
 
+test "Bloodstart exec Disable Enable Forbid and Permit use the public LVO order" {
+    let m = kick_boot()
+    // exec_lib.fd: Disable -120, Enable -126, Forbid -132, Permit -138.
+    assert m.bus.read32(BK_EXEC_BASE - 120u32 + 2u32) == trap_stub_addr(TRAP_EXEC_DISABLE)
+    assert m.bus.read32(BK_EXEC_BASE - 126u32 + 2u32) == trap_stub_addr(TRAP_EXEC_ENABLE)
+    assert m.bus.read32(BK_EXEC_BASE - 132u32 + 2u32) == trap_stub_addr(TRAP_EXEC_FORBID)
+    assert m.bus.read32(BK_EXEC_BASE - 138u32 + 2u32) == trap_stub_addr(TRAP_EXEC_PERMIT)
+    let master = m.bus.custom.intena & INT_MASTER
+    assert master != 0u16
+    let _ = exec_trap(TRAP_EXEC_FORBID, mut m.cpu, mut m.bus)
+    assert m.bus.bk.disable_cnt == 0i32
+    assert (m.bus.custom.intena & INT_MASTER) != 0u16
+    let _ = exec_trap(TRAP_EXEC_PERMIT, mut m.cpu, mut m.bus)
+    assert m.bus.bk.disable_cnt == 0i32
+    let _ = exec_trap(TRAP_EXEC_DISABLE, mut m.cpu, mut m.bus)
+    assert m.bus.bk.disable_cnt == 1i32
+    assert (m.bus.custom.intena & INT_MASTER) == 0u16
+    let _ = exec_trap(TRAP_EXEC_ENABLE, mut m.cpu, mut m.bus)
+    assert m.bus.bk.disable_cnt == 0i32
+    assert (m.bus.custom.intena & INT_MASTER) != 0u16
+}
+
 test "Bloodstart VBlank AddIntServer runs a 68020 callback" {
     let m = kick_boot()
     let handler = 0x00021000u32
