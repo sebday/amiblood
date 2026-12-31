@@ -1419,6 +1419,16 @@ pub fn harness_dump_display(machine: amiga_core.Amiga, path: str) -> bool needs 
         pi += 1u64
     }
     std.sys.Stdio.write_out("$pts\n")?
+    std.sys.Stdio.write_out("ADKCON=${harness_hex16(c.adkcon)} audio_filter=${c.audio_filter}\n")?
+    let ach = 0u64
+    while ach < 4u64 {
+        let b0 = machine.bus.chip[(c.audlc[ach] & amiga_core.CHIP_RAM_MASK).to_u64()]
+        let b1 = machine.bus.chip[((c.audlc[ach] + 1u32) & amiga_core.CHIP_RAM_MASK).to_u64()]
+        let b2 = machine.bus.chip[((c.audlc[ach] + 2u32) & amiga_core.CHIP_RAM_MASK).to_u64()]
+        let b3 = machine.bus.chip[((c.audlc[ach] + 3u32) & amiga_core.CHIP_RAM_MASK).to_u64()]
+        std.sys.Stdio.write_out("AUD$ach lc=${harness_hex32(c.audlc[ach])} ptr=${harness_hex32(c.audptr[ach])} len=${c.audlen[ach]} left=${c.audleft[ach]} per=${c.audper[ach]} vol=${c.audvol[ach]} bytes=${harness_hex8(b0)} ${harness_hex8(b1)} ${harness_hex8(b2)} ${harness_hex8(b3)}\n")?
+        ach += 1u64
+    }
 
     let decoded = dump_decode_copper(machine, c.cop1lc)
     std.sys.Stdio.write_out("copper ${harness_hex32(c.cop1lc)}\n")?

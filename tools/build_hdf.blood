@@ -5,6 +5,8 @@ namespace amiblood.build_hdf
 const ARCHIVE: str = "/home/seb/Downloads/AMIGA - FS-UAE Full Database +CDRoms7Z.7z"
 const WB: str = "/mnt/internal/Software/Amiga/WB31"
 const APPS: str = "/mnt/internal/Software/Amiga/apps"
+const TOSEC: str = "/home/seb/Downloads/Commodore Amiga - Applications (TOSEC-v0.23_CM)/roms"
+const KSROMS: str = "/mnt/internal/Software/Amiga/ksroms"
 const ROM: str = "/mnt/internal/Software/Amiga/ksroms/kick40068.A1200"
 const OUT: str = "/mnt/internal/Software/Amiga/Workbench.hdf"
 const WORK: str = "/tmp/amiblood-hdf-build"
@@ -21,13 +23,13 @@ fn games() -> Vec<Game> {
     [
         Game { member: "C/CannonFodder.zip", title: "Cannon Fodder" },
         Game { member: "C/Commando.zip", title: "Commando" },
-        Game { member: "D/DeluxeGalagaAGA.zip", title: "Deluxe Galaga AGA" },
-        Game { member: "J/JamesPond2AGA.zip", title: "James Pond 2 AGA" },
+        Game { member: "D/DeluxeGalagaAGA.zip", title: "Deluxe Galaga" },
+        Game { member: "J/JamesPond2AGA.zip", title: "James Pond 2" },
         Game { member: "S/SensibleWorldOfSoccer9697.zip", title: "SWOS 96-97" },
         Game { member: "S/Settlers.zip", title: "The Settlers" },
-        Game { member: "S/SkidmarksAGA.zip", title: "Skidmarks AGA" },
+        Game { member: "S/SkidmarksAGA.zip", title: "Skidmarks" },
         Game { member: "S/Syndicate.zip", title: "Syndicate" },
-        Game { member: "W/WormsDirectorsCutAGA.zip", title: "Worms DC AGA" },
+        Game { member: "W/WormsDirectorsCutAGA.zip", title: "Worms DC" },
         Game { member: "Z/Zeewolf2.zip", title: "Zeewolf 2" },
     ]
 }
@@ -138,6 +140,94 @@ fn extract_archive(member: str, dest: str) needs { std.sys.Fs, std.sys.Process }
     run("7z", ["e", "-y", "-o${dest}", ARCHIVE, member.clone()])?
 }
 
+fn unpack_tosec(zip_name: str, dest: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let zipdir = "${dest}-zip"
+    if std.sys.Fs.exists(zipdir)? {
+        std.sys.Fs.remove_tree(zipdir)?
+    }
+    std.sys.Fs.make_dir_all(zipdir)?
+    run("7z", ["e", "-y", "-o${zipdir}", std.path.join(TOSEC, zip_name)])?
+    let entries = std.sys.Fs.list(zipdir)?
+    let adf = ""
+    for e in entries {
+        if lower_ascii(e.name).ends_with(".adf") {
+            adf = std.path.join(zipdir, e.name)
+            break
+        }
+    }
+    if adf.len() == 0u64 {
+        fail fail_msg("no ADF in ${zip_name}")
+    }
+    unpack_adf(adf, dest)?
+}
+
+fn install_kickstarts(root: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let kick_dir = std.path.join(root, "Devs/Kickstarts")
+    std.sys.Fs.make_dir_all(kick_dir)?
+    std.sys.Fs.make_dir_all(KSROMS)?
+    let selector = unpack_tosec("A1200 Program Selector (19xx)(Merlin)(AGA).zip", std.path.join(WORK, "selector"))?
+    for name in ["kick34005.A500", "kick34005.A500.RTB"] {
+        let src = std.path.join(selector, "Devs/Kickstarts/${name}")
+        if !is_file(src)? {
+            fail fail_msg("missing ${name} on the Program Selector disk")
+        }
+        copy_file(src, std.path.join(kick_dir, name))?
+        copy_file(src, std.path.join(KSROMS, name))?
+    }
+    let skick = unpack_tosec("SKick Professional v3.21 (1992)(Sinsoft)[Kickstarts avail - v34.005 & v39.106 & v40.068].zip", std.path.join(WORK, "skick"))?
+    for name in ["kick39106.A500", "kick39106.A500.RTB"] {
+        let src = std.path.join(skick, "DEVS/Kickstarts/${name}")
+        if !is_file(src)? {
+            fail fail_msg("missing ${name} on the SKick disk")
+        }
+        copy_file(src, std.path.join(kick_dir, name))?
+        copy_file(src, std.path.join(KSROMS, name))?
+    }
+}
+
+fn install_tools(root: str, move backdrop: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    let selector = unpack_tosec("A1200 Program Selector (19xx)(Merlin)(AGA).zip", std.path.join(WORK, "selector-tools"))?
+    copy_file(std.path.join(selector, "C/LHA"), std.path.join(root, "C/LhA"))?
+    let dms_vol = unpack_tosec("Device-Masher System - DMS v2.04 (1994)(ParCon Software).zip", std.path.join(WORK, "dms"))?
+    copy_file(std.path.join(dms_vol, "DMS"), std.path.join(root, "C/DMS"))?
+    copy_missing_lib(std.path.join(dms_vol, "libs/reqtools.library"), std.path.join(root, "Libs"))?
+    install_extra_tools(root)?
+    backdrop
+}
+
+fn install_extra_tools(root: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let tools = std.path.join(root, "Tools")
+    std.sys.Fs.make_dir_all(tools)?
+
+    let disksalv_vol = unpack_tosec("DiskSalv Four v13.6f (1995)(Hard Wired Software).zip", std.path.join(WORK, "disksalv"))?
+    let disksalv = std.path.join(tools, "DiskSalv")
+    std.sys.Fs.make_dir_all(disksalv)?
+    for name in ["DiskSalv", "DiskSalv.info", "DiskSalv.guide", "DiskSalv.cd", "DiskSalv.pattern", "DiskSalv.pattern.info", "README", "README.info"] {
+        copy_file(std.path.join(disksalv_vol, name), std.path.join(disksalv, name))?
+    }
+    place_drawer_icon(root, std.path.join(tools, "DiskSalv.info"), "16,128", "320,120")?
+
+    let snoop_vol = unpack_tosec("Snoop DOS v3.0 (1994)(E. Carroll)(AGA).zip", std.path.join(WORK, "snoop"))?
+    let snoop = std.path.join(tools, "SnoopDos")
+    std.sys.Fs.make_dir_all(snoop)?
+    for name in ["SnoopDos", "SnoopDos.info", "SnoopDos.guide", "SnoopDos.guide.info", "Readme.first", "Readme.first.info"] {
+        copy_file(std.path.join(snoop_vol, name), std.path.join(snoop, name))?
+    }
+    copy_tree(std.path.join(snoop_vol, "catalogs"), std.path.join(snoop, "catalogs"))?
+    place_drawer_icon(root, std.path.join(tools, "SnoopDos.info"), "110,128", "320,120")?
+
+    let reorg_vol = unpack_tosec("ReOrg v3.11 (1993)(H. Kruse)(SW)[WB].zip", std.path.join(WORK, "reorg"))?
+    let reorg = std.path.join(tools, "ReOrg")
+    if std.sys.Fs.exists(reorg)? {
+        std.sys.Fs.remove_tree(reorg)?
+    }
+    copy_tree(std.path.join(reorg_vol, "ReOrg"), reorg)?
+    copy_missing_lib(std.path.join(reorg, "Libs/amigaguide.library"), std.path.join(root, "Libs"))?
+    place_drawer_icon(root, std.path.join(tools, "ReOrg.info"), "210,128", "360,140")?
+    // The stock Tools window is 164 pixels tall, which clips the new drawer row.
+    run(ICONTOOL, ["--winsize", "392,200", std.path.join(root, "Tools.info")])?
+}
+
 fn be16(b: [u8], at: u64) -> u16 {
     (b[at].to_u16() << 8u16) | b[at + 1u64].to_u16()
 }
@@ -200,19 +290,71 @@ fn icon_tooltypes(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
     out
 }
 
-fn newicon_lines(types: [str], prefix: str) -> Vec<str> {
-    let lines = Vec.new()
-    let started = false
-    for raw in types {
-        if raw.starts_with(prefix) {
-            let piece = raw[4u64..raw.len()]
-            lines.push(piece.clone())
-            started = true
-        } else if started && !raw.starts_with("IM") {
-            break
-        }
+fn read_icon_bytes(b: [u8], at: u64) -> (Vec<u8>, u64) {
+    if at + 4u64 > b.len() {
+        return (Vec.new(), b.len())
     }
-    lines
+    let n = be32(b, at).to_u64()
+    let start = at + 4u64
+    let end = start + n
+    if end > b.len() || n == 0u64 {
+        return (Vec.new(), end)
+    }
+    let text_end = if b[end - 1u64] == 0u8 { end - 1u64 } else { end }
+    let out = Vec.new()
+    let i = start
+    while i < text_end {
+        out.push(b[i])
+        i = i + 1u64
+    }
+    (out, end)
+}
+
+fn bytes_start_with(data: Vec<u8>, prefix: str) -> bool {
+    if data.len() < prefix.len() {
+        return false
+    }
+    let i = 0u64
+    while i < prefix.len() {
+        if data[i] != prefix.byte(i) {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+// NewIcon tooltypes are Latin-1, so they are read as raw length-prefixed bytes.
+fn icon_newicon_data(path: str, prefix: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.read(path)?
+    let b = file.view_of()
+    let out = Vec.new()
+    let at = 4u64
+    while at + prefix.len() < b.len() {
+        let matched = true
+        let i = 0u64
+        while i < prefix.len() {
+            if b[at + i] != prefix.byte(i) {
+                matched = false
+            }
+            i = i + 1u64
+        }
+        if matched {
+            let n = be32(b, at - 4u64).to_u64()
+            if n > prefix.len() && at + n <= b.len() {
+                let end = at + n
+                let text_end = if b[end - 1u64] == 0u8 { end - 1u64 } else { end }
+                let p = at + prefix.len()
+                while p < text_end {
+                    out.push(b[p])
+                    p = p + 1u64
+                }
+                out.push(0u8)
+            }
+        }
+        at = at + 1u64
+    }
+    out
 }
 
 struct IconImage {
@@ -221,16 +363,7 @@ struct IconImage {
     rgba: Vec<u8>,
 }
 
-fn decode_newicon(lines: [str]) -> IconImage fails { std.sys.IoError } {
-    let data = Vec.new()
-    for line in lines {
-        let i = 0u64
-        while i < line.len() {
-            data.push(line.byte(i))
-            i = i + 1u64
-        }
-        data.push(0u8)
-    }
+fn decode_newicon(data: Vec<u8>) -> IconImage fails { std.sys.IoError } {
     if data.len() < 5u64 {
         fail fail_msg("short NewIcon")
     }
@@ -461,17 +594,75 @@ fn write_png(path: str, img: IconImage) needs { std.sys.Fs } fails { std.sys.IoE
     std.sys.Fs.write(path, png)?
 }
 
+// Ram Disk and the Workbench disk icon use a 36 by 18 gadget, drawn as 43 by 23.
+const ICON_W: u64 = 36u64
+const ICON_H: u64 = 18u64
+
+fn fit_icon(move img: IconImage, box_w: u64, box_h: u64) -> IconImage {
+    let w = img.width
+    let h = img.height
+    let out_w = box_w
+    let out_h = box_h
+    if w * box_h >= h * box_w {
+        out_h = h * box_w / w
+    } else {
+        out_w = w * box_h / h
+    }
+    if out_w < 1u64 { out_w = 1u64 }
+    if out_h < 1u64 { out_h = 1u64 }
+    let ox = (box_w - out_w) / 2u64
+    let oy = (box_h - out_h) / 2u64
+    let rgba = Vec.new()
+    let y = 0u64
+    while y < box_h {
+        let x = 0u64
+        while x < box_w {
+            if x < ox || y < oy || x >= ox + out_w || y >= oy + out_h {
+                rgba.push(0u8)
+                rgba.push(0u8)
+                rgba.push(0u8)
+                rgba.push(0u8)
+            } else {
+                let sx = (x - ox) * w / out_w
+                let sy = (y - oy) * h / out_h
+                let o = (sy * w + sx) * 4u64
+                rgba.push(img.rgba[o])
+                rgba.push(img.rgba[o + 1u64])
+                rgba.push(img.rgba[o + 2u64])
+                rgba.push(img.rgba[o + 3u64])
+            }
+            x = x + 1u64
+        }
+        y = y + 1u64
+    }
+    IconImage { width: box_w, height: box_h, rgba: rgba }
+}
+
+fn import_square(path: str, png: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    run(ICONTOOL, ["--import-icon", png.clone(), "--transparency", "all", "--planar", path.clone()])?
+    run(ICONTOOL, ["--edit", "DiskObject:Gadget:LeftEdge=0", "--edit", "DiskObject:Gadget:TopEdge=0", "--edit", "DiskObject:Gadget:Width=36", "--edit", "DiskObject:Gadget:Height=18", path.clone()])?
+    std.sys.Fs.remove(png)?
+}
+
 fn bake_icon(path: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    let types = icon_tooltypes(path)?
-    let lines = newicon_lines(types.view_of(), "IM1=")
-    if lines.len() == 0u64 {
+    let data = icon_newicon_data(path, "IM1=")?
+    if data.len() == 0u64 {
+        square_planar_icon(path)?
         return
     }
-    let img = thumbnail(decode_newicon(lines.view_of())?, 48u64, 40u64)
+    let img = fit_icon(decode_newicon(data)?, ICON_W, ICON_H)
     let png = "${path}.png"
     write_png(png, img)?
-    run(ICONTOOL, ["--import-icon", png.clone(), "--planar", path.clone()])?
-    std.sys.Fs.remove(png)?
+    import_square(path, png)?
+}
+
+fn square_planar_icon(path: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let src = "${path}.src.png"
+    let png = "${path}.png"
+    run(ICONTOOL, ["--export-icon", src.clone(), path.clone()])?
+    run("ffmpeg", ["-y", "-i", src.clone(), "-vf", "scale=36:18:force_original_aspect_ratio=decrease:flags=neighbor,pad=36:18:(ow-iw)/2:(oh-ih)/2:color=black@0", "-pix_fmt", "rgba", "-frames:v", "1", "-update", "1", png.clone()])?
+    import_square(path, png)?
+    std.sys.Fs.remove(src)?
 }
 
 fn write_screenmode_prefs(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -525,6 +716,49 @@ fn slave_name(drawer: str) -> str needs { std.sys.Fs } fails { std.sys.IoError }
     fail fail_msg("no slave in ${drawer}")
 }
 
+fn place_icon(path: str, pos: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? {
+        run(ICONTOOL, ["--pos", pos.clone(), path.clone()])?
+    }
+}
+
+// The Workbench, Extras, and Storage disks each brought drawer icons, and those
+// saved positions landed on top of each other. Space the drawers so the labels fit.
+fn layout_icons(root: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    // First column starts at 20 so the DOSDrivers label is not clipped.
+    place_icon(std.path.join(root, "DataTypes.info"), "20,4")?
+    place_icon(std.path.join(root, "Tools.info"), "130,4")?
+    place_icon(std.path.join(root, "Utilities.info"), "240,4")?
+    place_icon(std.path.join(root, "WBStartup.info"), "350,4")?
+    place_icon(std.path.join(root, "Expansion.info"), "20,42")?
+    place_icon(std.path.join(root, "Prefs.info"), "130,42")?
+    place_icon(std.path.join(root, "System.info"), "240,42")?
+    place_icon(std.path.join(root, "Devs.info"), "350,42")?
+    place_icon(std.path.join(root, "DOSDrivers.info"), "20,80")?
+    place_icon(std.path.join(root, "Keymaps.info"), "130,80")?
+    place_icon(std.path.join(root, "Monitors.info"), "240,80")?
+    place_icon(std.path.join(root, "Printers.info"), "350,80")?
+    let disk_info = std.path.join(root, "Disk.info")
+    if std.sys.Fs.exists(disk_info)? {
+        // Keep the disk icon under Ram Disk, and open a window that fits all three rows.
+        place_icon(disk_info.clone(), "29,52")?
+        run(ICONTOOL, ["--winsize", "500,168", disk_info.clone()])?
+        run(ICONTOOL, ["--edit", "DrawerData:NewWindow:LeftEdge=16", "--edit", "DrawerData:NewWindow:TopEdge=14", disk_info])?
+    }
+    place_icon(std.path.join(root, "Prefs/Presets.info"), "4,136")?
+    run(ICONTOOL, ["--winsize", "431,190", std.path.join(root, "Prefs.info")])?
+    place_icon(std.path.join(root, "System/Intellifont.info"), "154,44")?
+    run(ICONTOOL, ["--winsize", "320,120", std.path.join(root, "System.info")])?
+}
+
+fn place_drawer_icon(root: str, dest: str, pos: str, winsize: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    copy_file(std.path.join(root, "Utilities.info"), dest)?
+    run(ICONTOOL, ["--pos", pos.clone(), dest.clone()])?
+    if winsize.len() > 0u64 {
+        run(ICONTOOL, ["--winsize", winsize.clone(), dest.clone()])?
+    }
+}
+
 fn install_apps(root: str, move backdrop: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed } {
     let dpaint_src = std.path.join(APPS, "Deluxe Paint IV v4.6")
     let octamed_src = std.path.join(APPS, "OctaMED Professional v5.04")
@@ -534,7 +768,9 @@ fn install_apps(root: str, move backdrop: Vec<str>) -> Vec<str> needs { std.sys.
     if !is_file(std.path.join(octamed_src, "Program/OctaMED_V5.04"))? {
         fail fail_msg("missing OctaMED files in ${octamed_src}")
     }
-    let dpaint = std.path.join(root, "DeluxePaint")
+    let apps = std.path.join(root, "Apps")
+    std.sys.Fs.make_dir_all(apps)?
+    let dpaint = std.path.join(apps, "DeluxePaint")
     std.sys.Fs.make_dir_all(dpaint)?
     for name in ["dpaint", "dpaint.info", "Player", "Player.info", "ReadMe", "ReadMe.info"] {
         copy_file(std.path.join(dpaint_src, name), std.path.join(dpaint, name))?
@@ -548,7 +784,7 @@ fn install_apps(root: str, move backdrop: Vec<str>) -> Vec<str> needs { std.sys.
     if std.sys.Fs.exists(std.path.join(dpaint_src, "Move.info"))? {
         copy_file(std.path.join(dpaint_src, "Move.info"), std.path.join(dpaint, "Move.info"))?
     }
-    copy_file(std.path.join(dpaint_src, "Disk.info"), std.path.join(root, "DeluxePaint.info"))?
+    place_drawer_icon(root, std.path.join(apps, "DeluxePaint.info"), "20,16", "360,140")?
     for font_name in ["dpaint.font", "dpaint"] {
         let src = std.path.join(std.path.join(dpaint_src, "Fonts"), font_name)
         let dest = std.path.join(root, font_name)
@@ -570,11 +806,13 @@ fn install_apps(root: str, move backdrop: Vec<str>) -> Vec<str> needs { std.sys.
         }
     }
     copy_missing_lib(std.path.join(dpaint_src, "libs/explode.library"), std.path.join(root, "Libs"))?
-    run(ICONTOOL, ["--pos", "500,128", std.path.join(dpaint, "dpaint.info")])?
-    backdrop.push(":DeluxePaint/dpaint")
+    let dpaint_icon = std.path.join(dpaint, "dpaint.info")
+    square_planar_icon(dpaint_icon.clone())?
+    run(ICONTOOL, ["--pos", "384,138", dpaint_icon])?
+    backdrop.push(":Apps/DeluxePaint/dpaint")
 
     let program = std.path.join(octamed_src, "Program")
-    let octamed = std.path.join(root, "OctaMED")
+    let octamed = std.path.join(apps, "OctaMED")
     std.sys.Fs.make_dir_all(octamed)?
     for name in ["OctaMED_V5.04", "OctaMED_V5.04.info", "Read_Me_Now.Guide", "Read_Me_Now.Guide.info", "How.To.Order_V6", "How.To.Order_V6.info"] {
         copy_file(std.path.join(program, name), std.path.join(octamed, name))?
@@ -590,19 +828,23 @@ fn install_apps(root: str, move backdrop: Vec<str>) -> Vec<str> needs { std.sys.
         copy_file(std.path.join(octamed_src, "Samples/Samples.info"), std.path.join(octamed, "Samples.info"))?
     }
     copy_file(std.path.join(program, "S/help.guide"), std.path.join(octamed, "OctaMED.guide"))?
-    copy_file(std.path.join(program, "S/DH"), std.path.join(root, "OctaMED.info"))?
+    copy_file(std.path.join(program, "S/DH"), std.path.join(apps, "OctaMED.info"))?
+    run(ICONTOOL, ["--pos", "140,16", std.path.join(apps, "OctaMED.info")])?
+    run(ICONTOOL, ["--winsize", "420,180", std.path.join(apps, "OctaMED.info")])?
     let config = std.sys.Fs.read_text(std.path.join(program, "S/HD.OctaMEDPro.config"))?
     if !config.contains("HelpFile") {
-        config = "${std.text.trim_end(config)}\nHelpFile = SYS:OctaMED/OctaMED.guide\n"
+        config = "${std.text.trim_end(config)}\nHelpFile = SYS:Apps/OctaMED/OctaMED.guide\n"
     }
     std.sys.write_text(std.path.join(root, "S/OctaMEDPro.config"), config)?
     copy_file(std.path.join(program, "S/MED_Paths"), std.path.join(root, "S/MED_paths"))?
     for lib_name in ["powerpacker.library", "lh.library", "reqtools.library"] {
         copy_missing_lib(std.path.join(program, "Libs/${lib_name}"), std.path.join(root, "Libs"))?
     }
-    run(ICONTOOL, ["--pos", "350,128", std.path.join(octamed, "OctaMED_V5.04.info")])?
-    backdrop.push(":OctaMED/OctaMED_V5.04")
-    std.sys.write_text(std.path.join(root, "S/User-Startup"), "Assign >NIL: DPaint: SYS:DeluxePaint\nAssign >NIL: OctaMED_V5.04: SYS:OctaMED\nAssign >NIL: OctaMED_Samples: SYS:OctaMED/Samples\n")?
+    let octamed_icon = std.path.join(octamed, "OctaMED_V5.04.info")
+    square_planar_icon(octamed_icon.clone())?
+    run(ICONTOOL, ["--pos", "520,138", octamed_icon])?
+    backdrop.push(":Apps/OctaMED/OctaMED_V5.04")
+    std.sys.write_text(std.path.join(root, "S/User-Startup"), "Assign >NIL: DPaint: SYS:Apps/DeluxePaint\nAssign >NIL: OctaMED_V5.04: SYS:Apps/OctaMED\nAssign >NIL: OctaMED_Samples: SYS:Apps/OctaMED/Samples\n")?
     backdrop
 }
 
@@ -612,14 +854,16 @@ fn build() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.
     }
     let root = std.path.join(WORK, "root")
     std.sys.Fs.make_dir_all(root)?
+    let wb_vol = ""
     for name in ["wbench31", "extras31", "fonts31", "locale31", "storage31"] {
         let vol = unpack_adf(std.path.join(WB, "${name}.adf"), std.path.join(WORK, "unpack-${name}"))?
+        if name == "wbench31" {
+            wb_vol = vol.clone()
+        }
         copy_tree(vol, root)?
     }
-    let disk_info = std.path.join(root, "Disk.info")
-    if std.sys.Fs.exists(disk_info)? {
-        std.sys.Fs.remove(disk_info)?
-    }
+    // Later floppies overwrite Disk.info. Put the Workbench disk icon back.
+    copy_file(std.path.join(wb_vol, "Disk.info"), std.path.join(root, "Disk.info"))?
     write_screenmode_prefs(root)?
 
     let whd = std.path.join(WORK, "whd")
@@ -631,6 +875,7 @@ fn build() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.
     let rtb = std.path.join(WORK, "rtb")
     extract_archive("FS-UAE Full Database +CDRoms7Z/AutoPlay/Docs/fs-uae/Kickstarts/kick40068.A1200.RTB", rtb)?
     copy_file(std.path.join(rtb, "kick40068.A1200.RTB"), std.path.join(kick_dir, "kick40068.A1200.RTB"))?
+    install_kickstarts(root)?
 
     let games_dir = std.path.join(root, "Games")
     std.sys.Fs.make_dir_all(games_dir)?
@@ -701,6 +946,10 @@ fn build() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.
         }
         let col = index % 4u64
         let row = index / 4u64
+        // 136 px columns leave room for labels such as "Deluxe Galaga".
+        // 112 leaves a gap between the Workbench label and Cannon Fodder.
+        let x = 112u64 + col * 136u64
+        let y = 14u64 + row * 62u64
         let icon_named = std.path.join(dest, "${game.title}.info")
         if icon_src != icon_named {
             if std.sys.Fs.exists(icon_named)? {
@@ -709,15 +958,15 @@ fn build() needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.
             std.sys.Fs.rename(icon_src, icon_named)?
             icon_src = icon_named
         }
-        let x = 140u64 + col * 120u64
-        let y = 20u64 + row * 54u64
+        bake_icon(icon_src.clone())?
         run(ICONTOOL, ["--pos", "${x},${y}", icon_src.clone()])?
-        bake_icon(icon_src)?
         backdrop.push(":Games/${drawers[0u64]}/${game.title}")
         index = index + 1u64
     }
 
     backdrop = install_apps(root, move backdrop)?
+    backdrop = install_tools(root, move backdrop)?
+    layout_icons(root)?
     let text = ""
     for line in backdrop {
         text = "${text}${line}\n"
