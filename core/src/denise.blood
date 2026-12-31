@@ -351,6 +351,56 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
         let w6 = p6.reverse_bits()
         let w7 = p7.reverse_bits()
 
+        if !c.cop_midline && !ham && !dblpf && !ehb {
+            let bplam = ((c.bplcon4 >> 8u16) & 0xFFu16).to_u64()
+            let word_base = if hires {
+                base_x + (w * 16u32).to_i32()
+            } else {
+                base_x + (w * 32u32).to_i32()
+            }
+            for bit in 0u16..16u16 {
+                let idx = ((w0 & 1u16)
+                    | ((w1 & 1u16) << 1u16)
+                    | ((w2 & 1u16) << 2u16)
+                    | ((w3 & 1u16) << 3u16)
+                    | ((w4 & 1u16) << 4u16)
+                    | ((w5 & 1u16) << 5u16)
+                    | ((w6 & 1u16) << 6u16)
+                    | ((w7 & 1u16) << 7u16)).to_u64()
+                w0 = w0 >> 1u16
+                w1 = w1 >> 1u16
+                w2 = w2 >> 1u16
+                w3 = w3 >> 1u16
+                w4 = w4 >> 1u16
+                w5 = w5 >> 1u16
+                w6 = w6 >> 1u16
+                w7 = w7 >> 1u16
+                let px_argb = 0xFF000000u32 | (c.aga_rgb[(idx ^ bplam) & 255u64] & 0x00FFFFFFu32)
+                let cover = if idx != 0u64 { 2u8 } else { 0u8 }
+                if hires {
+                    let sx = word_base + bit.to_i32()
+                    if sx >= 0i32 && sx < 640i32 && sx >= win_x0 && sx < win_x1 {
+                        let ux = sx.to_u64()
+                        c.fb[row_base + ux] = px_argb
+                        c.pf_cover[ux] = cover
+                        c.pf_planes[ux] = idx.to_u8()
+                    }
+                } else {
+                    let sx = word_base + (bit.to_i32() * 2i32)
+                    if sx >= 0i32 && sx < 639i32 && sx >= win_x0 && sx < win_x1 {
+                        let ux = sx.to_u64()
+                        c.fb[row_base + ux] = px_argb
+                        c.fb[row_base + ux + 1u64] = px_argb
+                        c.pf_cover[ux] = cover
+                        c.pf_cover[ux + 1u64] = cover
+                        c.pf_planes[ux] = idx.to_u8()
+                        c.pf_planes[ux + 1u64] = idx.to_u8()
+                    }
+                }
+            }
+            continue
+        }
+
         for bit in 0u16..16u16 {
             let idx = ((w0 & 1u16)
                 | ((w1 & 1u16) << 1u16)

@@ -31,9 +31,11 @@ pub struct Cia {
     pub disk_track0: bool
     pub disk_wprot: bool
     pub disk_change: bool
-    // Keyboard queue (Amiga raw scancodes). Host appends with key_queue.push;
+    // Keyboard queue (Amiga raw scancodes). Host appends with push_key;
     // key_head is the next undelivered index. Compact restores key_queue[0] as next.
     pub key_queue: Vec<u8>
+    pub intui_keys: Vec<u8>
+    pub input_keys: Vec<u8>
     pub key_head: u64
     pub sdr_delay: u32
     // After a keyboard byte, wait for the OS handshake pulse on CRA SPMODE.
@@ -72,6 +74,8 @@ pub fn Cia.new(is_a: bool) -> Cia {
         disk_wprot: true,
         disk_change: true,
         key_queue: Vec.new<u8>(),
+        intui_keys: Vec.new<u8>(),
+        input_keys: Vec.new<u8>(),
         key_head: 0u64,
         sdr_delay: 0u32,
         key_wait_handshake: false,
@@ -275,11 +279,10 @@ pub fn Cia.write(mut c: Cia, reg: u8, val: u8) {
             }
         },
         12u8 => {
+            // Hardware 8520: writing SDR in SPMODE=1 only shifts bits out on Timer A
+            // underflows; Amiga keyboard handshakes pulse SPMODE=1 and write 0 to SDR
+            // without expecting a spurious SP interrupt.
             c.sdr = val
-            // If output mode (SPMODE=1), signal serial transfer done
-            if (c.cra & 0x40u8) != 0u8 {
-                c.set_irq(0x08u8)
-            }
         },
         13u8 => {
             if (val & 0x80u8) != 0u8 {
@@ -316,6 +319,13 @@ pub fn Cia.write(mut c: Cia, reg: u8, val: u8) {
         },
         _ => {},
     }
+}
+
+// Queue an Amiga raw scancode for both CIA-A hardware serial delivery and Bloodstart HLE consumers.
+pub fn Cia.push_key(mut c: Cia, raw_code: u8) {
+    c.key_queue.push(raw_code)
+    c.intui_keys.push(raw_code)
+    c.input_keys.push(raw_code)
 }
 
 // Drop consumed prefix bytes so remaining scancodes stay visible at key_queue[0].
