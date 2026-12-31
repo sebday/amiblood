@@ -347,7 +347,7 @@ pub fn gfx_load_view(mut bus: Bus, view: u32) {
 }
 
 @overflow(wrap)
-priv fn open_font(mut bus: Bus, tattr: u32) -> u32 {
+pub fn gfx_open_font(mut bus: Bus, tattr: u32) -> u32 {
     let font = gfx_install_topaz(mut bus)
     if tattr == 0u32 { return font }
     let name_ptr = bus.read32(tattr + TA_NAME)
@@ -358,10 +358,15 @@ priv fn open_font(mut bus: Bus, tattr: u32) -> u32 {
             return 0u32
         }
     }
-    if ysize != 0u16 && ysize != 8u16 {
-        return font
+    if ysize == 9u16 {
+        return gfx_install_topaz9(mut bus)
     }
     font
+}
+
+@overflow(wrap)
+priv fn open_font(mut bus: Bus, tattr: u32) -> u32 {
+    gfx_open_font(mut bus, tattr)
 }
 
 @overflow(wrap)

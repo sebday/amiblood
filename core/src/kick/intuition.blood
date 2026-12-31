@@ -108,6 +108,7 @@ pub const SA_DEPTH: u32 = 0x80000025u32
 pub const SA_DETAILPEN: u32 = 0x80000026u32
 pub const SA_BLOCKPEN: u32 = 0x80000027u32
 pub const SA_TITLE: u32 = 0x80000028u32
+pub const SA_FONT: u32 = 0x8000002Bu32
 pub const SA_TYPE: u32 = 0x8000002Du32
 
 pub const WA_LEFT: u32 = 0x80000064u32
@@ -188,7 +189,7 @@ priv fn intui_draw_screentitle(mut bus: Bus, screen: u32) {
 }
 
 @overflow(wrap)
-priv fn intui_open_screen_common(mut bus: Bus, left: i32, top: i32, width: i32, height: i32, depth: u32, detail: u8, block: u8, title: u32) -> u32 {
+priv fn intui_open_screen_common(mut bus: Bus, left: i32, top: i32, width: i32, height: i32, depth: u32, detail: u8, block: u8, font_ta: u32, title: u32) -> u32 {
     let w = if width <= 0i32 { 320i32 } else { width }
     let h = if height <= 0i32 { 256i32 } else { height }
     let d = if depth == 0u32 { 2u32 } else if depth > 4u32 { 4u32 } else { depth }
@@ -206,13 +207,23 @@ priv fn intui_open_screen_common(mut bus: Bus, left: i32, top: i32, width: i32, 
     bus.write8(screen + SC_BLOCKPEN, block)
     bus.write32(screen + SC_TITLE, title)
     bus.write32(screen + SC_DEFAULTTITLE, title)
-    bus.write32(screen + SC_FONT, gfx_install_topaz(mut bus))
+    let font = if font_ta != 0u32 {
+        let opened = gfx_open_font(mut bus, font_ta)
+        if opened != 0u32 { opened } else { gfx_install_topaz(mut bus) }
+    } else {
+        gfx_install_topaz(mut bus)
+    }
+    bus.write32(screen + SC_FONT, font)
     let i = 0u32
     while i < BITMAP_SIZE {
         bus.write8(screen + SC_BITMAP + i, bus.read8(bm + i))
         i += 1u32
     }
     gfx_init_rastport(mut bus, screen + SC_RASTPORT)
+    bus.write32(screen + SC_RASTPORT + RP_FONT, font)
+    bus.write16(screen + SC_RASTPORT + RP_TXHEIGHT, bus.read16(font + TF_YSIZE))
+    bus.write16(screen + SC_RASTPORT + RP_TXWIDTH, bus.read16(font + TF_XSIZE))
+    bus.write16(screen + SC_RASTPORT + RP_TXBASELINE, bus.read16(font + TF_BASELINE))
     bus.write32(screen + SC_RASTPORT + RP_BITMAP, screen + SC_BITMAP)
     let cm = gfx_get_colormap(mut bus, 1u32 << d)
     bus.write32(screen + SC_VIEWPORT + VP_COLORMAP, cm)
@@ -261,8 +272,9 @@ priv fn intui_open_screen(mut cpu: Cpu, mut bus: Bus) -> u32 {
     let depth = bus.read16(ns + 8u32).to_u32()
     let detail = bus.read8(ns + 10u32)
     let block = bus.read8(ns + 11u32)
+    let font_ta = bus.read32(ns + 16u32)
     let title = bus.read32(ns + 20u32)
-    cpu.d[0u64] = intui_open_screen_common(mut bus, left, top, width, height, depth, detail, block, title)
+    cpu.d[0u64] = intui_open_screen_common(mut bus, left, top, width, height, depth, detail, block, font_ta, title)
     32u32
 }
 
@@ -277,6 +289,7 @@ priv fn intui_open_screen_tags(mut cpu: Cpu, mut bus: Bus) -> u32 {
     let depth = if ns != 0u32 { bus.read16(ns + 8u32).to_u32() } else { 2u32 }
     let detail = if ns != 0u32 { bus.read8(ns + 10u32) } else { 0u8 }
     let block = if ns != 0u32 { bus.read8(ns + 11u32) } else { 1u8 }
+    let font_ta = if ns != 0u32 { bus.read32(ns + 16u32) } else { 0u32 }
     let title = if ns != 0u32 { bus.read32(ns + 20u32) } else { 0u32 }
     let left2 = intui_tag(mut bus, tags, SA_LEFT, left.to_u32()).to_i32()
     let top2 = intui_tag(mut bus, tags, SA_TOP, top.to_u32()).to_i32()
@@ -285,8 +298,9 @@ priv fn intui_open_screen_tags(mut cpu: Cpu, mut bus: Bus) -> u32 {
     let depth2 = intui_tag(mut bus, tags, SA_DEPTH, depth)
     let detail2 = intui_tag(mut bus, tags, SA_DETAILPEN, detail.to_u32()).to_u8()
     let block2 = intui_tag(mut bus, tags, SA_BLOCKPEN, block.to_u32()).to_u8()
+    let font2 = intui_tag(mut bus, tags, SA_FONT, font_ta)
     let title2 = intui_tag(mut bus, tags, SA_TITLE, title)
-    cpu.d[0u64] = intui_open_screen_common(mut bus, left2, top2, width2, height2, depth2, detail2, block2, title2)
+    cpu.d[0u64] = intui_open_screen_common(mut bus, left2, top2, width2, height2, depth2, detail2, block2, font2, title2)
     32u32
 }
 
@@ -334,7 +348,7 @@ pub fn intui_draw_window_frame(mut bus: Bus, win: u32) {
 priv fn intui_open_window_common(mut bus: Bus, screen: u32, left: i32, top: i32, width: i32, height: i32, detail: u8, block: u8, idcmp: u32, flags: u32, gadgets: u32, title: u32) -> u32 {
     let scr = if screen != 0u32 { screen } else { bus.bk.intui_screen }
     if scr == 0u32 && bus.bk.wb_host {
-        scr = intui_open_screen_common(mut bus, 0i32, 0i32, 640i32, 256i32, 2u32, 0u8, 1u8, 0u32)
+        scr = intui_open_screen_common(mut bus, 0i32, 0i32, 640i32, 256i32, 2u32, 0u8, 1u8, 0u32, 0u32)
     }
     if scr == 0u32 { return 0u32 }
     let w = if width <= 0i32 { 160i32 } else { width }
@@ -730,7 +744,7 @@ priv fn intui_get_screen_data(mut cpu: Cpu, mut bus: Bus) -> u32 {
     if buf == 0u32 || size == 0u32 { return 16u32 }
     let screen = if kind == 1u32 {
         if bus.bk.intui_screen == 0u32 {
-            let _ = intui_open_screen_common(mut bus, 0i32, 0i32, 640i32, 256i32, 2u32, 0u8, 1u8, 0u32)
+            let _ = intui_open_screen_common(mut bus, 0i32, 0i32, 640i32, 256i32, 2u32, 0u8, 1u8, 0u32, 0u32)
         }
         bus.bk.intui_screen
     } else {
@@ -784,7 +798,7 @@ pub fn intuition_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
         TRAP_INTUI_UNLOCKPUBSCREEN => { 8u32 },
         TRAP_INTUI_OPENWB => {
             if bus.bk.intui_screen == 0u32 {
-                cpu.d[0u64] = intui_open_screen_common(mut bus, 0i32, 0i32, 320i32, 256i32, 2u32, 0u8, 1u8, 0u32)
+                cpu.d[0u64] = intui_open_screen_common(mut bus, 0i32, 0i32, 320i32, 256i32, 2u32, 0u8, 1u8, 0u32, 0u32)
             } else {
                 cpu.d[0u64] = bus.bk.intui_screen
             }
