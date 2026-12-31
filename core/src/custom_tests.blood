@@ -895,6 +895,21 @@ test "AGA FMODE=3 LoRes DDF $38/$A0 rounds up to 20 fetch words (320px)" {
     assert bus.custom.bpl_fetch_words() == 20u32
 }
 
+test "CIA-B INT_EXTER re-asserts when INTREQ cleared before CIA ICR" {
+    let bus = custom_bus()
+    bus.cia_b.icr_mask = 0x01u8
+    bus.cia_b.set_irq(0x01u8)
+    bus.sync_cia_irqs()
+    assert (bus.custom.intreq & INT_EXTER) != 0u16
+    // Clearing INTREQ while CIA-B ICR is still asserted must re-latch INT_EXTER immediately.
+    bus.write16(0xDFF09Cu32, INT_EXTER)
+    assert (bus.custom.intreq & INT_EXTER) != 0u16
+    // Once CIA-B ICR is read (acknowledged), clearing INTREQ clears INT_EXTER.
+    let _ = bus.read8(0x00BFDD00u32)
+    bus.write16(0xDFF09Cu32, INT_EXTER)
+    assert (bus.custom.intreq & INT_EXTER) == 0u16
+}
+
 test "blitter zero blit sets BZERO" {
     let bus = custom_bus()
     bus.write16(0x2000u32, 0u16)
