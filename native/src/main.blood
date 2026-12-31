@@ -390,18 +390,20 @@ fn boot_game(mut machine: amiga_core.Amiga, games: [GameDisk], id: u32) -> bool 
     ok
 }
 
-fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2]) -> u8 needs { Host, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2], cli_disks: Vec<str>) -> u8 needs { Host, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     if host_open() != 0i32 {
         std.sys.Stdio.eprintln("failed to open SDL window")
         return 1u8
     }
     host_set_default_title()
-    let disks = playlist_from_games(games.view_of())
+    let cli_swap = cli_disks.len() > 0u64
+    let disks = if cli_swap { cli_disks } else { playlist_from_games(games.view_of()) }
     let disk_index = 0u64
     let dbg_paused = false
     let emu_mx = 0i32
     let emu_my = 0i32
     let save_tick: u64 = 0u64
+    let audio_cooldown: u32 = 0u32
     while Host.should_quit() == 0i32 {
         let flags = host_pump()
         if host_flag(flags, HOST_SHADER) {
@@ -415,7 +417,7 @@ fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str
                 disk_index = playlist_index(disks.view_of(), path)
             }
         }
-        if host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV) {
+        if (host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV)) && disks.len() > 0u64 {
             let prev = disk_index
             let next = disk_index
             if host_flag(flags, HOST_DISK_NEXT) {
@@ -427,12 +429,14 @@ fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str
             }
             disk_index = next
             let _ = load_disk(mut machine, disks[disk_index].clone())?
-            if disk_index == 0u64 {
-                let _ = mount_games_disk(mut machine)?
-                machine.hard_reset()
-            } else if prev == 0u64 {
-                machine.bus.floppy.eject(1u64)
-                machine.hard_reset()
+            if !cli_swap {
+                if disk_index == 0u64 {
+                    let _ = mount_games_disk(mut machine)?
+                    machine.hard_reset()
+                } else if prev == 0u64 {
+                    machine.bus.floppy.eject(1u64)
+                    machine.hard_reset()
+                }
             }
             std.sys.Stdio.eprintln("inserted ${disks[disk_index]}")
         }
@@ -458,7 +462,11 @@ fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str
             host_ctl_reply(handled.0)
             dbg_paused = handled.1
         }
-        let burst = if machine.bus.floppy.drive[0u64].motor { 8u32 } else { 1u32 }
+        let ctl_active = Host.ctl_has_client() != 0i32
+        machine.cpu.trace_pcs = ctl_active || dbg_paused
+        let audio_dma = (machine.bus.custom.dmacon & 0x0200u16) != 0u16 && (machine.bus.custom.dmacon & 0x000Fu16) != 0u16
+        if audio_dma { audio_cooldown = 100u32 } else if audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
+        let burst = if machine.bus.floppy.drive[0u64].motor && audio_cooldown == 0u32 { 8u32 } else { 1u32 }
         let step = 0u32
         while step < burst && !dbg_paused {
             let dx = if pending_dx > 127i32 { 127i32 } else if pending_dx < -127i32 { -127i32 } else { pending_dx }
@@ -475,7 +483,9 @@ fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str
         }
         let samples = machine.mix_audio()
         Host.queue_audio(samples.view_of())
-        host_ctl_set_inspect_json(harness_inspect_json(machine, samples.view_of()))
+        if ctl_active {
+            host_ctl_set_inspect_json(harness_inspect_json(machine, samples.view_of()))
+        }
         host_present_fb(machine.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
         if Host.fast_forward() == 0i32 {
             Host.pace_50hz()
@@ -1381,6 +1391,9 @@ fn bloodbench_apply_actions(mut live: BloodbenchLive) needs { std.sys.Fs, std.sy
             .StopA1200 => {
                 bloodbench_stop(mut live)?
             },
+            .ColdBoot => {
+                bloodbench_stop(mut live)?
+            },
             .LoadPath(path) => {
                 live.emu.wb_set_host(true)
                 if live.emu.dos_run_path(path.clone()) {
@@ -1449,6 +1462,7 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
     let mx: i32 = 320i32
     let my: i32 = 128i32
     let my_sub: i32 = 0i32
+    let audio_cooldown: u32 = 0u32
     let click_pcm = floppy_click_samples()
 
     while Host.should_quit() == 0i32 {
@@ -1511,7 +1525,7 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 let key = raw & 0x7Fu8
                 if key == 0x60u8 || key == 0x61u8 {
                     shift = !up
-                } else if !up && key == 0x58u8 && shift {
+                } else if !up && (key == 0x45u8 || key == 0x58u8) && shift {
                     bloodbench_stop(mut live)?
                 } else if !up && key == 0x58u8 {
                     bloodbench_flip(mut live)
@@ -1559,13 +1573,16 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 bloodbench_sync_view(mut live)
             }
             live.os.render()
-            host_ctl_publish_pointer(mx, my, 0i32)
-            host_ctl_set_inspect_json(harness_inspect_os_json(live.os, live.os.tick))
+            audio_cooldown = 0u32
+            if Host.ctl_has_client() != 0i32 {
+                host_ctl_publish_pointer(mx, my, 0i32)
+                host_ctl_set_inspect_json(harness_inspect_os_json(live.os, live.os.tick))
+            }
             host_present_fb(live.os.fb.view_of(), amigabos.OS_W.to_u32(), amigabos.OS_H.to_u32())
             Host.pace_50hz()
         } else {
             // Live Emulated A1200 Screen (68020 + AGA + Paula)
-            // Esc / F9: flip back to amigabos | F5 / F6: swap multi-disk floppies | F10: toggle Bloodstart/Kick3.1 | Tab: fast-forward
+            // Esc: flip to Bloodbench | Shift+Esc: quit app to Bloodbench | F5/F6: swap multi-disk | F10: toggle Bloodstart/Kick3.1 | Tab: fast-forward
             if (host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV)) && live.active_disks.len() > 1u64 {
                 bloodbench_flush_saves(mut live)?
                 if host_flag(flags, HOST_DISK_NEXT) {
@@ -1587,7 +1604,7 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 let key = raw & 0x7Fu8
                 if key == 0x60u8 || key == 0x61u8 {
                     shift = !up
-                } else if !up && key == 0x58u8 && shift {
+                } else if !up && (key == 0x45u8 || key == 0x58u8) && shift {
                     bloodbench_stop(mut live)?
                 } else if !up && (key == 0x45u8 || key == 0x58u8) {
                     bloodbench_flip(mut live)
@@ -1623,7 +1640,11 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 host_ctl_reply(handled.0)
                 dbg_paused = handled.1
             }
-            let burst = if live.emu.bus.floppy.drive[0u64].motor { 8u32 } else { 1u32 }
+            let ctl_active = Host.ctl_has_client() != 0i32
+            live.emu.cpu.trace_pcs = ctl_active || dbg_paused
+            let audio_dma = (live.emu.bus.custom.dmacon & 0x0200u16) != 0u16 && (live.emu.bus.custom.dmacon & 0x000Fu16) != 0u16
+            if audio_dma { audio_cooldown = 100u32 } else if audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
+            let burst = if live.emu.bus.floppy.drive[0u64].motor && audio_cooldown == 0u32 { 8u32 } else { 1u32 }
             let step = 0u32
             while step < burst && !dbg_paused {
                 let cdx = if pending_dx > 127i32 { 127i32 } else if pending_dx < -127i32 { -127i32 } else { pending_dx }
@@ -1641,8 +1662,10 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
             if !live.os.muted {
                 Host.queue_audio(live.last_audio.view_of())
             }
-            host_ctl_publish_pointer(0i32, 0i32, 1i32)
-            host_ctl_set_inspect_json(harness_inspect_json(live.emu, live.last_audio.view_of()))
+            if ctl_active {
+                host_ctl_publish_pointer(0i32, 0i32, 1i32)
+                host_ctl_set_inspect_json(harness_inspect_json(live.emu, live.last_audio.view_of()))
+            }
             host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
             if Host.fast_forward() == 0i32 {
                 Host.pace_50hz()
@@ -1672,6 +1695,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
             let ppm_path = "/tmp/amiblood.ppm"
             let trace = 0u64
             let disk_path = ""
+            let disk_paths = Vec.new<str>()
             let hdf_path = ""
             let headless = false
             let wb_mode = false
@@ -1715,7 +1739,11 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                     }
                 } else if a == "--adf" || a == "--disk" {
                     if i + 1u64 < args.len() {
-                        disk_path = args[i + 1u64].clone()
+                        let next_disk = args[i + 1u64].clone()
+                        disk_paths.push(next_disk.clone())
+                        if disk_path.len() == 0u64 {
+                            disk_path = next_disk
+                        }
                         i = i + 2u64
                     } else {
                         i = i + 1u64
@@ -1766,7 +1794,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                         i = i + 1u64
                     }
                 } else if a.ends_with(".adf") || a.ends_with(".ADF") || a.ends_with(".zip") {
-                    disk_path = a
+                    disk_paths.push(a.clone())
+                    if disk_path.len() == 0u64 {
+                        disk_path = a
+                    }
                     wb_mode = true
                     i = i + 1u64
                 } else if (try { std.num.parse_u64(a.clone())? } catch { _ => 0u64 }) != 0u64 || a == "0" {
@@ -1794,17 +1825,16 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                 if disk_path.len() > 0u64 {
                     let _ = load_disk_unit_persist(mut machine, 0u64, disk_path.clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
                 }
+                if disk_paths.len() > 1u64 {
+                    let _ = load_disk_unit_persist(mut machine, 1u64, disk_paths[1u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
+                }
                 machine.reset()
                 if headless {
-                    let disks = Vec.new<str>()
-                    if disk_path.len() > 0u64 {
-                        disks.push(disk_path.clone())
-                    }
-                    return run_machine_harness(mut machine, move disks, frames, ppm_path, script_path, script_inline, record_frames, record_path, inspect_end, log_unimpl, dump_display_path, trace_calls)?
+                    return run_machine_harness(mut machine, disk_paths.clone(), frames, ppm_path, script_path, script_inline, record_frames, record_path, inspect_end, log_unimpl, dump_display_path, trace_calls)?
                 }
                 let empty_games: Vec<GameDisk> = []
                 machine.cpu.trace_pcs = true
-                let rc = run_window(mut machine, empty_games, save_dir, mut save_paths, mut save_hashes)?
+                let rc = run_window(mut machine, empty_games, save_dir, mut save_paths, mut save_hashes, disk_paths.clone())?
                 if log_unimpl {
                     log_bloodstart_unimpl(machine)
                 }
@@ -1864,7 +1894,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                 return run_machine_harness(mut machine, move disks, frames, ppm_path, script_path, script_inline, record_frames, record_path, inspect_end, false, dump_display_path, false)?
             }
             machine.cpu.trace_pcs = true
-            run_window(mut machine, games, save_dir, mut save_paths, mut save_hashes)?
+            run_window(mut machine, games, save_dir, mut save_paths, mut save_hashes, [])?
         }
     }
 }
