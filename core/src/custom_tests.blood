@@ -857,6 +857,34 @@ test "blitter line SING plots one dot" {
     assert drawn == 0x8000u16
 }
 
+test "blitter line mode with USED=0 (0x0A4A) still plots pixels via BLTCPT" {
+    let bus = custom_bus()
+    bus.write16(0x3000u32, 0u16)
+    bus.write16(0x302Cu32, 0u16)
+    bus.write16(0x3058u32, 0u16)
+    // Standard filled-vector XOR line setup: USEA|USEC (USED=0), LF=0x4A
+    bus.write16(0xDFF040u32, 0x0A4Au16)
+    bus.write16(0xDFF042u32, 0x0043u16) // SIGN | LINE | SING (vertical major, down)
+    bus.write16(0xDFF044u32, 0xFFFFu16)
+    bus.write16(0xDFF046u32, 0xFFFFu16)
+    bus.write16(0xDFF048u32, 0x0000u16)
+    bus.write16(0xDFF04Au32, 0x3000u16)
+    bus.write16(0xDFF054u32, 0x0000u16)
+    bus.write16(0xDFF056u32, 0x3000u16)
+    bus.write16(0xDFF060u32, 44u16)
+    bus.write16(0xDFF062u32, 0u16)
+    bus.write16(0xDFF064u32, 0xFFF8u16)
+    bus.write16(0xDFF072u32, 0xFFFFu16)
+    bus.write16(0xDFF074u32, 0x8000u16)
+    bus.write16(0xDFF050u32, 0x0000u16)
+    bus.write16(0xDFF052u32, 0xFFFAu16)
+    bus.write16(0xDFF096u32, 0x8240u16)
+    bus.write16(0xDFF058u32, 0x00C2u16) // height 3, width 2
+    assert bus.read16(0x3000u32) == 0x8000u16
+    assert bus.read16(0x302Cu32) == 0x8000u16
+    assert bus.read16(0x3058u32) == 0x8000u16
+}
+
 test "blitter zero blit sets BZERO" {
     let bus = custom_bus()
     bus.write16(0x2000u32, 0u16)
