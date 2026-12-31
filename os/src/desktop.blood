@@ -346,7 +346,7 @@ fn drawer_ncols(win_w: i32) -> i32 {
 
 fn window_min_w(kind: u8) -> i32 {
     if kind == WIN_PREFS { 340i32 }
-    else if kind == WIN_ABOUT_REQ { 220i32 }
+    else if kind == WIN_ABOUT_REQ { 360i32 }
     else if kind == WIN_INFO_REQ { 240i32 }
     else { WIN_MIN_W }
 }
@@ -1201,8 +1201,8 @@ pub fn AmigaBos.open_about_req(mut os: AmigaBos) {
     let id = os.next_win_id
     os.next_win_id += 1u32
     os.windows.push(Window {
-        id, kind: WIN_ABOUT_REQ, x: 136i32, y: 66i32, w: 368i32, h: 112i32,
-        saved_x: 136i32, saved_y: 66i32, saved_w: 368i32, saved_h: 112i32, maximized: false,
+        id, kind: WIN_ABOUT_REQ, x: 112i32, y: 66i32, w: 416i32, h: 112i32,
+        saved_x: 112i32, saved_y: 66i32, saved_w: 416i32, saved_h: 112i32, maximized: false,
         title: "About",
         volume: "",
         slug: "",
@@ -3045,8 +3045,8 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
         let by = win.y + 18i32
         draw_text(mut os.fb, bx, by, "Amiblood 0.1  //  Bloodbench 0.1", pal.ink)
         draw_text(mut os.fb, bx, by + 12i32, "Clean-room A1200 Emu, ROM & OS in Blood", pal.ink)
-        draw_text(mut os.fb, bx, by + 26i32, "Bloodstart 0.1 (OS 3.1 ABI) | 2M Chip | 8M Fast", pal.ink)
-        draw_text(mut os.fb, bx, by + 38i32, "Esc: flip | Shift+Esc: quit app | F5/F6: disk", pal.ink)
+        draw_text(mut os.fb, bx, by + 26i32, "Bloodstart 0.1 (OS 3.1) | 2M Chip / 8M Fast", pal.ink)
+        draw_text(mut os.fb, bx, by + 38i32, "Esc: flip | Shift+Esc: quit | F5/F6: disk", pal.ink)
         draw_gadget_btn(mut os.fb, win.x + (win.w - 84i32) / 2i32, win.y + win.h - 24i32, 84i32, 15i32, "OK", false, pal)
     } else if win.kind == WIN_INFO_REQ {
         let bx = win.x + 16i32

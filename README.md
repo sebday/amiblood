@@ -2,7 +2,9 @@
 
 **An Amiga A1200 emulator (`Amiblood 0.1`), clean-room OS 3.1-compatible Kickstart ROM (`Bloodstart 0.1`), and Amiga desktop OS (`Bloodbench 0.1`) written from scratch in [Blood](https://github.com/anomalyco/blood).**
 
-Runs natively on Linux (`amiblood`, SDL2 + OpenGL 3.3) and compiles cleanly to WebAssembly (`wasm32-unknown-unknown`) powering [sebday.dev](https://sebday.dev).
+Runs natively on Linux (`amiblood`, SDL2 + OpenGL 3.3) and compiles cleanly to WebAssembly (WASM) powering [sebday.dev](https://sebday.dev).
+
+![Bloodbench 0.1 desktop](desktop.png)
 
 ---
 
@@ -26,9 +28,12 @@ Amiblood is a three-package Blood workspace:
 Requires the Blood toolchain (`blood 0.0.26`), SDL2, and OpenGL (plus `ffmpeg` for MP4 capture).
 
 ```bash
-# Typecheck and run the full test suite (225 tests)
+# Typecheck and run the full test suite
 blood check --all-errors
 blood test --release
+
+# Fast (~11s) regression gate for OctaMED, DeluxePaint V, Deluxe Galaga, and all 3 demos
+./tools/test-apps.sh
 
 # Build the release binary
 blood build amiga.main --release -o amiblood
@@ -53,35 +58,6 @@ blood build amiga.main --release -o amiblood
 # Classic Kickstart 3.1 + Workbench HDF mode (requires your own local ROM/HDF)
 ./amiblood --wb --hdf path/to/Workbench.hdf
 ```
-
-### Controls
-
-#### Bloodbench Desktop & App Lifecycle
-- **Double-click** any app, game, or demo icon: Boot it on the emulated A1200
-- **Right Mouse Button (hold)**: Open the top Workbench menu bar (`Bloodbench`, `Window`, `Icons`, `Tools`, `Display`)
-- **Double-click title bar / zoom gadget**: Maximize or restore a window
-- **`Esc`** (or top-right screen-depth gadget): Flip between the running A1200 screen and Bloodbench (keeps the app/game running in the background)
-- **`Shift + Esc`** (or **`Tools -> Stop App / Game`**): Close/stop the running app or game, flush disk saves, silence audio, and return cleanly to Bloodbench
-- **`Tools -> Restart All`** (or `Prefs -> Restart All`): Stop any running A1200 app/game, reset desktop windows, and cold-reboot everything
-
-#### Games & Joystick (Deluxe Galaga, etc.)
-- **Arrow keys**: Move (Joystick Port 2)
-- **Left / Right `Ctrl`**: Fire (Joystick Port 2)
-- **Gamepad (USB / Bluetooth)**: D-pad or left stick + **A / B / X** (fire)
-- **`F9`**: Toggle **Autofire** (`AUTO:ON` in HUD) — hold `Ctrl` or gamepad fire for continuous rapid-fire without button-mashing (ideal for *Deluxe Galaga*)
-
-#### Apps (DeluxePaint V & OctaMED)
-- **DeluxePaint V**: Boots straight into 64-colour AGA with classic demo art (`BoingBall.lbm`). Press **Right-Alt + `L`** (Amiga `Right-Amiga + L`) to cycle through bundled artworks (`BoingBall`, `Mandelbrot`, `AmigaSunset`, `Trees`).
-- **OctaMED SoundStudio**: Auto-loads `Crystalline_Jungle`. Click **Play** / **Stop** in Main Control or press **`Space`** / **`Shift + Space`**, and use `Tools -> Stop App / Game` or **`Shift + Esc`** to exit back to Bloodbench.
-
-#### Emulator & Display Hotkeys
-- **`F2`**: Toggle shader (`Sharp` / `1084S CRT`)
-- **`F5` / `F6`**: Next / previous floppy disk (multi-disk games)
-- **`F7` / `F8`**: Save / load state
-- **`F9`**: Toggle joystick **Autofire**
-- **`F11`**: Toggle fullscreen
-- **`F12`**: Toggle live FPS & hotkey HUD overlay
-- **`Tab` (hold)**: Fast-forward
 
 ---
 
@@ -110,6 +86,22 @@ tools/amiblood-ctl send dblclick lmb
 
 ---
 
+## Roadmap
+
+- **Load apps in a window** — run native AmigaOS applications seamlessly inside Bloodbench desktop windows alongside native tools
+- **Text web browser** — lightweight terminal/MultiView-style HTTP text browser inside Bloodbench
+- **IRC client** — built-in classic Amiga IRC client
+- **More demos** — expand AGA/OCS demoscene compatibility and bundled demoscene productions
+- **Amiga 4000** — 68030/68040 CPU, Zorro III Fast RAM, and RTG high-resolution graphics support
+
+---
+
 ## Clean-Room & Legal
 
-`Bloodstart 0.1` and `Bloodbench 0.1` are clean-room implementations written from publicly documented AmigaOS 3.1 specifications. No copyrighted Commodore Kickstart ROMs, Workbench files, or commercial games are included in this repository.
+- **Clean-room core, ROM & OS:** `Amiblood 0.1`, `Bloodstart 0.1`, and `Bloodbench 0.1` are clean-room implementations written from publicly documented AmigaOS 3.1 / hardware specifications. No copyrighted Commodore/Cloanto Kickstart ROMs or Workbench system files are included in this repository.
+- **Included software (`disks/`):** All disk images bundled for testing and showcasing Bloodbench/Bloodstart are **playable demos, shareware, freeware, or freely distributable demoscene releases** — no full commercial games are included:
+  - **Playable Demos:** *DeluxePaint V* (demo), *Skidmarks* (demo), *Worms* (2-disk demo), *The Settlers* (demo), *Zeewolf 2* (demo)
+  - **Shareware / Freeware:** *Deluxe Galaga* (shareware by Edgar M. Vigdal), *OctaMED SoundStudio* (RBF Software / Teijo Kinnunen)
+  - **Demoscene (Freeware):** *State of the Art* (Spaceballs), *Jesus on E's* (LSD, 2 disks), *Nexus 7* (Andromeda), *Friday at Eight* (Polka Brothers), *Full Moon* (Virtual Dreams / Fairlight), *Roots* (Sanity), *Origin* (Complex, 2 disks)
+  - **OctaMED Jungle / DnB Modules (Aminet `mods/jungl`):** *Dope Force*, *ITK*, and *Vertigo* (Sheffra), *Autumn Transitional* (AViD & DJ Frankie Gunns), *Jungle Examples* (Dr. Horgan / *CU Amiga*), and *Vicious Circle* (Vox / Dream Recordings)
+  - All copyrights remain with their respective original authors and rights holders. If any rights holder prefers a disk to be linked rather than mirrored, open an issue and it will be removed immediately.

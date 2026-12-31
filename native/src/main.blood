@@ -1466,6 +1466,8 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
     let dbg_paused = false
     let prev_lmb = false
     let prev_rmb = false
+    let wait_lmb_release = false
+    let wait_rmb_release = false
     let shift = false
     let mx: i32 = (live.os.fb_w / 2u64).to_i32()
     let my: i32 = (live.os.fb_h / 2u64).to_i32()
@@ -1591,6 +1593,10 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 host_ctl_set_inspect_json(harness_inspect_os_json(live.os, live.os.tick))
             }
             host_present_fb(live.os.fb.view_of(), live.os.fb_w.to_u32(), live.os.fb_h.to_u32())
+            if live.screen_mode == 1u8 {
+                wait_lmb_release = lmb
+                wait_rmb_release = rmb
+            }
             Host.pace_50hz()
         } else {
             // Live Emulated A1200 Screen (68020 + AGA + Paula)
@@ -1642,12 +1648,16 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
             live.emu.cpu.trace_pcs = ctl_active || dbg_paused
             let audio_dma = (live.emu.bus.custom.dmacon & 0x0200u16) != 0u16 && (live.emu.bus.custom.dmacon & 0x000Fu16) != 0u16
             if audio_dma { audio_cooldown = 100u32 } else if audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
+            if !lmb { wait_lmb_release = false }
+            if !rmb { wait_rmb_release = false }
+            let emu_lmb = lmb && !wait_lmb_release
+            let emu_rmb = rmb && !wait_rmb_release
             let burst = if live.emu.bus.floppy.drive[0u64].motor && audio_cooldown == 0u32 { 8u32 } else { 1u32 }
             let step = 0u32
             while step < burst && !dbg_paused {
                 let cdx = if pending_dx > 127i32 { 127i32 } else if pending_dx < -127i32 { -127i32 } else { pending_dx }
                 let cdy = if pending_dy > 127i32 { 127i32 } else if pending_dy < -127i32 { -127i32 } else { pending_dy }
-                live.emu.set_mouse(cdx, cdy, lmb, rmb)
+                live.emu.set_mouse(cdx, cdy, emu_lmb, emu_rmb)
                 pending_dx = pending_dx - cdx
                 pending_dy = pending_dy - cdy
                 live.emu.cpu.break_hit = false
