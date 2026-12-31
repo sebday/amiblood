@@ -179,3 +179,52 @@ test "cia keyboard queue order handshake and rotate" {
     assert cia.key_queue.len() == 0u64
     assert cia.key_head == 0u64
 }
+
+test "cia timer b continuous underflow irq" {
+    let cia = Cia.new(false)
+    cia.write(6u8, 4u8)
+    cia.write(7u8, 0u8)
+    cia.write(13u8, 0x82u8)
+    cia.write(15u8, 0x01u8) // start continuous, E-clock
+    cia.tick(3u32)
+    assert cia.tb == 1u16
+    assert !cia.irq_active()
+    cia.tick(1u32)
+    assert cia.irq_active()
+    assert (cia.icr_data & 0x02u8) != 0u8
+    cia.tick(4u32)
+    assert cia.tb == 4u16
+}
+
+test "cia timer b one-shot stops" {
+    let cia = Cia.new(false)
+    cia.write(6u8, 3u8)
+    cia.write(7u8, 0u8)
+    cia.write(13u8, 0x82u8)
+    cia.write(15u8, 0x09u8) // start one-shot
+    cia.tick(3u32)
+    assert cia.irq_active()
+    assert (cia.crb & 0x01u8) == 0u8
+    assert cia.tb == 3u16
+    cia.tick(10u32)
+    assert cia.tb == 3u16
+}
+
+test "cia tod alarm raises irq" {
+    let cia = Cia.new(false)
+    cia.write(15u8, 0x80u8) // CRB ALARM
+    cia.write(8u8, 2u8)
+    cia.write(9u8, 0u8)
+    cia.write(10u8, 0u8)
+    cia.write(15u8, 0x00u8)
+    cia.write(10u8, 0u8)
+    cia.write(9u8, 0u8)
+    cia.write(8u8, 0u8) // TODLO last starts the counter
+    cia.write(13u8, 0x84u8) // ALARM mask
+    cia.tick_tod()
+    assert !cia.irq_active()
+    cia.tick_tod()
+    assert cia.tod == 2u32
+    assert cia.irq_active()
+    assert (cia.icr_data & 0x04u8) != 0u8
+}
