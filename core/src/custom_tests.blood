@@ -302,13 +302,14 @@ test "AGA FMODE bitplane DMA advances by fetched bytes" {
     bus.custom.bplpt[0u64] = 0x4000u32
     bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
     assert bus.custom.bplpt[0u64] == 0x4000u32 + 40u32
-    // FMODE 32-bit and 64-bit fetch still count 16-bit words, so the
-    // pointer must land on the same end address for this DDF span.
+    // FMODE 32-bit (DDFSTOP=$C8) and 64-bit (DDFSTOP=$A0/$B8) fetch 20 words (40 bytes).
     bus.custom.fmode = 1u16
+    bus.custom.ddfstop = 0x00C8u16
     bus.custom.bplpt[0u64] = 0x4000u32
     bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
     assert bus.custom.bplpt[0u64] == 0x4000u32 + 40u32
     bus.custom.fmode = 3u16
+    bus.custom.ddfstop = 0x00A0u16
     bus.custom.bplpt[0u64] = 0x4000u32
     bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
     assert bus.custom.bplpt[0u64] == 0x4000u32 + 40u32
@@ -883,6 +884,15 @@ test "blitter line mode with USED=0 (0x0A4A) still plots pixels via BLTCPT" {
     assert bus.read16(0x3000u32) == 0x8000u16
     assert bus.read16(0x302Cu32) == 0x8000u16
     assert bus.read16(0x3058u32) == 0x8000u16
+}
+
+test "AGA FMODE=3 LoRes DDF $38/$A0 rounds up to 20 fetch words (320px)" {
+    let bus = custom_bus()
+    bus.write16(0xDFF1FCu32, 0x0003u16) // FMODE = 64-bit bitplane fetch
+    bus.write16(0xDFF100u32, 0x2200u16) // LoRes 2 planes
+    bus.write16(0xDFF092u32, 0x0038u16) // DDFSTRT
+    bus.write16(0xDFF094u32, 0x00A0u16) // DDFSTOP
+    assert bus.custom.bpl_fetch_words() == 20u32
 }
 
 test "blitter zero blit sets BZERO" {
