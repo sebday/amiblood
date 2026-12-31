@@ -1275,6 +1275,7 @@ pub struct BloodbenchLive {
     pub active_title: str
     pub last_audio: Vec<i16>
     pub pending_click: bool
+    pub pending_pick_adf: bool
     pub save_dir: str
     pub save_paths: [str; 2]
     pub save_hashes: [u64; 2]
@@ -1308,6 +1309,7 @@ pub fn bloodbench_live_new() -> BloodbenchLive needs { std.sys.Fs } fails { std.
         active_title: "Bloodstart 0.1",
         last_audio: silent_audio_frame(),
         pending_click: false,
+        pending_pick_adf: false,
         save_dir: "",
         save_paths: ["", ""],
         save_hashes: [0u64, 0u64],
@@ -1373,6 +1375,90 @@ fn bloodbench_launch(mut live: BloodbenchLive, idx: u8) needs { std.sys.Fs, std.
     bloodbench_sync_view(mut live)
 }
 
+fn dropped_adf_title(path: str) -> str {
+    let start = 0u64
+    let i = 0u64
+    while i < path.len() {
+        let b = path.byte(i)
+        if b == 47u8 || b == 92u8 {
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    let end = path.len()
+    if end > start + 4u64 {
+        let b0 = path.byte(end - 4u64)
+        let b1 = path.byte(end - 3u64)
+        let b2 = path.byte(end - 2u64)
+        let b3 = path.byte(end - 1u64)
+        let is_dot = b0 == 46u8
+        let is_a = b1 == 97u8 || b1 == 65u8
+        let is_d = b2 == 100u8 || b2 == 68u8
+        let is_f = b3 == 102u8 || b3 == 70u8
+        if is_dot && is_a && is_d && is_f {
+            end = end - 4u64
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    i = start
+    while i < end {
+        out.push_byte(path.byte(i))
+        i += 1u64
+    }
+    let s = try { out.to_str()? } catch { std.Malformed => "" }
+    if s.len() > 0u64 { s } else { "Dropped ADF" }
+}
+
+pub fn bloodbench_boot_dropped_adfs(mut live: BloodbenchLive, paths: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let valid = Vec.new<str>()
+    for p in paths {
+        if !std.sys.Fs.exists(p.clone())? { continue }
+        let bytes = std.sys.Fs.read(p.clone())?
+        if bytes.len() >= 512u64 && bytes.len() <= 2097152u64 {
+            valid.push(p.clone())
+        }
+    }
+    if valid.len() == 0u64 {
+        live.os.set_status("Drop a valid .adf floppy image")
+        bloodbench_sync_view(mut live)
+        return false
+    }
+    bloodbench_flush_saves(mut live)?
+    live.active_game_idx = 255u8
+    let keep_break = live.emu.cpu.break_armed
+    let keep_pc = live.emu.cpu.break_pc
+    live.emu.bus.floppy.eject(0u64)
+    live.emu.bus.floppy.eject(1u64)
+    live.save_paths = ["", ""]
+    live.save_hashes = [0u64, 0u64]
+    let ok0 = load_disk_unit_persist(mut live.emu, 0u64, valid[0u64].clone(), live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
+    if !ok0 {
+        live.os.set_status("Failed to mount ADF image")
+        bloodbench_sync_view(mut live)
+        return false
+    }
+    if valid.len() > 1u64 {
+        let _ = load_disk_unit_persist(mut live.emu, 1u64, valid[1u64].clone(), live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
+    }
+    let title = dropped_adf_title(valid[0u64].clone())
+    std.sys.Stdio.eprintln("booted dropped ADF ${title} (${valid.len()} disk(s): DF0=${valid[0u64]})")
+    live.emu.hard_reset()
+    live.active_disks = move valid
+    live.active_disk_idx = 0u64
+    live.active_title = title
+    live.emu_live = true
+    live.emu.cpu.trace_pcs = true
+    live.emu.cpu.break_armed = keep_break
+    live.emu.cpu.break_pc = keep_pc
+    live.emu.wb_set_host(false)
+    mount_df0_into_os(mut live.os, mut live.emu)
+    live.screen_mode = 1u8
+    live.pending_click = true
+    live.os.set_status("Booting ${live.active_title}")
+    bloodbench_sync_view(mut live)
+    true
+}
+
 fn bloodbench_apply_actions(mut live: BloodbenchLive) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let acts = live.os.take_actions()
     for act in acts {
@@ -1421,6 +1507,9 @@ fn bloodbench_apply_actions(mut live: BloodbenchLive) needs { std.sys.Fs, std.sy
             },
             .FloppyClick => {
                 live.pending_click = true
+            },
+            .PickAdf => {
+                live.pending_pick_adf = true
             },
             _ => {},
         }
@@ -1479,6 +1568,13 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
         let flags = host_pump()
         if host_flag(flags, HOST_SHADER) {
             live.os.shader_id = Host.shader_next().to_u8()
+        }
+
+        let dropped = host_take_dropped_files()
+        if dropped.len() > 0u64 {
+            let _ = bloodbench_boot_dropped_adfs(mut live, dropped)?
+            wait_lmb_release = (Host.mouse_buttons() & HOST_MB_LEFT) != 0u32
+            wait_rmb_release = (Host.mouse_buttons() & HOST_MB_RIGHT) != 0u32
         }
 
         let dx = Host.mouse_dx()
@@ -1564,6 +1660,16 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 dbg_paused = handled.1
             }
             bloodbench_apply_actions(mut live)?
+            if live.pending_pick_adf {
+                live.pending_pick_adf = false
+                Host.pick_adf()
+                let picked = host_take_dropped_files()
+                if picked.len() > 0u64 {
+                    let _ = bloodbench_boot_dropped_adfs(mut live, picked)?
+                    wait_lmb_release = false
+                    wait_rmb_release = false
+                }
+            }
             if live.pending_click {
                 if !live.os.muted {
                     Host.queue_audio(click_pcm.view_of())

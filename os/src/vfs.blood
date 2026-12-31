@@ -16,6 +16,7 @@ pub const APP_SHELL: u8 = 1u8
 pub const APP_PREFS: u8 = 2u8
 pub const APP_SHED: u8 = 3u8
 pub const APP_ABOUT: u8 = 4u8
+pub const APP_DROP_ADF: u8 = 6u8
 pub const APP_ADF_BASE: u8 = 20u8
 
 pub struct VfsEntry {

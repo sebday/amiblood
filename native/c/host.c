@@ -57,6 +57,7 @@
 #define HOST_JOY_FIRE    0x0010u
 
 #define KEYQ_CAP 256
+#define DROP_CAP 8
 #define WIN_W0   1280
 #define WIN_H0   960
 #define FB_W0    640
@@ -402,6 +403,9 @@ typedef struct Host {
 
     uint8_t keyq[KEYQ_CAP];
     int keyq_r, keyq_w, keyq_n;
+
+    char drop_paths[DROP_CAP][4096];
+    int drop_count;
 
     uint32_t pace_next;
     uint64_t pace_next_perf;
@@ -941,6 +945,7 @@ int32_t host_init(void)
     make_font_texture();
 
     glClearColor(0.02f, 0.02f, 0.03f, 1.f);
+    SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
     SDL_SetRelativeMouseMode(SDL_TRUE);
     open_first_pad();
 
@@ -1185,6 +1190,24 @@ uint32_t host_poll(void)
                 H.mouse_btn &= ~bit;
             break;
         }
+        case SDL_DROPFILE:
+            if (e.drop.file) {
+                if (H.drop_count < DROP_CAP) {
+                    size_t n = strlen(e.drop.file);
+                    while (n > 0 && (e.drop.file[n - 1] == '\n' || e.drop.file[n - 1] == '\r'))
+                        n--;
+                    if (n >= sizeof(H.drop_paths[0]))
+                        n = sizeof(H.drop_paths[0]) - 1;
+                    memcpy(H.drop_paths[H.drop_count], e.drop.file, n);
+                    H.drop_paths[H.drop_count][n] = '\0';
+                    if (n > 0)
+                        H.drop_count++;
+                }
+                SDL_free(e.drop.file);
+                if (H.win)
+                    SDL_RaiseWindow(H.win);
+            }
+            break;
         case SDL_CONTROLLERDEVICEADDED:
             open_first_pad();
             break;
@@ -2352,4 +2375,74 @@ void host_ctl_after_present(void)
             }
         }
     }
+}
+
+int32_t host_drop_count(void)
+{
+    return (int32_t)H.drop_count;
+}
+
+int32_t host_drop_len(int32_t idx)
+{
+    if (idx < 0 || idx >= H.drop_count)
+        return 0;
+    return (int32_t)strlen(H.drop_paths[idx]);
+}
+
+int32_t host_drop_byte(int32_t idx, int32_t i)
+{
+    if (idx < 0 || idx >= H.drop_count || i < 0)
+        return 0;
+    size_t n = strlen(H.drop_paths[idx]);
+    if ((size_t)i >= n)
+        return 0;
+    return (int32_t)(unsigned char)H.drop_paths[idx][i];
+}
+
+void host_drop_clear(void)
+{
+    H.drop_count = 0;
+}
+
+void host_pick_adf(void)
+{
+    if (!H.ready)
+        return;
+    SDL_SetRelativeMouseMode(SDL_FALSE);
+    FILE *fp = popen(
+        "zenity --file-selection --title='Insert Amiga Floppy (ADF)' "
+        "--file-filter='Amiga Disk Images (*.adf) | *.adf *.ADF' "
+        "--file-filter='All files | *' "
+        "--multiple --separator='\n' 2>/dev/null",
+        "r");
+    if (fp) {
+        char line[4096];
+        while (fgets(line, (int)sizeof(line), fp)) {
+            size_t n = strlen(line);
+            while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+                n--;
+            if (n > 0 && H.drop_count < DROP_CAP) {
+                if (n >= sizeof(H.drop_paths[0]))
+                    n = sizeof(H.drop_paths[0]) - 1;
+                memcpy(H.drop_paths[H.drop_count], line, n);
+                H.drop_paths[H.drop_count][n] = '\0';
+                H.drop_count++;
+            }
+        }
+        pclose(fp);
+    }
+    if (H.win)
+        SDL_RaiseWindow(H.win);
+    if (!C.lock)
+        SDL_SetRelativeMouseMode(SDL_TRUE);
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        if (ev.type == SDL_QUIT)
+            H.quit = 1;
+        else if (ev.type == SDL_DROPFILE && ev.drop.file)
+            SDL_free(ev.drop.file);
+    }
+    H.mouse_dx = 0;
+    H.mouse_dy = 0;
+    H.mouse_btn = 0;
 }

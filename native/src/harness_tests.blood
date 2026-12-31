@@ -641,3 +641,35 @@ test "Worms boots from both disks to the visible demo menu" {
         }
     }
 }
+
+test "Bloodbench Drop ADF icon triggers PickAdf and dropped ADF boots cleanly" {
+    provide { std.sys.Host } {
+        let live = bloodbench_live_new()?
+        // Advance past boot animation so desktop icons are active.
+        let i = 0u64
+        while i < 80u64 {
+            live.os.step()
+            i += 1u64
+        }
+        // Double-click the "Drop ADF" floppy icon at (26, 28)
+        live.os.on_pointer_move(48i32, 38i32)
+        live.os.on_pointer_down(48i32, 38i32, 0u8)
+        live.os.on_pointer_up(0u8)
+        live.os.step()
+        live.os.on_pointer_down(48i32, 38i32, 0u8)
+        live.os.on_pointer_up(0u8)
+        bloodbench_apply_actions(mut live)?
+        assert live.pending_pick_adf
+        live.pending_pick_adf = false
+
+        if std.sys.Fs.exists("disks/deluxe-galaga.adf")? {
+            let paths: Vec<str> = ["disks/deluxe-galaga.adf"]
+            let ok = bloodbench_boot_dropped_adfs(mut live, paths)?
+            assert ok
+            assert live.emu_live
+            assert live.screen_mode == 1u8
+            assert live.active_title == "deluxe-galaga"
+            assert live.os.vfs.find("DF0:", "GALAGA") is .Some(_)
+        }
+    }
+}

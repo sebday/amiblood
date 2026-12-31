@@ -107,6 +107,11 @@ extern service Host {
     fn ctl_cmd_len() -> i32 = "host_ctl_cmd_len"
     fn ctl_cmd_byte(i: i32) -> i32 = "host_ctl_cmd_byte"
     fn ctl_reply_text(text: [u8]) = "host_ctl_reply_text"
+    fn drop_count() -> i32 = "host_drop_count"
+    fn drop_len(idx: i32) -> i32 = "host_drop_len"
+    fn drop_byte(idx: i32, i: i32) -> i32 = "host_drop_byte"
+    fn drop_clear() = "host_drop_clear"
+    fn pick_adf() = "host_pick_adf"
 }
 
 // Open the SDL2 / OpenGL window. Returns 0 on success, -1 on failure.
@@ -219,4 +224,30 @@ pub fn host_ctl_take_cmd() -> str needs { Host } {
 pub fn host_ctl_reply(text: str) needs { Host } {
     let raw = std.bytes.of_str(text)
     Host.ctl_reply_text(raw.view_of())
+}
+
+pub fn host_take_dropped_files() -> Vec<str> needs { Host } {
+    let n = Host.drop_count()
+    let paths = Vec.new<str>()
+    let idx = 0i32
+    while idx < n {
+        let len = Host.drop_len(idx)
+        if len > 0i32 {
+            let out = std.bytes.Bytes.new()
+            let i = 0i32
+            while i < len {
+                out.push_byte(Host.drop_byte(idx, i).to_u8())
+                i += 1i32
+            }
+            let s = try { out.to_str()? } catch { std.Malformed => "" }
+            if s.len() > 0u64 {
+                paths.push(s)
+            }
+        }
+        idx += 1i32
+    }
+    if n > 0i32 {
+        Host.drop_clear()
+    }
+    paths
 }
