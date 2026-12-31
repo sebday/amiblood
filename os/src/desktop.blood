@@ -691,9 +691,18 @@ pub fn AmigaBos.skip_boot(mut os: AmigaBos) {
 }
 
 pub fn AmigaBos.cold_boot(mut os: AmigaBos) {
+    os.windows.clear()
+    os.active_win = 0u32
+    os.next_win_id = 1u32
+    os.icons = default_desktop_icons(os.vfs)
+    os.clear_desktop_sel()
+    os.sel_box_active = false
+    os.backdrop = true
+    os.show_all = true
     os.boot_frame = 0u64
     os.booted = false
     os.menu_open = false
+    os.actions.push(.StopA1200)
     os.actions.push(.ColdBoot)
 }
 
@@ -1597,7 +1606,7 @@ fn menu_drop_w() -> i32 { 184i32 }
 
 fn menu_item_count(col: i32) -> i32 {
     match col {
-        0i32 => 7i32,
+        0i32 => 6i32,
         1i32 => 11i32,
         2i32 => 8i32,
         3i32 => 4i32,
@@ -1613,8 +1622,7 @@ fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
             2i32 => "Redraw All",
             3i32 => "Update All",
             4i32 => "Last Message",
-            5i32 => "About...",
-            _ => "Reboot A1200",
+            _ => "About...",
         }
     } else if col == 1i32 {
         let di = os.active_drawer_index()
@@ -1648,8 +1656,8 @@ fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
         match row {
             0i32 => "AmigaShell",
             1i32 => "Preferences",
-            2i32 => "ResetWB",
-            _ => "Stop A1200",
+            2i32 => "Stop App / Game",
+            _ => "Restart All",
         }
     } else {
         match row {
@@ -2077,7 +2085,6 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
             }
         }
         else if row == 5i32 { os.open_about_req() }
-        else if row == 6i32 { os.cold_boot() }
     } else if col == 1i32 {
         if row == 0i32 { os.menu_new_drawer() }
         else if row == 1i32 { os.menu_open_parent() }
@@ -2114,8 +2121,8 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
     } else if col == 3i32 {
         if row == 0i32 { os.open_shell(86i32, 84i32) }
         else if row == 1i32 { os.open_prefs() }
-        else if row == 2i32 { os.menu_reset_wb() }
-        else if row == 3i32 { os.actions.push(.StopA1200); os.set_status("A1200 stopped") }
+        else if row == 2i32 { os.actions.push(.StopA1200); os.set_status("App stopped") }
+        else if row == 3i32 { os.cold_boot() }
     } else if col == 4i32 {
         if row == 0i32 { os.shader_id = SHADER_SHARP; os.actions.push(.SetShader(SHADER_SHARP)) }
         else if row == 1i32 { os.shader_id = SHADER_CRT; os.actions.push(.SetShader(SHADER_CRT)) }
@@ -2996,14 +3003,14 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
 
         draw_text(mut os.fb, bx, by + 124i32, "System:", pal.ink)
         draw_gadget_btn(mut os.fb, bx, by + 134i32, 150i32, 16i32, if os.muted { "Audio: Muted" } else { "Audio: On" }, !os.muted, pal)
-        draw_gadget_btn(mut os.fb, bx + 160i32, by + 134i32, 150i32, 16i32, "Reboot A1200", false, pal)
+        draw_gadget_btn(mut os.fb, bx + 160i32, by + 134i32, 150i32, 16i32, "Restart All", false, pal)
     } else if win.kind == WIN_ABOUT_REQ {
         let bx = win.x + 16i32
         let by = win.y + 18i32
         draw_text(mut os.fb, bx, by, "Amiblood 0.1  //  Bloodbench 0.1", pal.ink)
         draw_text(mut os.fb, bx, by + 12i32, "Clean-room A1200 Emu, ROM & OS in Blood", pal.ink)
         draw_text(mut os.fb, bx, by + 26i32, "Bloodstart 0.1 (OS 3.1 ABI) | 2M Chip | 8M Fast", pal.ink)
-        draw_text(mut os.fb, bx, by + 38i32, "F9/Esc: flip  |  F5/F6: disk  |  F10: ROM", pal.ink)
+        draw_text(mut os.fb, bx, by + 38i32, "Esc: flip | Shift+Esc: quit app | F5/F6: disk", pal.ink)
         draw_gadget_btn(mut os.fb, win.x + (win.w - 84i32) / 2i32, win.y + win.h - 24i32, 84i32, 15i32, "OK", false, pal)
     } else if win.kind == WIN_INFO_REQ {
         let bx = win.x + 16i32
