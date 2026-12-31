@@ -546,6 +546,8 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
                 c.spr_vstart[idx] = (((c.sprpos[idx] >> 8u16) & 0xFFu16).to_u32()) | (((val >> 2u16) & 1u16).to_u32() << 8u32)
                 c.spr_vstop[idx] = (((val >> 8u16) & 0xFFu16).to_u32()) | (((val >> 1u16) & 1u16).to_u32() << 8u32)
                 c.spr_armed[idx] = false
+                c.spr_ctl_loaded[idx] = true
+                c.spr_dma_done[idx] = false
             },
             2u16 => {
                 c.sprdata[idx] = val
