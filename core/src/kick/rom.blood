@@ -269,6 +269,7 @@ pub const TRAP_INTUI_GETSCREENDATA: u16  = 0x1BFu16
 pub const TRAP_INTUI_TEXTLENGTH: u16     = 0x224u16
 pub const TRAP_INTUI_CURRENTTIME: u16    = 0x225u16
 pub const TRAP_INTUI_DISPLAYALERT: u16   = 0x226u16
+pub const TRAP_INTUI_WBENCHTOFRONT: u16  = 0x227u16
 
 pub const TRAP_SCSI_BEGINIO: u16     = 0x1C0u16
 pub const TRAP_SCSI_ABORTIO: u16     = 0x1C1u16
@@ -1048,6 +1049,7 @@ pub fn bk_lvo_name(lib_id: u16, lvo: u16) -> str {
         if lvo == 204u16 { return "OpenWindow" }
         if lvo == 66u16 { return "CloseScreen" }
         if lvo == 72u16 { return "CloseWindow" }
+        if lvo == 342u16 { return "WBenchToFront" }
     }
     ""
 }
@@ -1534,6 +1536,7 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_INTUI_BASE, 306u32, TRAP_INTUI_WINDOWTOBACK)
     install_lvo(mut bus, BK_INTUI_BASE, 312u32, TRAP_INTUI_WINDOWTOFRONT)
     install_lvo(mut bus, BK_INTUI_BASE, 330u32, TRAP_INTUI_TEXTLENGTH)
+    install_lvo(mut bus, BK_INTUI_BASE, 342u32, TRAP_INTUI_WBENCHTOFRONT)
     install_lvo(mut bus, BK_INTUI_BASE, 348u32, TRAP_INTUI_AUTOREQUEST)
     install_lvo(mut bus, BK_INTUI_BASE, 426u32, TRAP_INTUI_GETSCREENDATA)
     install_lvo(mut bus, BK_INTUI_BASE, 432u32, TRAP_INTUI_REFRESHGLIST)

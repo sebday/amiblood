@@ -431,6 +431,16 @@ test "Bloodstart gadtools icon keymap diskfont mathieeesingbas" {
     let _ = exec_trap(TRAP_EXEC_OPENLIB, mut m.cpu, mut m.bus)
 }
 
+test "Bloodstart WBenchToFront fails when no Workbench screen is open" {
+    let m = m5_boot()
+    assert m.bus.read16(BK_INTUI_BASE - 342u32) == 0x4EF9u16
+    assert m.bus.read32(BK_INTUI_BASE - 342u32 + 2u32) == trap_stub_addr(TRAP_INTUI_WBENCHTOFRONT)
+    let cycles = intuition_trap(TRAP_INTUI_WBENCHTOFRONT, mut m.cpu, mut m.bus)
+    assert cycles == 8u32
+    assert m.cpu.d[0u64] == 0u32
+    assert m.bus.bk.unimpl_seen == 0u64
+}
+
 test "Bloodstart mathtrans opens and computes FFP sqrt sine and IEEE conversion" {
     let m = m5_boot()
     let name = 0x00036000u32

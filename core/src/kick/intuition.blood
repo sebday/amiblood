@@ -791,6 +791,11 @@ pub fn intuition_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             16u32
         },
         TRAP_INTUI_CLOSEWB => { cpu.d[0u64] = 1u32; 8u32 },
+        TRAP_INTUI_WBENCHTOFRONT => {
+            // No Workbench screen is open on a floppy boot, so the call fails.
+            cpu.d[0u64] = 0u32
+            8u32
+        },
         TRAP_INTUI_OPENWINDOW => { intui_open_window(mut cpu, mut bus) },
         TRAP_INTUI_OPENWINDOWTAGS => { intui_open_window_tags(mut cpu, mut bus) },
         TRAP_INTUI_CLOSEWINDOW => { intui_close_window(mut cpu, mut bus) },
