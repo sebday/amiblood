@@ -547,6 +547,46 @@ test "Bloodstart CreateProc starts a loaded segment and returns its MsgPort" {
     assert m.bus.read32(0x00025004u32) == 0x00C0FFEEu32
 }
 
+test "Bloodstart creates and rewrites an OFS file on DF0" {
+    let files: [OfsFile; 1] = [
+        OfsFile { name: "ReadMe", data: std.bytes.of_str("old") }
+    ]
+    let adf = ofs_adf("SaveDos", files)
+    let m = dos_boot_machine()
+    assert m.insert_adf(0u64, move adf, false)
+    dos_mount_boot(mut m.bus)
+    let name = 0x00024000u32
+    let buf = 0x00024100u32
+    dos_put_str(mut m, name, "GALAGA.PREFERENCES")
+    m.cpu.d[1u64] = name
+    m.cpu.d[2u64] = MODE_NEWFILE
+    dos_call(mut m, TRAP_DOS_OPEN)
+    let fh = m.cpu.d[0u64]
+    assert fh != 0u32
+    dos_put_str(mut m, buf, "saved")
+    m.cpu.d[1u64] = fh
+    m.cpu.d[2u64] = buf
+    m.cpu.d[3u64] = 5u32
+    dos_call(mut m, TRAP_DOS_WRITE)
+    assert m.cpu.d[0u64] == 5u32
+    m.cpu.d[1u64] = fh
+    dos_call(mut m, TRAP_DOS_CLOSE)
+    m.cpu.d[1u64] = name
+    m.cpu.d[2u64] = MODE_OLDFILE
+    dos_call(mut m, TRAP_DOS_OPEN)
+    let again = m.cpu.d[0u64]
+    assert again != 0u32
+    m.cpu.d[1u64] = again
+    m.cpu.d[2u64] = buf
+    m.cpu.d[3u64] = 5u32
+    dos_call(mut m, TRAP_DOS_READ)
+    assert m.cpu.d[0u64] == 5u32
+    assert m.bus.read8(buf) == 115u8
+    assert m.bus.read8(buf + 4u32) == 100u8
+    m.cpu.d[1u64] = again
+    dos_call(mut m, TRAP_DOS_CLOSE)
+}
+
 test "Bloodstart DF0 listing before cold boot still runs Startup-Sequence" {
     let seq = std.bytes.of_str("Hello\n")
     let files: [OfsFile; 2] = [

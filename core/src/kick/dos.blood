@@ -130,6 +130,7 @@ priv fn dos_fh_new(mut bus: Bus, vol: u32, key: u32, data: u32, size: u32) -> u3
     dos_ws_w32(mut bus, base + 16u32, 0u32)
     dos_ws_w32(mut bus, base + 20u32, size)
     dos_ws_w32(mut bus, base + 24u32, data)
+    dos_ws_w32(mut bus, base + 28u32, 0u32)
     addr >> 2u32
 }
 
@@ -260,7 +261,6 @@ priv fn dos_open_path(mut bus: Bus, name: str, mode: u32) -> u32 {
         return dos_fh_new(mut bus, hit.1, hit.2, data, size)
     }
     if mode == MODE_NEWFILE || mode == MODE_READWRITE {
-        // Create RAM files only. Floppy and hard-disk volumes stay read-only.
         let colon = dos_path_colon(name)
         let ram = false
         if colon != 0xFFFFFFFFu64 {
@@ -285,11 +285,104 @@ priv fn dos_open_path(mut bus: Bus, name: str, mode: u32) -> u32 {
                 dos_set_ioerr(mut bus, ERROR_NO_FREE_STORE)
                 return 0u32
             }
+            if mode == MODE_NEWFILE {
+                let _ = dos_ram_store(mut bus, key, [])
+            }
             dos_set_ioerr(mut bus, 0u32)
-            return dos_fh_new(mut bus, DOS_VOL_RAM, key, 0u32, 0u32)
+            let size = dos_ram_size(mut bus, key)
+            let src = dos_ram_data(mut bus, key)
+            let data = 0u32
+            if size != 0u32 {
+                data = mem_alloc(mut bus, size, MEMF_PUBLIC)
+                if data == 0u32 {
+                    dos_set_ioerr(mut bus, ERROR_NO_FREE_STORE)
+                    return 0u32
+                }
+                let i = 0u32
+                while i < size {
+                    bus.write8(data + i, bus.read8(src + i))
+                    i += 1u32
+                }
+            }
+            return dos_fh_new(mut bus, DOS_VOL_RAM, key, data, size)
         }
-        dos_set_ioerr(mut bus, ERROR_DISK_WRITE_PROTECTED)
-        return 0u32
+        let vol = dos_ws_r32(mut bus, DOS_W_CURVOL)
+        let parent = dos_ws_r32(mut bus, DOS_W_CURKEY)
+        let leaf = name.clone()
+        if colon != 0xFFFFFFFFu64 {
+            let resolved = dos_resolve(mut bus, name[..colon].clone())
+            // Device roots are resolved by looking up "DF0:" as the volume itself.
+            if name[colon + 1u64..].len() == 0u64 {
+                dos_set_ioerr(mut bus, ERROR_BAD_STREAM_NAME)
+                return 0u32
+            }
+            leaf = name[colon + 1u64..].clone()
+            let slash = 0u64
+            let cut = leaf.len()
+            let s = 0u64
+            while s < leaf.len() {
+                if leaf.byte(s) == 47u8 { cut = s }
+                s += 1u64
+            }
+            if cut != leaf.len() {
+                let dir = dos_resolve(mut bus, name[..(colon + 1u64 + cut)].clone())
+                if !dir.0 || !dir.3 {
+                    dos_set_ioerr(mut bus, ERROR_DIR_NOT_FOUND)
+                    return 0u32
+                }
+                vol = dir.1
+                parent = dir.2
+                leaf = leaf[(cut + 1u64)..].clone()
+            } else {
+                let root = dos_resolve(mut bus, "${name[..colon]}:")
+                if !root.0 {
+                    dos_set_ioerr(mut bus, ERROR_OBJECT_NOT_FOUND)
+                    return 0u32
+                }
+                vol = root.1
+                parent = root.2
+            }
+            let _ = resolved
+            let _ = slash
+        }
+        if vol != DOS_VOL_DF0 && vol != DOS_VOL_DF1 {
+            dos_set_ioerr(mut bus, ERROR_DISK_WRITE_PROTECTED)
+            return 0u32
+        }
+        if bus.floppy.drive[vol.to_u64()].wprot {
+            dos_set_ioerr(mut bus, ERROR_DISK_WRITE_PROTECTED)
+            return 0u32
+        }
+        let key = dos_lookup_dir(mut bus, vol, parent, leaf)
+        if key != 0u32 && dos_entry_is_dir(mut bus, vol, key) {
+            dos_set_ioerr(mut bus, ERROR_OBJECT_WRONG_TYPE)
+            return 0u32
+        }
+        if key == 0u32 {
+            key = dos_ofs_create(mut bus, vol, parent, leaf)
+        } else if mode == MODE_NEWFILE {
+            if !dos_ofs_store(mut bus, vol, key, []) {
+                dos_set_ioerr(mut bus, ERROR_DISK_WRITE_PROTECTED)
+                return 0u32
+            }
+        }
+        if key == 0u32 {
+            dos_set_ioerr(mut bus, ERROR_NO_FREE_STORE)
+            return 0u32
+        }
+        let bytes = dos_read_object(mut bus, vol, key)
+        let size = bytes.len().to_u32()
+        let data = 0u32
+        if size != 0u32 {
+            data = mem_alloc(mut bus, size, MEMF_PUBLIC)
+            if data == 0u32 {
+                dos_set_ioerr(mut bus, ERROR_NO_FREE_STORE)
+                return 0u32
+            }
+            dos_copy_bytes(mut bus, data, bytes.view_of())
+        }
+        dos_set_ioerr(mut bus, 0u32)
+        return dos_fh_new(mut bus, vol, key, data, size)
     }
     if !hit.0 { dos_set_ioerr(mut bus, ERROR_OBJECT_NOT_FOUND) }
     else { dos_set_ioerr(mut bus, ERROR_OBJECT_WRONG_TYPE) }
@@ -304,6 +397,21 @@ priv fn dos_close_fh(mut bus: Bus, bptr: u32) {
     let base = DOS_FH_BASE + (slot - 1u32) * DOS_FH_STRIDE
     let data = dos_ws_r32(mut bus, base + 24u32)
     let size = dos_ws_r32(mut bus, base + 20u32)
+    if dos_ws_r32(mut bus, base + 28u32) != 0u32 {
+        let vol = dos_ws_r32(mut bus, base + 8u32)
+        let key = dos_ws_r32(mut bus, base + 12u32)
+        let bytes = Vec.new<u8>()
+        let i = 0u32
+        while i < size {
+            bytes.push(if data != 0u32 { bus.read8(data + i) } else { 0u8 })
+            i += 1u32
+        }
+        if vol == DOS_VOL_RAM {
+            let _ = dos_ram_store(mut bus, key, bytes.view_of())
+        } else {
+            let _ = dos_ofs_store(mut bus, vol, key, bytes.view_of())
+        }
+    }
     if data != 0u32 && size != 0u32 { mem_free_pub(mut bus, data, size) }
     mem_free_pub(mut bus, addr, 48u32)
     dos_ws_w32(mut bus, base, 0u32)
@@ -806,10 +914,45 @@ pub fn dos_boot(mut cpu: Cpu, mut bus: Bus) -> u32 {
     12u32
 }
 
-priv fn dos_write_out(mut bus: Bus, buf: u32, len: u32) -> u32 {
-    // Console writes succeed and are otherwise discarded.
-    let _ = bus
-    let _ = buf
+priv fn dos_write_fh(mut bus: Bus, fh: u32, buf: u32, len: u32) -> u32 {
+    let slot = dos_fh_slot(mut bus, fh << 2u32)
+    if slot == 0xFFFFFFFEu32 { return len }
+    if slot == 0u32 {
+        dos_set_ioerr(mut bus, ERROR_OBJECT_NOT_FOUND)
+        return 0xFFFFFFFFu32
+    }
+    let base = DOS_FH_BASE + (slot - 1u32) * DOS_FH_STRIDE
+    let pos = dos_ws_r32(mut bus, base + 16u32)
+    let size = dos_ws_r32(mut bus, base + 20u32)
+    let data = dos_ws_r32(mut bus, base + 24u32)
+    let need = pos + len
+    let grown = 0u32
+    if need > size || (need != 0u32 && data == 0u32) {
+        grown = mem_alloc(mut bus, need, MEMF_PUBLIC | MEMF_CLEAR)
+        if grown == 0u32 {
+            dos_set_ioerr(mut bus, ERROR_NO_FREE_STORE)
+            return 0xFFFFFFFFu32
+        }
+        let i = 0u32
+        while i < size && data != 0u32 {
+            bus.write8(grown + i, bus.read8(data + i))
+            i += 1u32
+        }
+        if data != 0u32 && size != 0u32 { mem_free_pub(mut bus, data, size) }
+        dos_ws_w32(mut bus, base + 24u32, grown)
+        dos_ws_w32(mut bus, base + 20u32, need)
+    }
+    let dest = dos_ws_r32(mut bus, base + 24u32)
+    let i = 0u32
+    while i < len {
+        bus.write8(dest + pos + i, bus.read8(buf + i))
+        i += 1u32
+    }
+    let new_size = dos_ws_r32(mut bus, base + 20u32)
+    if pos + len > new_size { dos_ws_w32(mut bus, base + 20u32, pos + len) }
+    dos_ws_w32(mut bus, base + 16u32, pos + len)
+    dos_ws_w32(mut bus, base + 28u32, 1u32)
+    dos_set_ioerr(mut bus, 0u32)
     len
 }
 
@@ -866,7 +1009,7 @@ pub fn dos_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             16u32
         },
         TRAP_DOS_WRITE | TRAP_DOS_WRITE2 => {
-            cpu.d[0u64] = dos_write_out(mut bus, cpu.d[2u64], cpu.d[3u64])
+            cpu.d[0u64] = dos_write_fh(mut bus, cpu.d[1u64], cpu.d[2u64], cpu.d[3u64])
             12u32
         },
         TRAP_DOS_INPUT2 => {
