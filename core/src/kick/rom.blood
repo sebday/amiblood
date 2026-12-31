@@ -17,10 +17,14 @@ pub const BK_ROM_BASE: u32 = 0x00F80000u32
 
 // Fixed Chip RAM layout initialized by Bloodstart cold boot
 pub const BK_SSP_INIT: u32       = 0x00007FFCu32
+// Bootblock supervisor stack sits in the reserved Fast RAM band above BK_FAST_HEAP_END
+// ($9F0000..$9FFFFF), matching Kickstart 3.1 with Fast RAM so bare-metal Chip RAM
+// trackmos (e.g. Origin) cannot smash SSP while decrunching into low Chip RAM.
+pub const BK_BOOT_SSP: u32       = 0x009FF800u32
 // Library bases sit above the idle bitplanes ($3000..$7FFF) and below the
 // bootblock ($10000). Each [base - neg_size, base + pos_size] range is disjoint.
 pub const BK_EXEC_BASE: u32      = 0x00008400u32 // $80EE..$8622
-pub const BK_GFX_BASE: u32       = 0x00008C00u32 // $8864..$8CEE (covers LVO -924)
+pub const BK_GFX_BASE: u32       = 0x00008C00u32 // $87E0..$8CEE (covers LVO -1056)
 pub const BK_LAYERS_BASE: u32    = 0x0000B000u32 // $AF6A..$B022
 // Milestone 5 library bases occupy disjoint Chip RAM in $B200..$D000.
 // Topaz 8 lives at $C000..$C4A8, so M5 devices sit at $C600..$C922.
@@ -38,10 +42,15 @@ pub const BK_KBD_DEV: u32        = 0x0000C800u32 // $C7D6..$C822
 pub const BK_GAMEPORT_DEV: u32   = 0x0000C900u32 // $C8D6..$C922
 pub const BK_CONSOLE_DEV: u32    = 0x0000CA00u32 // $C9D0..$CA22, includes RawKeyConvert at -48
 pub const BK_SERIAL_DEV: u32     = 0x0000CB00u32 // $CAD6..$CB22
+pub const BK_AUDIO_DEV: u32      = 0x0000A600u32 // $A5D6..$A622
+pub const BK_IFFPARSE_BASE: u32  = 0x0000CD00u32 // $CBE6..$CD22 (covers LVO -282)
+pub const BK_WORKBENCH_BASE: u32 = 0x0000CE80u32 // $CE02..$CEA2 (covers LVO -126)
+pub const BK_ASL_BASE: u32       = 0x0000CF40u32 // $CEF8..$CF62 (covers LVO -72)
+pub const BK_REXX_BASE: u32      = 0x0000AE00u32 // $AD40..$AE22 (covers LVO -192)
 pub const BK_DEV_NAMES: u32      = 0x0000A500u32
 pub const BK_M5_NAMES: u32       = 0x00009F40u32
 pub const BK_DOS_BASE: u32       = 0x00009100u32 // $8D40..$9140
-pub const BK_INTUI_BASE: u32     = 0x00009400u32 // $9310..$9440
+pub const BK_INTUI_BASE: u32     = 0x0000AA00u32 // $A6B8..$AA50 (covers LVO -840)
 pub const BK_UTIL_BASE: u32      = 0x00009600u32 // $9564..$9622
 pub const BK_TIMER_DEV: u32      = 0x00009800u32 // $97BE..$9822
 pub const BK_TD_DEV: u32         = 0x00009900u32 // $98D6..$9922
@@ -279,6 +288,7 @@ pub const TRAP_KBD_BEGINIO: u16      = 0x1C3u16
 pub const TRAP_GAMEPORT_BEGINIO: u16 = 0x1C4u16
 pub const TRAP_CONSOLE_BEGINIO: u16  = 0x1C5u16
 pub const TRAP_SERIAL_BEGINIO: u16   = 0x1C6u16
+pub const TRAP_AUDIO_BEGINIO: u16    = 0x1C7u16
 pub const TRAP_CONSOLE_CDINPUT: u16  = 0x221u16
 pub const TRAP_CONSOLE_RAWKEY: u16   = 0x222u16
 
@@ -291,6 +301,11 @@ pub const TRAP_GT_REFRESHWINDOW: u16 = 0x1D5u16
 pub const TRAP_GT_GETIMSG: u16       = 0x1D6u16
 pub const TRAP_GT_REPLYIMSG: u16     = 0x1D7u16
 pub const TRAP_GT_SETGADGETATTRS: u16 = 0x1D8u16
+pub const TRAP_GT_CREATEMENUS: u16    = 0x1D9u16
+pub const TRAP_GT_FREEMENUS: u16      = 0x1DAu16
+pub const TRAP_GT_LAYOUTMENUITEMS: u16 = 0x1DBu16
+pub const TRAP_GT_LAYOUTMENUS: u16    = 0x1DCu16
+pub const TRAP_GT_DRAWBEVELBOX: u16   = 0x1DDu16
 
 pub const TRAP_ICON_GETDISKOBJECT: u16    = 0x1E0u16
 pub const TRAP_ICON_GETDISKOBJECTNEW: u16 = 0x1E1u16
@@ -360,6 +375,116 @@ pub const TRAP_EXEC_INITSEM: u16       = 0x23Au16
 pub const TRAP_EXEC_OBTAINSEM: u16     = 0x23Bu16
 pub const TRAP_EXEC_RELEASESEM: u16    = 0x23Cu16
 pub const TRAP_EXEC_ATTEMPTSEM: u16    = 0x23Du16
+pub const TRAP_EXEC_CREATEPOOL: u16    = 0x23Eu16
+pub const TRAP_EXEC_DELETEPOOL: u16    = 0x23Fu16
+pub const TRAP_EXEC_ALLOCPOOLED: u16   = 0x240u16
+pub const TRAP_EXEC_FREEPOOLED: u16    = 0x241u16
+pub const TRAP_GFX_FINDDISPINFO: u16   = 0x242u16
+pub const TRAP_GFX_NEXTDISPINFO: u16   = 0x243u16
+pub const TRAP_GFX_GETDISPINFO: u16    = 0x244u16
+pub const TRAP_GFX_OBTAINBESTPEN: u16  = 0x245u16
+pub const TRAP_GFX_GETVPMODEID: u16    = 0x246u16
+pub const TRAP_INTUI_QUERYOVERSCAN: u16 = 0x247u16
+pub const TRAP_INTUI_PUBSCREENSTATUS: u16 = 0x248u16
+pub const TRAP_GFX_GETRGB32: u16       = 0x249u16
+pub const TRAP_WB_ADDAPP: u16          = 0x24Au16
+pub const TRAP_WB_REMAPP: u16          = 0x24Bu16
+pub const TRAP_GFX_FONTEXTENT: u16     = 0x24Cu16
+pub const TRAP_GFX_ERASERECT: u16      = 0x24Du16
+pub const TRAP_INTUI_CLEARPOINTER: u16 = 0x24Eu16
+pub const TRAP_INTUI_INITREQ: u16      = 0x24Fu16
+pub const TRAP_INTUI_REQUEST: u16      = 0x270u16
+pub const TRAP_INTUI_ENDREQUEST: u16   = 0x271u16
+pub const TRAP_INTUI_WINLIMITS: u16    = 0x272u16
+pub const TRAP_INTUI_ADDGLIST: u16     = 0x273u16
+pub const TRAP_INTUI_CHANGEWBOX: u16   = 0x274u16
+pub const TRAP_ASL_ALLOCFREQ: u16      = 0x275u16
+pub const TRAP_ASL_ALLOCREQ: u16       = 0x276u16
+pub const TRAP_ASL_FREE: u16           = 0x277u16
+pub const TRAP_ASL_REQUEST: u16        = 0x278u16
+pub const TRAP_GFX_SETABPENDRMD: u16   = 0x279u16
+pub const TRAP_INTUI_FREEREMEMBER: u16 = 0x27Au16
+pub const TRAP_REXX_CREATEMSG: u16     = 0x27Bu16
+pub const TRAP_REXX_CREATEARG: u16     = 0x27Cu16
+pub const TRAP_REXX_NOOP: u16          = 0x27Du16
+pub const TRAP_GFX_BLTTEMPLATE: u16    = 0x280u16
+pub const TRAP_GFX_GETBMATTR: u16      = 0x281u16
+pub const TRAP_GFX_SETOUTLINEPEN: u16  = 0x282u16
+pub const TRAP_GFX_SETWRITEMASK: u16   = 0x283u16
+pub const TRAP_GFX_SETMAXPEN: u16      = 0x284u16
+pub const TRAP_GFX_SCROLLRASTERBF: u16 = 0x285u16
+pub const TRAP_GFX_BESTMODEID: u16     = 0x286u16
+pub const TRAP_INTUI_SETWINPTR: u16    = 0x287u16
+pub const TRAP_INTUI_GETDRAWINFO: u16  = 0x288u16
+pub const TRAP_INTUI_FREEDRAWINFO: u16 = 0x289u16
+pub const TRAP_INTUI_REMOVEGLIST: u16  = 0x28Au16
+pub const TRAP_INTUI_NEWOBJECT: u16    = 0x28Bu16
+pub const TRAP_INTUI_DISPOSEOBJ: u16   = 0x28Cu16
+pub const TRAP_INTUI_SETGADATTRS: u16  = 0x28Du16
+pub const TRAP_INTUI_ITEMADDRESS: u16  = 0x28Eu16
+pub const TRAP_INTUI_RESETMENUSTRIP: u16 = 0x28Fu16
+pub const TRAP_GFX_CLIPBLIT: u16       = 0x290u16
+pub const TRAP_GFX_VIDEOCONTROL: u16   = 0x291u16
+pub const TRAP_INTUI_MAKESCREEN: u16   = 0x292u16
+pub const TRAP_INTUI_RETHINK: u16      = 0x293u16
+pub const TRAP_INTUI_BEGINREFRESH: u16 = 0x294u16
+pub const TRAP_INTUI_ENDREFRESH: u16   = 0x295u16
+pub const TRAP_GT_BEGINREFRESH: u16    = 0x296u16
+pub const TRAP_GT_ENDREFRESH: u16      = 0x297u16
+pub const TRAP_EXEC_FINDSEM: u16       = 0x29Au16
+pub const TRAP_EXEC_ADDSEM: u16        = 0x29Bu16
+pub const TRAP_EXEC_REMSEM: u16        = 0x29Cu16
+pub const TRAP_INTUI_GETDEFPUB: u16    = 0x29Du16
+pub const TRAP_GFX_OPENMONITOR: u16    = 0x29Eu16
+pub const TRAP_GFX_CLOSEMONITOR: u16   = 0x29Fu16
+pub const TRAP_EXEC_SETFUNC: u16       = 0x2A0u16
+pub const TRAP_INTUI_OFFMENU: u16      = 0x2A1u16
+pub const TRAP_INTUI_ONMENU: u16       = 0x2A2u16
+pub const TRAP_INTUI_SETMOUSEQ: u16    = 0x2A3u16
+pub const TRAP_DOS_CREATENEWPROC: u16  = 0x2AAu16
+pub const TRAP_GFX_MODENOTAVAIL: u16   = 0x2ABu16
+pub const TRAP_GFX_FREEVPCOPLISTS: u16 = 0x2ACu16
+pub const TRAP_DOS_EXECUTE_DONE: u16   = 0x2ADu16
+pub const TRAP_INTUI_VIEWADDR: u16     = 0x2AEu16
+pub const TRAP_BCPL_MUL_ID: u16        = 0x2B0u16
+pub const TRAP_GFX_GETAPEN: u16        = 0x2A4u16
+pub const TRAP_GFX_GETDRMD: u16        = 0x2A5u16
+pub const TRAP_GFX_ASKSOFT: u16        = 0x2A6u16
+pub const TRAP_GFX_SETSOFT: u16        = 0x2A7u16
+pub const TRAP_INTUI_SHOWTITLE: u16    = 0x2A8u16
+pub const TRAP_INTUI_SETPOINTER: u16   = 0x2A9u16
+
+// iffparse.library
+pub const TRAP_IFF_ALLOC: u16          = 0x250u16
+pub const TRAP_IFF_OPEN: u16           = 0x251u16
+pub const TRAP_IFF_PARSE: u16          = 0x252u16
+pub const TRAP_IFF_CLOSE: u16          = 0x253u16
+pub const TRAP_IFF_FREE: u16           = 0x254u16
+pub const TRAP_IFF_READBYTES: u16      = 0x255u16
+pub const TRAP_IFF_WRITEBYTES: u16     = 0x256u16
+pub const TRAP_IFF_READRECS: u16       = 0x257u16
+pub const TRAP_IFF_WRITERECS: u16      = 0x258u16
+pub const TRAP_IFF_PUSHCHUNK: u16      = 0x259u16
+pub const TRAP_IFF_POPCHUNK: u16       = 0x25Au16
+pub const TRAP_IFF_PROPCHUNK: u16      = 0x25Bu16
+pub const TRAP_IFF_PROPCHUNKS: u16     = 0x25Cu16
+pub const TRAP_IFF_STOPCHUNK: u16      = 0x25Du16
+pub const TRAP_IFF_STOPCHUNKS: u16     = 0x25Eu16
+pub const TRAP_IFF_COLLCHUNK: u16      = 0x25Fu16
+pub const TRAP_IFF_COLLCHUNKS: u16     = 0x260u16
+pub const TRAP_IFF_STOPONEXIT: u16     = 0x261u16
+pub const TRAP_IFF_FINDPROP: u16       = 0x262u16
+pub const TRAP_IFF_FINDCOLL: u16       = 0x263u16
+pub const TRAP_IFF_CURRENTCHUNK: u16   = 0x264u16
+pub const TRAP_IFF_PARENTCHUNK: u16    = 0x265u16
+pub const TRAP_IFF_INIT: u16           = 0x266u16
+pub const TRAP_IFF_INITDOS: u16        = 0x267u16
+pub const TRAP_IFF_INITCLIP: u16       = 0x268u16
+pub const TRAP_IFF_OPENCLIP: u16       = 0x269u16
+pub const TRAP_IFF_CLOSECLIP: u16      = 0x26Au16
+pub const TRAP_IFF_GOODID: u16         = 0x26Bu16
+pub const TRAP_IFF_GOODTYPE: u16       = 0x26Cu16
+pub const TRAP_IFF_IDTOSTR: u16        = 0x26Du16
 
 // dos.library & intuition.library traps
 pub const TRAP_DOS_DELAY: u16        = 0x040u16
@@ -414,6 +539,20 @@ pub const TRAP_DOS_CREATEPROC2: u16  = 0x121u16
 pub const TRAP_DOS_EXIT2: u16        = 0x122u16
 pub const TRAP_DOS_PROCEXIT: u16     = 0x123u16
 pub const TRAP_DOS_SETPROGRAMDIR2: u16 = 0x124u16
+pub const TRAP_DOS_FGETC2: u16         = 0x125u16
+pub const TRAP_DOS_FPUTC2: u16         = 0x126u16
+pub const TRAP_DOS_FGETS2: u16         = 0x127u16
+pub const TRAP_DOS_FPUTS2: u16         = 0x128u16
+pub const TRAP_DOS_ADDPART2: u16       = 0x129u16
+pub const TRAP_DOS_SETIOERR2: u16      = 0x12Au16
+pub const TRAP_DOS_PARSEPATNC2: u16    = 0x12Bu16
+pub const TRAP_DOS_MATCHPATNC2: u16    = 0x12Cu16
+pub const TRAP_DOS_NAMEFROMLOCK2: u16  = 0x12Du16
+pub const TRAP_DOS_FILEPART2: u16      = 0x12Eu16
+pub const TRAP_DOS_PATHPART2: u16      = 0x12Fu16
+pub const TRAP_DOS_ALLOCDOSOBJ2: u16   = 0x130u16
+pub const TRAP_DOS_FREEDOSOBJ2: u16    = 0x131u16
+pub const TRAP_DOS_PARENTDIR2: u16     = 0x132u16
 pub const TRAP_INTUI_BEEP: u16       = 0x050u16
 
 // timer.device
@@ -439,6 +578,7 @@ pub const TRAP_UTIL_SMULT32: u16     = 0x0A3u16
 pub const TRAP_UTIL_UMULT32: u16     = 0x0A4u16
 pub const TRAP_UTIL_SDIVMOD32: u16   = 0x0A5u16
 pub const TRAP_UTIL_UDIVMOD32: u16   = 0x0A6u16
+pub const TRAP_UTIL_PACKBOOLTAGS: u16 = 0x0A7u16
 
 // ciaa/ciab.resource
 pub const TRAP_CIA_ADDICR_A: u16     = 0x0B0u16
@@ -495,6 +635,10 @@ pub const LIB_GAMEPORT: u16 = 22u16
 pub const LIB_MATHTRANS: u16 = 23u16
 pub const LIB_CONSOLE: u16 = 24u16
 pub const LIB_SERIAL: u16 = 25u16
+pub const LIB_IFFPARSE: u16 = 26u16
+pub const LIB_WORKBENCH: u16 = 27u16
+pub const LIB_ASL: u16 = 28u16
+pub const LIB_REXX: u16 = 29u16
 
 @derive(Copy)
 pub struct UnimplTrap {
@@ -539,6 +683,8 @@ pub struct BloodstartState {
     pub io_waiting: bool
     pub io_wait_req: u32
     pub io_wait_return: u32
+    pub wait_tof_active: bool
+    pub wait_tof_lof: bool
     pub irq_depth: u32
     pub irq_index: u32
     pub irq_intnum: u32
@@ -578,8 +724,18 @@ pub struct BloodstartState {
     pub intui_last_my: u8
     pub intui_lmb: bool
     pub intui_rmb: bool
+    pub intui_qual: u16
     pub intui_key_seen: u64
     pub intui_msg_bump: u32
+    pub auto_open_path: str
+    pub auto_open_armed: bool
+    pub auto_open_delay: u32
+    pub win_under_id: Vec<u32>
+    pub win_under_x: Vec<i32>
+    pub win_under_y: Vec<i32>
+    pub win_under_w: Vec<i32>
+    pub win_under_h: Vec<i32>
+    pub win_under_px: Vec<Vec<u8>>
     pub wb_host: bool
     pub trap_hist: Vec<u16>
     pub call_boot: Vec<CallTrap>
@@ -589,6 +745,14 @@ pub struct BloodstartState {
     pub lib_phase: Vec<u32>
     pub lib_base: Vec<u32>
     pub lib_flags: Vec<u32>
+    pub lib_saved_a2: Vec<u32>
+    pub lib_saved_a6: Vec<u32>
+    pub exec_saved: Vec<u32>
+    pub bcpl_gv: u32
+    pub bcpl_sysseg: u32
+    pub bcpl_segarray: u32
+    pub bcpl_root: u32
+    pub bcpl_vecs: Vec<u32>
     pub raw_active: bool
     pub raw_put: u32
     pub raw_data: u32
@@ -634,6 +798,8 @@ pub fn BloodstartState.new() -> BloodstartState {
         io_waiting: false,
         io_wait_req: 0u32,
         io_wait_return: 0u32,
+        wait_tof_active: false,
+        wait_tof_lof: false,
         irq_depth: 0u32,
         irq_index: 0u32,
         irq_intnum: 0u32,
@@ -673,8 +839,18 @@ pub fn BloodstartState.new() -> BloodstartState {
         intui_last_my: 0u8,
         intui_lmb: false,
         intui_rmb: false,
+        intui_qual: 0u16,
         intui_key_seen: 0u64,
         intui_msg_bump: 0u32,
+        auto_open_path: "",
+        auto_open_armed: false,
+        auto_open_delay: 0u32,
+        win_under_id: [],
+        win_under_x: [],
+        win_under_y: [],
+        win_under_w: [],
+        win_under_h: [],
+        win_under_px: [],
         wb_host: false,
         trap_hist: [],
         call_boot: [],
@@ -684,6 +860,14 @@ pub fn BloodstartState.new() -> BloodstartState {
         lib_phase: [],
         lib_base: [],
         lib_flags: [],
+        lib_saved_a2: [],
+        lib_saved_a6: [],
+        exec_saved: [],
+        bcpl_gv: 0u32,
+        bcpl_sysseg: 0u32,
+        bcpl_segarray: 0u32,
+        bcpl_root: 0u32,
+        bcpl_vecs: [],
         raw_active: false,
         raw_put: 0u32,
         raw_data: 0u32,
@@ -817,12 +1001,13 @@ pub fn build_bloodstart_rom() -> Vec<u8> {
     rom_w32(mut rom, BK_EXP_RESIDENT + 22u32, BK_DOS_INIT)
 
     // 4. Populate all trap stubs at $F81000 + id*4: [$A000 | id, $4E75 (RTS)]
-    for id in 0u16..0x250u16 {
+    for id in 0u16..0x400u16 {
         let a = trap_stub_addr(id)
         rom_w16(mut rom, a, 0xA000u16 | id)
         rom_w16(mut rom, a + 2u32, 0x4E75u16) // RTS
     }
 
+    bcpl_emit_rom(mut rom)
     rom
 }
 
@@ -876,6 +1061,10 @@ pub fn bk_lib_id_from_base(base: u32) -> u16 {
     else if base == BK_GAMEPORT_DEV { LIB_GAMEPORT }
     else if base == BK_CONSOLE_DEV { LIB_CONSOLE }
     else if base == BK_SERIAL_DEV { LIB_SERIAL }
+    else if base == BK_IFFPARSE_BASE { LIB_IFFPARSE }
+    else if base == BK_WORKBENCH_BASE { LIB_WORKBENCH }
+    else if base == BK_ASL_BASE { LIB_ASL }
+    else if base == BK_REXX_BASE { LIB_REXX }
     else { 0u16 }
 }
 
@@ -905,6 +1094,10 @@ pub fn bk_lib_name(lib_id: u16) -> str {
     else if lib_id == LIB_GAMEPORT { "gameport.device" }
     else if lib_id == LIB_CONSOLE { "console.device" }
     else if lib_id == LIB_SERIAL { "serial.device" }
+    else if lib_id == LIB_IFFPARSE { "iffparse.library" }
+    else if lib_id == LIB_WORKBENCH { "workbench.library" }
+    else if lib_id == LIB_ASL { "asl.library" }
+    else if lib_id == LIB_REXX { "rexxsyslib.library" }
     else { "unknown" }
 }
 
@@ -927,7 +1120,7 @@ priv fn bk_decode_lvo(mut bus: Bus, cpu: Cpu) -> (u16, u16, u32) {
         } else if ret >= 6u32 && bus.read16(ret - 6u32) == 0x4EB9u16 {
             let target = bus.read32(ret - 4u32)
             caller = ret - 6u32
-            let bases: [u32; 25] = [BK_EXEC_BASE, BK_GFX_BASE, BK_DOS_BASE, BK_INTUI_BASE, BK_UTIL_BASE, BK_TIMER_DEV, BK_TD_DEV, BK_CIAA_RES, BK_CIAB_RES, BK_EXP_BASE, BK_DISK_RES, BK_LAYERS_BASE, BK_GADTOOLS_BASE, BK_ICON_BASE, BK_KEYMAP_BASE, BK_DISKFONT_BASE, BK_MATHFFP_BASE, BK_MATHIEEE_BASE, BK_MATHTRANS_BASE, BK_SCSI_DEV, BK_INPUT_DEV, BK_KBD_DEV, BK_GAMEPORT_DEV, BK_CONSOLE_DEV, BK_SERIAL_DEV]
+            let bases: [u32; 29] = [BK_EXEC_BASE, BK_GFX_BASE, BK_DOS_BASE, BK_INTUI_BASE, BK_UTIL_BASE, BK_TIMER_DEV, BK_TD_DEV, BK_CIAA_RES, BK_CIAB_RES, BK_EXP_BASE, BK_DISK_RES, BK_LAYERS_BASE, BK_GADTOOLS_BASE, BK_ICON_BASE, BK_KEYMAP_BASE, BK_DISKFONT_BASE, BK_MATHFFP_BASE, BK_MATHIEEE_BASE, BK_MATHTRANS_BASE, BK_SCSI_DEV, BK_INPUT_DEV, BK_KBD_DEV, BK_GAMEPORT_DEV, BK_CONSOLE_DEV, BK_SERIAL_DEV, BK_IFFPARSE_BASE, BK_WORKBENCH_BASE, BK_ASL_BASE, BK_REXX_BASE]
             for b in bases {
                 if target < b && (b - target) <= 1024u32 && ((b - target) % 6u32) == 0u32 {
                     lib_id = bk_lib_id_from_base(b)
@@ -1001,6 +1194,12 @@ priv fn bk_call_arg(mut bus: Bus, lib_id: u16, lvo: u16, d1: u32, a0: u32, a1: u
         let name = bus.read32(a0)
         return bk_read_cstr(mut bus, name)
     }
+    if lib_id == LIB_INTUI && lvo == 588u16 && a1 != 0u32 {
+        return bk_read_cstr(mut bus, bus.read32(a1 + 12u32))
+    }
+    if lib_id == LIB_ICON && (lvo == 78u16 || lvo == 132u16) {
+        return bk_read_cstr(mut bus, a0)
+    }
     ""
 }
 
@@ -1034,6 +1233,10 @@ pub fn bk_lvo_name(lib_id: u16, lvo: u16) -> str {
         if lvo == 198u16 { return "Delay" }
         if lvo == 222u16 { return "Execute" }
         if lvo == 138u16 { return "CreateProc" }
+        if lvo == 228u16 { return "AllocDosObject" }
+        if lvo == 234u16 { return "FreeDosObject" }
+        if lvo == 798u16 { return "ReadArgs" }
+        if lvo == 858u16 { return "FreeArgs" }
     } else if lib_id == LIB_GFX {
         if lvo == 60u16 { return "Text" }
         if lvo == 72u16 { return "OpenFont" }
@@ -1073,7 +1276,7 @@ priv fn bk_call_line(rec: CallTrap) -> str {
 
 @overflow(wrap)
 pub fn bk_log_call(mut bus: Bus, move rec_in: CallTrap, d0_ret: u32) {
-    if rec_in.trap_id == TRAP_VBLANK || rec_in.trap_id == TRAP_IDLE_TICK { return }
+    if rec_in.trap_id == TRAP_VBLANK || rec_in.trap_id == TRAP_IDLE_TICK || rec_in.trap_id == TRAP_WAIT_POLL || rec_in.trap_id == TRAP_WAITIO_POLL { return }
     let rec = CallTrap {
         lib_id: rec_in.lib_id,
         lvo: rec_in.lvo,
@@ -1194,10 +1397,17 @@ fn setup_m5_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_GADTOOLS_BASE, 30u32, TRAP_GT_CREATEGADGET)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 36u32, TRAP_GT_FREEGADGETS)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 42u32, TRAP_GT_SETGADGETATTRS)
+    install_lvo(mut bus, BK_GADTOOLS_BASE, 48u32, TRAP_GT_CREATEMENUS)
+    install_lvo(mut bus, BK_GADTOOLS_BASE, 54u32, TRAP_GT_FREEMENUS)
+    install_lvo(mut bus, BK_GADTOOLS_BASE, 60u32, TRAP_GT_LAYOUTMENUITEMS)
+    install_lvo(mut bus, BK_GADTOOLS_BASE, 66u32, TRAP_GT_LAYOUTMENUS)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 72u32, TRAP_GT_GETIMSG)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 78u32, TRAP_GT_REPLYIMSG)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 84u32, TRAP_GT_REFRESHWINDOW)
+    install_lvo(mut bus, BK_GADTOOLS_BASE, 90u32, TRAP_GT_BEGINREFRESH)
+    install_lvo(mut bus, BK_GADTOOLS_BASE, 96u32, TRAP_GT_ENDREFRESH)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 114u32, TRAP_GT_CREATECONTEXT)
+    install_lvo(mut bus, BK_GADTOOLS_BASE, 120u32, TRAP_GT_DRAWBEVELBOX)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 126u32, TRAP_GT_GETVISUAL)
     install_lvo(mut bus, BK_GADTOOLS_BASE, 132u32, TRAP_GT_FREEVISUAL)
     init_library_node(mut bus, BK_GADTOOLS_BASE, BK_M5_NAMES + 0u32, 40u16, 68u16, 132u16, 34u16)
@@ -1284,6 +1494,7 @@ fn setup_m5_libraries(mut bus: Bus) {
 
     fill_noop_table(mut bus, BK_CONSOLE_DEV, 48u32)
     fill_noop_table(mut bus, BK_SERIAL_DEV, 42u32)
+    fill_noop_table(mut bus, BK_AUDIO_DEV, 42u32)
     install_lvo(mut bus, BK_CONSOLE_DEV, 30u32, TRAP_CONSOLE_BEGINIO)
     install_lvo(mut bus, BK_CONSOLE_DEV, 36u32, TRAP_SCSI_ABORTIO)
     install_lvo(mut bus, BK_CONSOLE_DEV, 42u32, TRAP_CONSOLE_CDINPUT)
@@ -1293,15 +1504,80 @@ fn setup_m5_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_SERIAL_DEV, 30u32, TRAP_SERIAL_BEGINIO)
     install_lvo(mut bus, BK_SERIAL_DEV, 36u32, TRAP_SCSI_ABORTIO)
     init_library_node(mut bus, BK_SERIAL_DEV, BK_DEV_NAMES + 16u32, 40u16, 68u16, 42u16, 34u16)
+    install_lvo(mut bus, BK_AUDIO_DEV, 30u32, TRAP_AUDIO_BEGINIO)
+    install_lvo(mut bus, BK_AUDIO_DEV, 36u32, TRAP_SCSI_ABORTIO)
+    init_library_node(mut bus, BK_AUDIO_DEV, BK_DEV_NAMES + 108u32, 40u16, 68u16, 42u16, 34u16)
     bus.write8(BK_SERIAL_DEV + 8u32, 3u8)
+
+    fill_noop_table(mut bus, BK_IFFPARSE_BASE, 282u32)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 30u32,  TRAP_IFF_ALLOC)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 36u32,  TRAP_IFF_OPEN)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 42u32,  TRAP_IFF_PARSE)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 48u32,  TRAP_IFF_CLOSE)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 54u32,  TRAP_IFF_FREE)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 60u32,  TRAP_IFF_READBYTES)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 66u32,  TRAP_IFF_WRITEBYTES)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 72u32,  TRAP_IFF_READRECS)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 78u32,  TRAP_IFF_WRITERECS)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 84u32,  TRAP_IFF_PUSHCHUNK)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 90u32,  TRAP_IFF_POPCHUNK)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 114u32, TRAP_IFF_PROPCHUNK)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 120u32, TRAP_IFF_PROPCHUNKS)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 126u32, TRAP_IFF_STOPCHUNK)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 132u32, TRAP_IFF_STOPCHUNKS)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 138u32, TRAP_IFF_COLLCHUNK)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 144u32, TRAP_IFF_COLLCHUNKS)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 150u32, TRAP_IFF_STOPONEXIT)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 156u32, TRAP_IFF_FINDPROP)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 162u32, TRAP_IFF_FINDCOLL)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 174u32, TRAP_IFF_CURRENTCHUNK)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 180u32, TRAP_IFF_PARENTCHUNK)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 228u32, TRAP_IFF_INIT)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 234u32, TRAP_IFF_INITDOS)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 240u32, TRAP_IFF_INITCLIP)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 246u32, TRAP_IFF_OPENCLIP)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 252u32, TRAP_IFF_CLOSECLIP)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 258u32, TRAP_IFF_GOODID)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 264u32, TRAP_IFF_GOODTYPE)
+    install_lvo(mut bus, BK_IFFPARSE_BASE, 270u32, TRAP_IFF_IDTOSTR)
+    init_library_node(mut bus, BK_IFFPARSE_BASE, BK_DEV_NAMES + 32u32, 40u16, 68u16, 282u16, 34u16)
+
+    fill_noop_table(mut bus, BK_WORKBENCH_BASE, 126u32)
+    install_lvo(mut bus, BK_WORKBENCH_BASE, 48u32, TRAP_WB_ADDAPP)
+    install_lvo(mut bus, BK_WORKBENCH_BASE, 54u32, TRAP_WB_REMAPP)
+    install_lvo(mut bus, BK_WORKBENCH_BASE, 60u32, TRAP_WB_ADDAPP)
+    install_lvo(mut bus, BK_WORKBENCH_BASE, 66u32, TRAP_WB_REMAPP)
+    install_lvo(mut bus, BK_WORKBENCH_BASE, 72u32, TRAP_WB_ADDAPP)
+    install_lvo(mut bus, BK_WORKBENCH_BASE, 78u32, TRAP_WB_REMAPP)
+    init_library_node(mut bus, BK_WORKBENCH_BASE, BK_DEV_NAMES + 52u32, 40u16, 68u16, 126u16, 34u16)
+
+    fill_noop_table(mut bus, BK_ASL_BASE, 72u32)
+    install_lvo(mut bus, BK_ASL_BASE, 30u32, TRAP_ASL_ALLOCFREQ)
+    install_lvo(mut bus, BK_ASL_BASE, 36u32, TRAP_ASL_FREE)
+    install_lvo(mut bus, BK_ASL_BASE, 42u32, TRAP_ASL_REQUEST)
+    install_lvo(mut bus, BK_ASL_BASE, 48u32, TRAP_ASL_ALLOCREQ)
+    install_lvo(mut bus, BK_ASL_BASE, 54u32, TRAP_ASL_FREE)
+    install_lvo(mut bus, BK_ASL_BASE, 60u32, TRAP_ASL_REQUEST)
+    install_lvo(mut bus, BK_ASL_BASE, 66u32, TRAP_ASL_FREE)
+    install_lvo(mut bus, BK_ASL_BASE, 72u32, TRAP_ASL_FREE)
+    init_library_node(mut bus, BK_ASL_BASE, BK_DEV_NAMES + 72u32, 40u16, 68u16, 72u16, 34u16)
+
+    fill_noop_table(mut bus, BK_REXX_BASE, 192u32)
+    install_lvo(mut bus, BK_REXX_BASE, 126u32, TRAP_REXX_CREATEARG)
+    install_lvo(mut bus, BK_REXX_BASE, 132u32, TRAP_REXX_NOOP)
+    install_lvo(mut bus, BK_REXX_BASE, 144u32, TRAP_REXX_CREATEMSG)
+    install_lvo(mut bus, BK_REXX_BASE, 150u32, TRAP_REXX_NOOP)
+    install_lvo(mut bus, BK_REXX_BASE, 156u32, TRAP_REXX_NOOP)
+    install_lvo(mut bus, BK_REXX_BASE, 168u32, TRAP_REXX_NOOP)
+    init_library_node(mut bus, BK_REXX_BASE, BK_DEV_NAMES + 88u32, 40u16, 68u16, 192u16, 34u16)
 }
 
 fn setup_libraries(mut bus: Bus) {
     fill_noop_table(mut bus, BK_EXEC_BASE, 786u32)
-    fill_noop_table(mut bus, BK_GFX_BASE, 924u32)
+    fill_noop_table(mut bus, BK_GFX_BASE, 1056u32)
     fill_noop_table(mut bus, BK_LAYERS_BASE, 150u32)
-    fill_noop_table(mut bus, BK_DOS_BASE, 960u32)
-    fill_noop_table(mut bus, BK_INTUI_BASE, 612u32)
+    fill_noop_table(mut bus, BK_DOS_BASE, 978u32)
+    fill_noop_table(mut bus, BK_INTUI_BASE, 840u32)
     fill_noop_table(mut bus, BK_UTIL_BASE, 156u32)
     fill_noop_table(mut bus, BK_TIMER_DEV, 66u32)
     fill_noop_table(mut bus, BK_TD_DEV, 42u32)
@@ -1367,6 +1643,7 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_EXEC_BASE, 396u32, TRAP_EXEC_ADDLIBRARY)
     install_lvo(mut bus, BK_EXEC_BASE, 408u32, TRAP_EXEC_OLDOPENLIB)
     install_lvo(mut bus, BK_EXEC_BASE, 414u32, TRAP_EXEC_CLOSELIB)
+    install_lvo(mut bus, BK_EXEC_BASE, 420u32, TRAP_EXEC_SETFUNC)
     install_lvo(mut bus, BK_EXEC_BASE, 444u32, TRAP_EXEC_OPENDEV)
     install_lvo(mut bus, BK_EXEC_BASE, 450u32, TRAP_EXEC_CLOSEDEV)
     install_lvo(mut bus, BK_EXEC_BASE, 456u32, TRAP_EXEC_DOIO)
@@ -1382,6 +1659,9 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_EXEC_BASE, 564u32, TRAP_EXEC_OBTAINSEM)
     install_lvo(mut bus, BK_EXEC_BASE, 570u32, TRAP_EXEC_RELEASESEM)
     install_lvo(mut bus, BK_EXEC_BASE, 576u32, TRAP_EXEC_ATTEMPTSEM)
+    install_lvo(mut bus, BK_EXEC_BASE, 594u32, TRAP_EXEC_FINDSEM)
+    install_lvo(mut bus, BK_EXEC_BASE, 600u32, TRAP_EXEC_ADDSEM)
+    install_lvo(mut bus, BK_EXEC_BASE, 606u32, TRAP_EXEC_REMSEM)
     install_lvo(mut bus, BK_EXEC_BASE, 624u32, TRAP_EXEC_COPYMEM)
     install_lvo(mut bus, BK_EXEC_BASE, 630u32, TRAP_EXEC_COPYMEMQUICK)
     install_lvo(mut bus, BK_EXEC_BASE, 636u32, TRAP_EXEC_CACHECLEAR)
@@ -1391,6 +1671,10 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_EXEC_BASE, 672u32, TRAP_EXEC_DELETEMSGPORT)
     install_lvo(mut bus, BK_EXEC_BASE, 684u32, TRAP_EXEC_ALLOCVEC)
     install_lvo(mut bus, BK_EXEC_BASE, 690u32, TRAP_EXEC_FREEVEC)
+    install_lvo(mut bus, BK_EXEC_BASE, 696u32, TRAP_EXEC_CREATEPOOL)
+    install_lvo(mut bus, BK_EXEC_BASE, 702u32, TRAP_EXEC_DELETEPOOL)
+    install_lvo(mut bus, BK_EXEC_BASE, 708u32, TRAP_EXEC_ALLOCPOOLED)
+    install_lvo(mut bus, BK_EXEC_BASE, 714u32, TRAP_EXEC_FREEPOOLED)
 
     init_library_node(mut bus, BK_EXEC_BASE, BK_NAME_TAB + 0u32, 40u16, 68u16, 786u16, 546u16)
     bus.write16(BK_EXEC_BASE + 296u32, 0x0003u16) // AFF_68010 | AFF_68020
@@ -1399,9 +1683,13 @@ fn setup_libraries(mut bus: Bus) {
     bus.write32(BK_EXEC_BASE + 78u32, 0x00A00000u32) // MaxExtMem = top of Fast
     bus.write32(BK_EXEC_BASE + 276u32, BK_THIS_TASK)
     bus.write32(BK_EXEC_BASE + 300u32, BK_RESMODULES) // ResModules
+    // ExecBase->IntVects[INTB_BLIT].iv_Data ($9C) holds GfxBase on Kickstart 3.1;
+    // bootblocks (e.g. Origin) follow it to reach GfxBase->copinit.
+    bus.write32(BK_EXEC_BASE + 0x9Cu32, BK_GFX_BASE)
     bus.write32(0x00000004u32, BK_EXEC_BASE)
 
     install_lvo(mut bus, BK_GFX_BASE, 30u32, TRAP_GFX_BLTBITMAP)
+    install_lvo(mut bus, BK_GFX_BASE, 36u32, TRAP_GFX_BLTTEMPLATE)
     install_lvo(mut bus, BK_GFX_BASE, 54u32, TRAP_GFX_TEXTLENGTH)
     install_lvo(mut bus, BK_GFX_BASE, 60u32, TRAP_GFX_TEXT)
     install_lvo(mut bus, BK_GFX_BASE, 66u32, TRAP_GFX_SETFONT)
@@ -1426,6 +1714,8 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_GFX_BASE, 306u32, TRAP_GFX_RECTFILL)
     install_lvo(mut bus, BK_GFX_BASE, 318u32, TRAP_GFX_READPIXEL)
     install_lvo(mut bus, BK_GFX_BASE, 324u32, TRAP_GFX_WRITEPIXEL)
+    install_lvo(mut bus, BK_GFX_BASE, 84u32, TRAP_GFX_ASKSOFT)
+    install_lvo(mut bus, BK_GFX_BASE, 90u32, TRAP_GFX_SETSOFT)
     install_lvo(mut bus, BK_GFX_BASE, 342u32, TRAP_GFX_SETAPEN)
     install_lvo(mut bus, BK_GFX_BASE, 348u32, TRAP_GFX_SETBPEN)
     install_lvo(mut bus, BK_GFX_BASE, 354u32, TRAP_GFX_SETDRMD)
@@ -1438,16 +1728,39 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_GFX_BASE, 462u32, TRAP_GFX_DISOWNBLIT)
     install_lvo(mut bus, BK_GFX_BASE, 492u32, TRAP_GFX_ALLOCRASTER)
     install_lvo(mut bus, BK_GFX_BASE, 498u32, TRAP_GFX_FREERASTER)
+    install_lvo(mut bus, BK_GFX_BASE, 552u32, TRAP_GFX_CLIPBLIT)
     install_lvo(mut bus, BK_GFX_BASE, 570u32, TRAP_GFX_GETCOLORMAP)
     install_lvo(mut bus, BK_GFX_BASE, 576u32, TRAP_GFX_FREECOLORMAP)
     install_lvo(mut bus, BK_GFX_BASE, 582u32, TRAP_GFX_GETRGB4)
     install_lvo(mut bus, BK_GFX_BASE, 606u32, TRAP_GFX_BLTBITMAPRP)
+    install_lvo(mut bus, BK_GFX_BASE, 708u32, TRAP_GFX_VIDEOCONTROL)
+    install_lvo(mut bus, BK_GFX_BASE, 714u32, TRAP_GFX_OPENMONITOR)
+    install_lvo(mut bus, BK_GFX_BASE, 720u32, TRAP_GFX_CLOSEMONITOR)
+    install_lvo(mut bus, BK_GFX_BASE, 726u32, TRAP_GFX_FINDDISPINFO)
+    install_lvo(mut bus, BK_GFX_BASE, 732u32, TRAP_GFX_NEXTDISPINFO)
+    install_lvo(mut bus, BK_GFX_BASE, 756u32, TRAP_GFX_GETDISPINFO)
+    install_lvo(mut bus, BK_GFX_BASE, 762u32, TRAP_GFX_FONTEXTENT)
+    install_lvo(mut bus, BK_GFX_BASE, 792u32, TRAP_GFX_GETVPMODEID)
+    install_lvo(mut bus, BK_GFX_BASE, 798u32, TRAP_GFX_MODENOTAVAIL)
+    install_lvo(mut bus, BK_GFX_BASE, 540u32, TRAP_GFX_FREEVPCOPLISTS)
+    install_lvo(mut bus, BK_GFX_BASE, 810u32, TRAP_GFX_ERASERECT)
+    install_lvo(mut bus, BK_GFX_BASE, 840u32, TRAP_GFX_OBTAINBESTPEN)
     install_lvo(mut bus, BK_GFX_BASE, 852u32, TRAP_GFX_SETRGB32)
+    install_lvo(mut bus, BK_GFX_BASE, 858u32, TRAP_GFX_GETAPEN)
+    install_lvo(mut bus, BK_GFX_BASE, 870u32, TRAP_GFX_GETDRMD)
     install_lvo(mut bus, BK_GFX_BASE, 882u32, TRAP_GFX_LOADRGB32)
     install_lvo(mut bus, BK_GFX_BASE, 888u32, TRAP_GFX_SETCHIPREV)
+    install_lvo(mut bus, BK_GFX_BASE, 894u32, TRAP_GFX_SETABPENDRMD)
+    install_lvo(mut bus, BK_GFX_BASE, 900u32, TRAP_GFX_GETRGB32)
     install_lvo(mut bus, BK_GFX_BASE, 918u32, TRAP_GFX_ALLOCBITMAP)
     install_lvo(mut bus, BK_GFX_BASE, 924u32, TRAP_GFX_FREEBITMAP)
-    init_library_node(mut bus, BK_GFX_BASE, BK_NAME_TAB + 13u32, 40u16, 68u16, 924u16, 238u16)
+    install_lvo(mut bus, BK_GFX_BASE, 960u32, TRAP_GFX_GETBMATTR)
+    install_lvo(mut bus, BK_GFX_BASE, 978u32, TRAP_GFX_SETOUTLINEPEN)
+    install_lvo(mut bus, BK_GFX_BASE, 984u32, TRAP_GFX_SETWRITEMASK)
+    install_lvo(mut bus, BK_GFX_BASE, 990u32, TRAP_GFX_SETMAXPEN)
+    install_lvo(mut bus, BK_GFX_BASE, 1002u32, TRAP_GFX_SCROLLRASTERBF)
+    install_lvo(mut bus, BK_GFX_BASE, 1050u32, TRAP_GFX_BESTMODEID)
+    init_library_node(mut bus, BK_GFX_BASE, BK_NAME_TAB + 13u32, 40u16, 68u16, 1056u16, 238u16)
     bus.write32(BK_GFX_BASE + 34u32, 0u32)           // gb_ActiView
     bus.write32(BK_GFX_BASE + 38u32, BK_SAFE_COPPER) // gb_copinit
     bus.write32(BK_GFX_BASE + 50u32, BK_SAFE_COPPER) // gb_LOFlist
@@ -1499,20 +1812,36 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_DOS_BASE, 192u32, TRAP_DOS_DATESTAMP2)
     install_lvo(mut bus, BK_DOS_BASE, 198u32, TRAP_DOS_DELAY2)
     install_lvo(mut bus, BK_DOS_BASE, 222u32, TRAP_DOS_EXECUTE2)
+    install_lvo(mut bus, BK_DOS_BASE, 306u32, TRAP_DOS_FGETC2)
+    install_lvo(mut bus, BK_DOS_BASE, 312u32, TRAP_DOS_FPUTC2)
+    install_lvo(mut bus, BK_DOS_BASE, 336u32, TRAP_DOS_FGETS2)
+    install_lvo(mut bus, BK_DOS_BASE, 342u32, TRAP_DOS_FPUTS2)
+    install_lvo(mut bus, BK_DOS_BASE, 462u32, TRAP_DOS_SETIOERR2)
+    install_lvo(mut bus, BK_DOS_BASE, 498u32, TRAP_DOS_CREATENEWPROC)
+    install_lvo(mut bus, BK_DOS_BASE, 870u32, TRAP_DOS_FILEPART2)
+    install_lvo(mut bus, BK_DOS_BASE, 876u32, TRAP_DOS_PATHPART2)
+    install_lvo(mut bus, BK_DOS_BASE, 882u32, TRAP_DOS_ADDPART2)
+    install_lvo(mut bus, BK_DOS_BASE, 966u32, TRAP_DOS_PARSEPATNC2)
+    install_lvo(mut bus, BK_DOS_BASE, 972u32, TRAP_DOS_MATCHPATNC2)
     install_lvo(mut bus, BK_DOS_BASE, 534u32, TRAP_DOS_GETARGSTR2)
     install_lvo(mut bus, BK_DOS_BASE, 612u32, TRAP_DOS_ASSIGNLOCK2)
+    install_lvo(mut bus, BK_DOS_BASE, 228u32, TRAP_DOS_ALLOCDOSOBJ2)
+    install_lvo(mut bus, BK_DOS_BASE, 234u32, TRAP_DOS_FREEDOSOBJ2)
     install_lvo(mut bus, BK_DOS_BASE, 798u32, TRAP_DOS_READARGS2)
     install_lvo(mut bus, BK_DOS_BASE, 858u32, TRAP_DOS_FREEARGS2)
     install_lvo(mut bus, BK_DOS_BASE, 948u32, TRAP_DOS_PUTSTR2)
     install_lvo(mut bus, BK_DOS_BASE, 954u32, TRAP_DOS_VPRINTF2)
+    install_lvo(mut bus, BK_DOS_BASE, 210u32, TRAP_DOS_PARENTDIR2)
+    install_lvo(mut bus, BK_DOS_BASE, 402u32, TRAP_DOS_NAMEFROMLOCK2)
     install_lvo(mut bus, BK_DOS_BASE, 408u32, TRAP_DOS_NAMEFROMFH2)
     install_lvo(mut bus, BK_DOS_BASE, 414u32, TRAP_DOS_SPLITNAME2)
     install_lvo(mut bus, BK_DOS_BASE, 594u32, TRAP_DOS_SETPROGRAMDIR2)
     install_lvo(mut bus, BK_DOS_BASE, 600u32, TRAP_DOS_GETPROGRAMDIR2)
-    init_library_node(mut bus, BK_DOS_BASE, BK_NAME_TAB + 48u32, 40u16, 68u16, 960u16, 64u16)
+    init_library_node(mut bus, BK_DOS_BASE, BK_NAME_TAB + 48u32, 40u16, 68u16, 978u16, 64u16)
     init_library_node(mut bus, BK_EXP_BASE, BK_NAME_TAB + 60u32, 40u16, 68u16, 60u16, 64u16)
     install_lvo(mut bus, BK_INTUI_BASE, 42u32, TRAP_INTUI_ADDGADGET)
     install_lvo(mut bus, BK_INTUI_BASE, 54u32, TRAP_INTUI_CLEARMENUSTRIP)
+    install_lvo(mut bus, BK_INTUI_BASE, 60u32, TRAP_INTUI_CLEARPOINTER)
     install_lvo(mut bus, BK_INTUI_BASE, 66u32, TRAP_INTUI_CLOSESCREEN)
     install_lvo(mut bus, BK_INTUI_BASE, 72u32, TRAP_INTUI_CLOSEWINDOW)
     install_lvo(mut bus, BK_INTUI_BASE, 78u32, TRAP_INTUI_CLOSEWB)
@@ -1521,41 +1850,71 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_INTUI_BASE, 96u32, TRAP_INTUI_BEEP)
     install_lvo(mut bus, BK_INTUI_BASE, 108u32, TRAP_INTUI_DRAWBORDER)
     install_lvo(mut bus, BK_INTUI_BASE, 114u32, TRAP_INTUI_DRAWIMAGE)
+    install_lvo(mut bus, BK_INTUI_BASE, 120u32, TRAP_INTUI_ENDREQUEST)
+    install_lvo(mut bus, BK_INTUI_BASE, 138u32, TRAP_INTUI_INITREQ)
+    install_lvo(mut bus, BK_INTUI_BASE, 144u32, TRAP_INTUI_ITEMADDRESS)
     install_lvo(mut bus, BK_INTUI_BASE, 150u32, TRAP_INTUI_MODIFYIDCMP)
     install_lvo(mut bus, BK_INTUI_BASE, 162u32, TRAP_INTUI_MOVESCREEN)
     install_lvo(mut bus, BK_INTUI_BASE, 168u32, TRAP_INTUI_MOVEWINDOW)
+    install_lvo(mut bus, BK_INTUI_BASE, 180u32, TRAP_INTUI_OFFMENU)
+    install_lvo(mut bus, BK_INTUI_BASE, 192u32, TRAP_INTUI_ONMENU)
     install_lvo(mut bus, BK_INTUI_BASE, 198u32, TRAP_INTUI_OPENSCREEN)
     install_lvo(mut bus, BK_INTUI_BASE, 204u32, TRAP_INTUI_OPENWINDOW)
     install_lvo(mut bus, BK_INTUI_BASE, 210u32, TRAP_INTUI_OPENWB)
     install_lvo(mut bus, BK_INTUI_BASE, 216u32, TRAP_INTUI_PRINTITEXT)
     install_lvo(mut bus, BK_INTUI_BASE, 222u32, TRAP_INTUI_REFRESHGADGETS)
     install_lvo(mut bus, BK_INTUI_BASE, 228u32, TRAP_INTUI_REMOVEGADGET)
+    install_lvo(mut bus, BK_INTUI_BASE, 240u32, TRAP_INTUI_REQUEST)
     install_lvo(mut bus, BK_INTUI_BASE, 246u32, TRAP_INTUI_SCREENTOBACK)
     install_lvo(mut bus, BK_INTUI_BASE, 252u32, TRAP_INTUI_SCREENTOFRONT)
     install_lvo(mut bus, BK_INTUI_BASE, 264u32, TRAP_INTUI_SETMENUSTRIP)
+    install_lvo(mut bus, BK_INTUI_BASE, 270u32, TRAP_INTUI_SETPOINTER)
     install_lvo(mut bus, BK_INTUI_BASE, 276u32, TRAP_INTUI_SETWINDOWTITLES)
+    install_lvo(mut bus, BK_INTUI_BASE, 282u32, TRAP_INTUI_SHOWTITLE)
     install_lvo(mut bus, BK_INTUI_BASE, 288u32, TRAP_INTUI_SIZEWINDOW)
+    install_lvo(mut bus, BK_INTUI_BASE, 294u32, TRAP_INTUI_VIEWADDR)
     install_lvo(mut bus, BK_INTUI_BASE, 306u32, TRAP_INTUI_WINDOWTOBACK)
     install_lvo(mut bus, BK_INTUI_BASE, 312u32, TRAP_INTUI_WINDOWTOFRONT)
+    install_lvo(mut bus, BK_INTUI_BASE, 318u32, TRAP_INTUI_WINLIMITS)
     install_lvo(mut bus, BK_INTUI_BASE, 330u32, TRAP_INTUI_TEXTLENGTH)
     install_lvo(mut bus, BK_INTUI_BASE, 342u32, TRAP_INTUI_WBENCHTOFRONT)
     install_lvo(mut bus, BK_INTUI_BASE, 348u32, TRAP_INTUI_AUTOREQUEST)
+    install_lvo(mut bus, BK_INTUI_BASE, 354u32, TRAP_INTUI_BEGINREFRESH)
+    install_lvo(mut bus, BK_INTUI_BASE, 366u32, TRAP_INTUI_ENDREFRESH)
+    install_lvo(mut bus, BK_INTUI_BASE, 378u32, TRAP_INTUI_MAKESCREEN)
+    install_lvo(mut bus, BK_INTUI_BASE, 390u32, TRAP_INTUI_RETHINK)
+    install_lvo(mut bus, BK_INTUI_BASE, 408u32, TRAP_INTUI_FREEREMEMBER)
     install_lvo(mut bus, BK_INTUI_BASE, 426u32, TRAP_INTUI_GETSCREENDATA)
     install_lvo(mut bus, BK_INTUI_BASE, 432u32, TRAP_INTUI_REFRESHGLIST)
+    install_lvo(mut bus, BK_INTUI_BASE, 438u32, TRAP_INTUI_ADDGLIST)
+    install_lvo(mut bus, BK_INTUI_BASE, 444u32, TRAP_INTUI_REMOVEGLIST)
     install_lvo(mut bus, BK_INTUI_BASE, 450u32, TRAP_INTUI_ACTIVATEWINDOW)
     install_lvo(mut bus, BK_INTUI_BASE, 456u32, TRAP_INTUI_REFRESHFRAME)
+    install_lvo(mut bus, BK_INTUI_BASE, 474u32, TRAP_INTUI_QUERYOVERSCAN)
+    install_lvo(mut bus, BK_INTUI_BASE, 486u32, TRAP_INTUI_CHANGEWBOX)
+    install_lvo(mut bus, BK_INTUI_BASE, 498u32, TRAP_INTUI_SETMOUSEQ)
     install_lvo(mut bus, BK_INTUI_BASE, 510u32, TRAP_INTUI_LOCKPUBSCREEN)
     install_lvo(mut bus, BK_INTUI_BASE, 516u32, TRAP_INTUI_UNLOCKPUBSCREEN)
+    install_lvo(mut bus, BK_INTUI_BASE, 552u32, TRAP_INTUI_PUBSCREENSTATUS)
+    install_lvo(mut bus, BK_INTUI_BASE, 582u32, TRAP_INTUI_GETDEFPUB)
     install_lvo(mut bus, BK_INTUI_BASE, 588u32, TRAP_INTUI_EASYREQUEST)
     install_lvo(mut bus, BK_INTUI_BASE, 606u32, TRAP_INTUI_OPENWINDOWTAGS)
     install_lvo(mut bus, BK_INTUI_BASE, 612u32, TRAP_INTUI_OPENSCREENTAGS)
-    init_library_node(mut bus, BK_INTUI_BASE, BK_NAME_TAB + 30u32, 40u16, 68u16, 612u16, 80u16)
+    install_lvo(mut bus, BK_INTUI_BASE, 636u32, TRAP_INTUI_NEWOBJECT)
+    install_lvo(mut bus, BK_INTUI_BASE, 642u32, TRAP_INTUI_DISPOSEOBJ)
+    install_lvo(mut bus, BK_INTUI_BASE, 660u32, TRAP_INTUI_SETGADATTRS)
+    install_lvo(mut bus, BK_INTUI_BASE, 690u32, TRAP_INTUI_GETDRAWINFO)
+    install_lvo(mut bus, BK_INTUI_BASE, 696u32, TRAP_INTUI_FREEDRAWINFO)
+    install_lvo(mut bus, BK_INTUI_BASE, 702u32, TRAP_INTUI_RESETMENUSTRIP)
+    install_lvo(mut bus, BK_INTUI_BASE, 816u32, TRAP_INTUI_SETWINPTR)
+    init_library_node(mut bus, BK_INTUI_BASE, BK_NAME_TAB + 30u32, 40u16, 68u16, 840u16, 80u16)
     bus.write32(BK_INTUI_BASE + 60u32, 0u32) // ActiveWindow
     bus.write32(BK_INTUI_BASE + 64u32, 0u32) // ActiveScreen
     bus.write32(BK_INTUI_BASE + 68u32, 0u32) // FirstScreen
 
     install_lvo(mut bus, BK_UTIL_BASE, 30u32, TRAP_UTIL_FINDTAG)
     install_lvo(mut bus, BK_UTIL_BASE, 36u32, TRAP_UTIL_GETTAGDATA)
+    install_lvo(mut bus, BK_UTIL_BASE, 42u32, TRAP_UTIL_PACKBOOLTAGS)
     install_lvo(mut bus, BK_UTIL_BASE, 48u32, TRAP_UTIL_NEXTTAG)
     install_lvo(mut bus, BK_UTIL_BASE, 138u32, TRAP_UTIL_SMULT32)
     install_lvo(mut bus, BK_UTIL_BASE, 144u32, TRAP_UTIL_UMULT32)
@@ -1621,6 +1980,11 @@ fn setup_libraries(mut bus: Bus) {
     bk_write_name(mut bus, BK_M5_NAMES + 164u32, "mathtrans.library")
     bk_write_name(mut bus, BK_DEV_NAMES, "console.device")
     bk_write_name(mut bus, BK_DEV_NAMES + 16u32, "serial.device")
+    bk_write_name(mut bus, BK_DEV_NAMES + 32u32, "iffparse.library")
+    bk_write_name(mut bus, BK_DEV_NAMES + 52u32, "workbench.library")
+    bk_write_name(mut bus, BK_DEV_NAMES + 72u32, "asl.library")
+    bk_write_name(mut bus, BK_DEV_NAMES + 88u32, "rexxsyslib.library")
+    bk_write_name(mut bus, BK_DEV_NAMES + 108u32, "audio.device")
     setup_m5_libraries(mut bus)
 
     bus.write32(BK_TD_IOREQ + 20u32, BK_TD_DEV)
@@ -1718,6 +2082,7 @@ priv fn bk_init_exec_lists(mut bus: Bus) {
     exec_new_list(mut bus, BK_EXEC_BASE + 350u32) // DeviceList
     exec_new_list(mut bus, BK_EXEC_BASE + 364u32) // IntrList
     exec_new_list(mut bus, BK_EXEC_BASE + 378u32) // LibList
+    exec_new_list(mut bus, BK_EXEC_BASE + 532u32) // SemaphoreList
     bus.write32(BK_CHIP_MH + LN_NAME, BK_NAME_TAB + 166u32)
     bus.write32(BK_FAST_MH + LN_NAME, BK_NAME_TAB + 178u32)
     bk_list_addtail(mut bus, BK_EXEC_BASE + 322u32, BK_CHIP_MH)
@@ -1796,7 +2161,7 @@ fn try_boot_df0(mut cpu: Cpu, mut bus: Bus) -> bool {
     bus.custom.dmacon = bus.custom.dmacon | DMA_MASTER | DMA_DISK
     cpu.a[1u64] = BK_TD_IOREQ
     cpu.a[6u64] = BK_EXEC_BASE
-    cpu.a[7u64] = BK_SSP_INIT - 4u32
+    cpu.a[7u64] = BK_BOOT_SSP - 4u32
     bus.write32(cpu.a[7u64], BK_BOOT_CONT)
     cpu.pc = BK_BOOTBLOCK_ADDR + 12u32
     true
@@ -1809,7 +2174,7 @@ priv fn boot_continue(mut cpu: Cpu, mut bus: Bus) -> u32 {
         return dos_boot(mut cpu, mut bus)
     }
     if cpu.d[0u64] == 0u32 && cpu.a[0u64] != 0u32 {
-        cpu.a[7u64] = BK_SSP_INIT - 4u32
+        cpu.a[7u64] = BK_BOOT_SSP - 4u32
         bus.write32(cpu.a[7u64], 0x00F800D4u32)
         cpu.pc = cpu.a[0u64]
         return 12u32
@@ -1881,6 +2246,9 @@ pub fn bloodstart_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
                 if bus.read32(BK_GFX_BASE + 34u32) == 0u32 {
                     setup_idle_screen(mut bus, bus.bk.idle_phase)
                 }
+                if bus.bk.booted_disk && tasks_have_peers(bus) {
+                    tasks_on_vblank(mut cpu, mut bus)
+                }
                 400u32
             }
         },
@@ -1941,9 +2309,17 @@ pub fn bloodstart_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
                                             let ecyc = extras_trap(trap_id, mut cpu, mut bus)
                                             if ecyc != 0u32 { ecyc }
                                             else {
-                                                bk_log_unimpl(mut bus, cpu, trap_id)
-                                                cpu.d[0u64] = 0u32
-                                                8u32
+                                                let fcyc = iffparse_trap(trap_id, mut cpu, mut bus)
+                                                if fcyc != 0u32 { fcyc }
+                                                else {
+                                                    let bcyc = bcpl_trap(trap_id, mut cpu, mut bus)
+                                                    if bcyc != 0u32 { bcyc }
+                                                    else {
+                                                        bk_log_unimpl(mut bus, cpu, trap_id)
+                                                        cpu.d[0u64] = 0u32
+                                                        8u32
+                                                    }
+                                                }
                                             }
                                         }
                                     }

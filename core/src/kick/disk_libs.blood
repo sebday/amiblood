@@ -251,15 +251,17 @@ pub fn exec_makefunctions(mut cpu: Cpu, mut bus: Bus) -> u32 {
 }
 
 @overflow(wrap)
-priv fn disk_push_call(mut bus: Bus, phase: u32, base: u32, flags: u32) {
+priv fn disk_push_call(mut bus: Bus, phase: u32, base: u32, flags: u32, saved_a2: u32, saved_a6: u32) {
     bus.bk.lib_phase.push(phase)
     bus.bk.lib_base.push(base)
     bus.bk.lib_flags.push(flags)
+    bus.bk.lib_saved_a2.push(saved_a2)
+    bus.bk.lib_saved_a6.push(saved_a6)
 }
 
 @overflow(wrap)
-priv fn disk_begin_guest(mut cpu: Cpu, mut bus: Bus, target: u32, phase: u32, base: u32, flags: u32) -> u32 {
-    disk_push_call(mut bus, phase, base, flags)
+priv fn disk_begin_guest(mut cpu: Cpu, mut bus: Bus, target: u32, phase: u32, base: u32, flags: u32, saved_a2: u32, saved_a6: u32) -> u32 {
+    disk_push_call(mut bus, phase, base, flags, saved_a2, saved_a6)
     cpu.a[7u64] = cpu.a[7u64] - 4u32
     bus.write32(cpu.a[7u64], trap_stub_addr(TRAP_LIB_CALL_DONE))
     // Init runs with A6=ExecBase. Library Open/Close run with A6=lib base.
@@ -271,6 +273,8 @@ priv fn disk_begin_guest(mut cpu: Cpu, mut bus: Bus, target: u32, phase: u32, ba
 @overflow(wrap)
 pub fn exec_makelibrary(mut cpu: Cpu, mut bus: Bus) -> u32 {
     // Public MakeLibrary(A0=vectors, A1=structure, A2=init, D0=dSize, D1=segList).
+    let saved_a2 = cpu.a[2u64]
+    let saved_a6 = cpu.a[6u64]
     let vectors = cpu.a[0u64]
     let structure = cpu.a[1u64]
     let init = cpu.a[2u64]
@@ -303,13 +307,15 @@ pub fn exec_makelibrary(mut cpu: Cpu, mut bus: Bus) -> u32 {
         cpu.d[0u64] = 0u32
         let _ = exec_initstruct(mut cpu, mut bus)
     }
+    cpu.a[2u64] = saved_a2
     if init != 0u32 {
         cpu.d[0u64] = base
         cpu.a[0u64] = seglist
-        return disk_begin_guest(mut cpu, mut bus, init, LIB_PHASE_INIT, base, LIB_FLAG_ADD)
+        return disk_begin_guest(mut cpu, mut bus, init, LIB_PHASE_INIT, base, LIB_FLAG_ADD, saved_a2, saved_a6)
     }
     exec_addlibrary_base(mut bus, base)
     cpu.d[0u64] = base
+    cpu.a[6u64] = saved_a6
     24u32
 }
 
@@ -321,6 +327,8 @@ pub fn exec_addlibrary(mut cpu: Cpu, mut bus: Bus) -> u32 {
 
 @overflow(wrap)
 pub fn disk_init_resident(mut cpu: Cpu, mut bus: Bus, tag: u32, seglist: u32, open_after: bool) -> u32 {
+    let saved_a2 = cpu.a[2u64]
+    let saved_a6 = cpu.a[6u64]
     cpu.d[0u64] = 0u32
     if tag == 0u32 || bus.read16(tag) != 0x4AFCu16 { return 16u32 }
     let flags = bus.read8(tag + RT_FLAGS)
@@ -339,20 +347,27 @@ pub fn disk_init_resident(mut cpu: Cpu, mut bus: Bus, tag: u32, seglist: u32, op
         cpu.d[1u64] = seglist
         let cyc = exec_makelibrary(mut cpu, mut bus)
         if ifn != 0u32 && cpu.pc == ifn {
-            // MakeLibrary already armed the guest init. Remember to open afterwards.
+            // MakeLibrary already armed the guest init. Remember to open afterwards and keep outer A2/A6.
             let n = bus.bk.lib_flags.len()
             if n > 0u64 {
                 bus.bk.lib_flags[n - 1u64] = bus.bk.lib_flags[n - 1u64] | extra
+                bus.bk.lib_saved_a2[n - 1u64] = saved_a2
+                bus.bk.lib_saved_a6[n - 1u64] = saved_a6
             }
+            cpu.a[2u64] = saved_a2
         } else if open_after && cpu.d[0u64] != 0u32 {
-            return disk_begin_guest(mut cpu, mut bus, cpu.d[0u64] - 6u32, LIB_PHASE_OPEN, cpu.d[0u64], 0u32)
+            cpu.a[2u64] = saved_a2
+            return disk_begin_guest(mut cpu, mut bus, cpu.d[0u64] - 6u32, LIB_PHASE_OPEN, cpu.d[0u64], 0u32, saved_a2, saved_a6)
+        } else {
+            cpu.a[2u64] = saved_a2
+            cpu.a[6u64] = saved_a6
         }
         return cyc
     }
     if init == 0u32 { return 16u32 }
     cpu.d[0u64] = 0u32
     cpu.a[0u64] = seglist
-    disk_begin_guest(mut cpu, mut bus, init, LIB_PHASE_INIT, 0u32, extra | LIB_FLAG_ADD)
+    disk_begin_guest(mut cpu, mut bus, init, LIB_PHASE_INIT, 0u32, extra | LIB_FLAG_ADD, saved_a2, saved_a6)
 }
 
 @overflow(wrap)
@@ -363,6 +378,8 @@ priv fn disk_try_seg(mut bus: Bus, path: str) -> u32 {
 
 @overflow(wrap)
 pub fn disk_open_library(mut cpu: Cpu, mut bus: Bus, name: str, version: u32) -> u32 {
+    let saved_a2 = cpu.a[2u64]
+    let saved_a6 = cpu.a[6u64]
     let found = disk_find_library(mut bus, name)
     if found == 0u32 {
         let leaf = disk_leaf_name(name)
@@ -375,7 +392,7 @@ pub fn disk_open_library(mut cpu: Cpu, mut bus: Bus, name: str, version: u32) ->
             cpu.d[0u64] = 0u32
             return 24u32
         }
-        return disk_begin_guest(mut cpu, mut bus, found - 6u32, LIB_PHASE_OPEN, found, 0u32)
+        return disk_begin_guest(mut cpu, mut bus, found - 6u32, LIB_PHASE_OPEN, found, 0u32, saved_a2, saved_a6)
     }
     dos_ensure(mut bus)
     let seg = 0u32
@@ -409,17 +426,27 @@ pub fn disk_call_done(mut cpu: Cpu, mut bus: Bus) -> u32 {
     let phase = bus.bk.lib_phase[n - 1u64]
     let saved = bus.bk.lib_base[n - 1u64]
     let flags = bus.bk.lib_flags[n - 1u64]
+    let saved_a2 = if bus.bk.lib_saved_a2.len() == n { bus.bk.lib_saved_a2[n - 1u64] } else { cpu.a[2u64] }
+    let saved_a6 = if bus.bk.lib_saved_a6.len() == n { bus.bk.lib_saved_a6[n - 1u64] } else { BK_EXEC_BASE }
     let _ = try { bus.bk.lib_phase.pop()? } catch { NotFound => 0u32 }
     let _ = try { bus.bk.lib_base.pop()? } catch { NotFound => 0u32 }
     let _ = try { bus.bk.lib_flags.pop()? } catch { NotFound => 0u32 }
+    let _ = try { bus.bk.lib_saved_a2.pop()? } catch { NotFound => 0u32 }
+    let _ = try { bus.bk.lib_saved_a6.pop()? } catch { NotFound => 0u32 }
     if phase == LIB_PHASE_INIT {
         let base = cpu.d[0u64]
-        if base == 0u32 { return 8u32 }
+        if base == 0u32 {
+            cpu.a[2u64] = saved_a2
+            cpu.a[6u64] = saved_a6
+            return 8u32
+        }
         if (flags & LIB_FLAG_ADD) != 0u32 { exec_addlibrary_base(mut bus, base) }
         if (flags & LIB_FLAG_OPEN) != 0u32 {
-            return disk_begin_guest(mut cpu, mut bus, base - 6u32, LIB_PHASE_OPEN, base, 0u32)
+            return disk_begin_guest(mut cpu, mut bus, base - 6u32, LIB_PHASE_OPEN, base, 0u32, saved_a2, saved_a6)
         }
         cpu.d[0u64] = base
+        cpu.a[2u64] = saved_a2
+        cpu.a[6u64] = saved_a6
         return 8u32
     }
     if phase == LIB_PHASE_OPEN {
@@ -428,8 +455,12 @@ pub fn disk_call_done(mut cpu: Cpu, mut bus: Bus) -> u32 {
             bus.write16(saved + LIB_OPENCNT, cnt + 1u16)
             cpu.d[0u64] = saved
         }
+        cpu.a[2u64] = saved_a2
+        cpu.a[6u64] = saved_a6
         return 8u32
     }
+    cpu.a[2u64] = saved_a2
+    cpu.a[6u64] = saved_a6
     let _ = saved
     8u32
 }

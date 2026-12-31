@@ -56,6 +56,7 @@ pub const DOS_W_MOUNTED: u32 = 48u32
 pub const DOS_W_PROGVOL: u32 = 52u32
 pub const DOS_W_PROGKEY: u32 = 56u32
 pub const DOS_W_LAUNCHED: u32 = 60u32
+pub const DOS_W_ASL_IDX: u32 = 64u32
 
 pub const DOS_ASSIGN_BASE: u32 = 0x100u32
 pub const DOS_ASSIGN_STRIDE: u32 = 40u32
