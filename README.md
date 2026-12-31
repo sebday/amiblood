@@ -26,9 +26,9 @@ Amiblood is a three-package Blood workspace:
 Requires the Blood toolchain (`blood 0.0.26`), SDL2, and OpenGL (plus `ffmpeg` for MP4 capture).
 
 ```bash
-# Typecheck and run the full test suite (110 tests)
+# Typecheck and run the full test suite (225 tests)
 blood check --all-errors
-blood test
+blood test --release
 
 # Build the release binary
 blood build amiga.main --release -o amiblood
@@ -56,14 +56,33 @@ blood build amiga.main --release -o amiblood
 
 ### Controls
 
-- **Joystick Port 2**: Arrow keys + **Left/Right Ctrl** (fire), or USB/Bluetooth gamepad (D-pad / left stick + A/B/X)
-- **Right Mouse Button (hold)**: Bloodbench top menu bar
-- **Double-click title bar / zoom gadget**: Maximize or restore window
-- **Esc / F9**: Flip between Bloodbench and live A1200 screen
-- **F5 / F6**: Previous / next floppy disk
-- **F8**: Cycle monitor shader (`Sharp` / `1084S CRT` / `Smooth HD`)
-- **F10**: Switch between `Bloodstart 0.1` and local Kickstart 3.1
-- **Tab**: Fast-forward
+#### Bloodbench Desktop & App Lifecycle
+- **Double-click** any app, game, or demo icon: Boot it on the emulated A1200
+- **Right Mouse Button (hold)**: Open the top Workbench menu bar (`Bloodbench`, `Window`, `Icons`, `Tools`, `Display`)
+- **Double-click title bar / zoom gadget**: Maximize or restore a window
+- **`Esc`** (or top-right screen-depth gadget): Flip between the running A1200 screen and Bloodbench (keeps the app/game running in the background)
+- **`Shift + Esc`** (or **`Tools -> Stop App / Game`**): Close/stop the running app or game, flush disk saves, silence audio, and return cleanly to Bloodbench
+- **`Tools -> Restart All`** (or `Prefs -> Restart All`): Stop any running A1200 app/game, reset desktop windows, and cold-reboot everything
+
+#### Games & Joystick (Deluxe Galaga, etc.)
+- **Arrow keys**: Move (Joystick Port 2)
+- **Left / Right `Ctrl`**: Fire (Joystick Port 2)
+- **Gamepad (USB / Bluetooth)**: D-pad or left stick + **A / B / X** (fire)
+- **`F9`**: Toggle **Autofire** (`AUTO:ON` in HUD) — hold `Ctrl` or gamepad fire for continuous rapid-fire without button-mashing (ideal for *Deluxe Galaga*)
+
+#### Apps (DeluxePaint V & OctaMED)
+- **DeluxePaint V**: Boots straight into 64-colour AGA with classic demo art (`BoingBall.lbm`). Press **Right-Alt + `L`** (Amiga `Right-Amiga + L`) to cycle through bundled artworks (`BoingBall`, `Mandelbrot`, `AmigaSunset`, `Trees`).
+- **OctaMED SoundStudio**: Auto-loads `Crystalline_Jungle`. Click **Play** / **Stop** in Main Control or press **`Space`** / **`Shift + Space`**, and use `Tools -> Stop App / Game` or **`Shift + Esc`** to exit back to Bloodbench.
+
+#### Emulator & Display Hotkeys
+- **`F2`**: Toggle shader (`Sharp` / `1084S CRT`)
+- **`F5` / `F6`**: Next / previous floppy disk (multi-disk games)
+- **`F7` / `F8`**: Save / load state
+- **`F9`**: Toggle joystick **Autofire**
+- **`F10`**: Switch between `Bloodstart 0.1` and local `Kickstart 3.1`
+- **`F11`**: Toggle fullscreen
+- **`F12`**: Toggle live FPS & hotkey HUD overlay
+- **`Tab` (hold)**: Fast-forward
 
 ---
 
