@@ -766,3 +766,25 @@ test "Bloodstart bootblock strap leaves disk DMA enabled" {
     assert m.bus.bk.booted_disk
     assert (m.bus.custom.dmacon & (DMA_MASTER | DMA_DISK)) == (DMA_MASTER | DMA_DISK)
 }
+
+test "Bloodstart Supervisor runs A5 and RTE returns to the caller" {
+    let m = kick_boot()
+    let user = 0x00023000u32
+    let flag = 0x00023100u32
+    // move.l #$00C0FFEE, flag ; rte
+    m.bus.write16(user, 0x23FCu16)
+    m.bus.write32(user + 2u32, 0x00C0FFEEu32)
+    m.bus.write32(user + 6u32, flag)
+    m.bus.write16(user + 10u32, 0x4E73u16)
+    m.bus.write32(flag, 0u32)
+    m.cpu.a[5u64] = user
+    m.cpu.a[7u64] = 0x00007FF0u32
+    m.bus.write32(0x00007FF0u32, 0x00023200u32)
+    m.bus.write16(0x00023200u32, 0x60FEu16)
+    m.cpu.sr = 0x2000u16
+    let _ = exec_supervisor(mut m.cpu, mut m.bus)
+    assert m.cpu.pc == user
+    m.run_frames(1u64)
+    assert m.bus.read32(flag) == 0x00C0FFEEu32
+    assert m.cpu.pc == 0x00023200u32 || m.cpu.pc == 0x00023202u32
+}

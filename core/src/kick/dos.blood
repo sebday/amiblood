@@ -9,6 +9,7 @@ pub const OFFSET_CURRENT: i32 = 0i32
 pub const OFFSET_END: i32 = 1i32
 pub const DOS_TRUE: u32 = 0xFFFFFFFFu32
 pub const DOS_VOL_NIL: u32 = 4u32
+pub const OVERLAY_MAGIC: u32 = 0x0000ABCDu32
 
 priv fn dos_phys_enter(mut bus: Bus) -> bool {
     let prev = bus.phys_chip
@@ -574,13 +575,18 @@ priv fn dos_try_load(mut bus: Bus, path: str) -> u32 {
     seg
 }
 
-// Public overlay managers Seek/Read the executable through the BPTR at entry+8.
+// Public overlay supervisors keep magic 0x0000ABCD at entry+8 and the
+// executable FileHandle BPTR at entry+12. Older managers used entry+8.
 priv fn dos_bind_overlay(mut bus: Bus, seg: u32, path: str, data: [u8]) {
     if seg == 0u32 || !dos_bytes_have_overlay(data) { return }
     let entry = dos_seg_entry(seg)
     let fh = dos_open_path(mut bus, path, MODE_OLDFILE)
     if fh != 0u32 {
-        bus.write32(entry + 8u32, fh)
+        if bus.read32(entry + 8u32) == OVERLAY_MAGIC {
+            bus.write32(entry + 12u32, fh)
+        } else {
+            bus.write32(entry + 8u32, fh)
+        }
     }
 }
 
