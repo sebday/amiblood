@@ -1,0 +1,143 @@
+namespace amiga
+
+@overflow(wrap)
+fn adf_u32(adf: [u8], at: u64) -> u32 {
+    (adf[at].to_u32() << 24u32)
+        | (adf[at + 1u64].to_u32() << 16u32)
+        | (adf[at + 2u64].to_u32() << 8u32)
+        | adf[at + 3u64].to_u32()
+}
+
+@overflow(wrap)
+fn block_sum(adf: [u8], block: u64) -> u32 {
+    let sum = 0u32
+    let i = 0u64
+    while i < 128u64 {
+        sum = sum + adf_u32(adf, block * 512u64 + i * 4u64)
+        i = i + 1u64
+    }
+    sum
+}
+
+fn dir_block(adf: [u8], parent: u64, name: str) -> u64 {
+    let slot = 0u64
+    while slot < 72u64 {
+        let block = adf_u32(adf, parent * 512u64 + 24u64 + slot * 4u64).to_u64()
+        while block != 0u64 {
+            let base = block * 512u64
+            let n = adf[base + 432u64].to_u64()
+            if n == name.len() {
+                let same = true
+                let i = 0u64
+                while i < n {
+                    if adf[base + 433u64 + i] != name.byte(i) {
+                        same = false
+                    }
+                    i = i + 1u64
+                }
+                if same {
+                    return block
+                }
+            }
+            block = adf_u32(adf, base + 496u64).to_u64()
+        }
+        slot = slot + 1u64
+    }
+    0u64
+}
+
+fn dir_has_name(adf: [u8], drawer: str, name: str) -> bool {
+    let dir = dir_block(adf, amiga_core.OFS_ROOT, drawer)
+    if dir == 0u64 {
+        return false
+    }
+    dir_block(adf, dir, name) != 0u64
+}
+
+fn root_has_name(adf: [u8], name: str) -> bool {
+    let slot = 0u64
+    while slot < 72u64 {
+        let block = adf_u32(adf, amiga_core.OFS_ROOT * 512u64 + 24u64 + slot * 4u64).to_u64()
+        while block != 0u64 {
+            let base = block * 512u64
+            let n = adf[base + 432u64].to_u64()
+            if n == name.len() {
+                let same = true
+                let i = 0u64
+                while i < n {
+                    if adf[base + 433u64 + i] != name.byte(i) {
+                        same = false
+                    }
+                    i = i + 1u64
+                }
+                if same {
+                    return true
+                }
+            }
+            block = adf_u32(adf, base + 496u64).to_u64()
+        }
+        slot = slot + 1u64
+    }
+    false
+}
+
+test "ofs games disk mounts and lists a launcher" {
+    let games = Vec.new<GameDisk>()
+    games.push(GameDisk { title: "Zeewolf 2", disks: Vec.new<str>() })
+    let adf = build_games_adf(games.view_of())
+    assert adf.len() == amiga_core.ADF_SIZE
+    assert adf[0u64] == 0x44u8
+    assert adf[1u64] == 0x4Fu8
+    assert adf[2u64] == 0x53u8
+    assert adf_u32(adf.view_of(), 8u64) == 880u32
+    assert block_sum(adf.view_of(), amiga_core.OFS_ROOT) == 0u32
+    assert block_sum(adf.view_of(), amiga_core.OFS_BITMAP) == 0u32
+    assert root_has_name(adf.view_of(), "Zeewolf 2")
+    assert root_has_name(adf.view_of(), "Zeewolf 2.info")
+    assert root_has_name(adf.view_of(), ".backdrop")
+    games.push(GameDisk { title: "Cannon Fodder", disks: Vec.new<str>() })
+    games.push(GameDisk { title: "Commando", disks: Vec.new<str>() })
+    games.push(GameDisk { title: "James Pond 2", disks: Vec.new<str>() })
+    let chained = build_games_adf(games.view_of())
+    let blk = 2u64
+    while blk < 1760u64 {
+        assert block_sum(chained.view_of(), blk) == 0u32
+        blk = blk + 1u64
+    }
+    let exe = amiga_core.ofs_launch_exe(1u32)
+    assert exe.len() == 60u64
+    assert exe[0u64] == 0u8
+    assert exe[3u64] == 0xF3u8
+}
+
+test "games launcher writes the boot request" {
+    let rom = Vec.filled<u8>(524288u64, 0u8)
+    let bus = amiga_core.Bus.new(move rom)
+    bus.cia_a.pra = bus.cia_a.pra & 0xFEu8
+    bus.cia_a.ddra = bus.cia_a.ddra | 0x01u8
+    let exe = amiga_core.ofs_launch_exe(4u32)
+    let i = 0u64
+    while i < 24u64 {
+        bus.chip[0x2000u64 + i] = exe[32u64 + i]
+        i = i + 1u64
+    }
+    let cpu = amiga_core.Cpu.new()
+    cpu.pc = 0x2000u32
+    cpu.sr = 0x2700u16
+    let steps = 0u32
+    while steps < 8u32 && cpu.pc < 0x2018u32 {
+        let _ = cpu.step(mut bus)
+        steps = steps + 1u32
+    }
+    assert bus.launch_magic == 0x414D0000u32
+    assert bus.launch_id == 4u32
+}
+
+test "launch mailbox records a games disk request" {
+    let rom = Vec.filled<u8>(524288u64, 0u8)
+    let bus = amiga_core.Bus.new(move rom)
+    bus.write32(0xDE3000u32, 0x414D0000u32)
+    bus.write32(0xDE3004u32, 3u32)
+    assert bus.launch_magic == 0x414D0000u32
+    assert bus.launch_id == 3u32
+}

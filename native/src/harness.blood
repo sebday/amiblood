@@ -1,0 +1,1255 @@
+namespace amiga
+
+// Headless script runner, inspect JSON, and ffmpeg video+audio recording.
+// Used by `--script`, `--script-inline`, `--record`, and `--inspect`.
+
+pub const HARNESS_AUDIO_RATE: u64 = 44100u64
+pub const HARNESS_SAMPLES_PER_FRAME: u64 = 882u64
+
+@derive(Copy, Eq)
+pub enum ScriptOp {
+    Wait(u64)
+    WaitChange(u64)
+    Mouse(i32, i32)
+    Click(u8)
+    DblClick(u8)
+    Down(u8)
+    Up(u8)
+    Key(u8, u8)
+    Tap(u8)
+    Type
+    Joy(u8, u8)
+    Disk
+    Shot
+    Record(u64)
+    Inspect
+    DumpDisplay
+    AssertNonblack
+    AssertAudio
+    AssertNoUnimpl
+}
+
+pub struct ScriptCmd {
+    pub op: ScriptOp
+    pub text: str
+    pub path: str
+    pub thresh: f64
+}
+
+pub struct HarnessIo {
+    pub lmb: bool
+    pub rmb: bool
+    pub joy: u32
+    pub last_audio: Vec<i16>
+    pub disks: Vec<str>
+    pub disk_index: u64
+}
+
+pub fn HarnessIo.new() -> HarnessIo {
+    HarnessIo {
+        lmb: false,
+        rmb: false,
+        joy: 0u32,
+        last_audio: Vec.filled<i16>(HARNESS_SAMPLES_PER_FRAME * 2u64, 0i16),
+        disks: [],
+        disk_index: 0u64,
+    }
+}
+
+priv fn hex_digit(n: u64) -> u8 {
+    if n < 10u64 { (48u64 + n).to_u8() } else { (55u64 + n).to_u8() }
+}
+
+pub fn harness_hex32(v: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(48u8)
+    out.push_byte(120u8)
+    let i = 0u32
+    while i < 8u32 {
+        let shift = (7u32 - i) * 4u32
+        out.push_byte(hex_digit(((v >> shift) & 0xFu32).to_u64()))
+        i = i + 1u32
+    }
+    try { out.to_str()? } catch { std.Malformed => "0x00000000" }
+}
+
+pub fn harness_hex8(v: u8) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(hex_digit(((v >> 4u8) & 0x0Fu8).to_u64()))
+    out.push_byte(hex_digit((v & 0x0Fu8).to_u64()))
+    try { out.to_str()? } catch { std.Malformed => "00" }
+}
+
+pub fn harness_hex16(v: u16) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(48u8)
+    out.push_byte(120u8)
+    let i = 0u32
+    while i < 4u32 {
+        let shift = (3u32 - i) * 4u32
+        out.push_byte(hex_digit((((v >> shift.to_u16()) & 0xFu16).to_u64())))
+        i = i + 1u32
+    }
+    try { out.to_str()? } catch { std.Malformed => "0x0000" }
+}
+
+pub fn harness_hex64(v: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(48u8)
+    out.push_byte(120u8)
+    let i = 0u32
+    while i < 16u32 {
+        let shift = (15u32 - i) * 4u32
+        out.push_byte(hex_digit((v >> shift.to_u64()) & 0xFu64))
+        i = i + 1u32
+    }
+    try { out.to_str()? } catch { std.Malformed => "0x0000000000000000" }
+}
+
+priv fn fmt_fixed(v: f64, decimals: u64) -> str {
+    let neg = v < 0.0
+    let x = if neg { 0.0 - v } else { v }
+    let scale: f64 = 1.0
+    let d = 0u64
+    while d < decimals {
+        scale = scale * 10.0
+        d = d + 1u64
+    }
+    let scaled = (x * scale + 0.5).to_u64()
+    let whole = scaled / (scale.to_u64())
+    let frac = scaled % (scale.to_u64())
+    let out = if neg { "-" } else { "" }
+    std.text.push_u64(mut out, whole)
+    if decimals == 0u64 {
+        return out
+    }
+    out.push(".")
+    let pad = 1u64
+    let p = 1u64
+    while p < decimals {
+        pad = pad * 10u64
+        p = p + 1u64
+    }
+    while pad > 1u64 && frac < pad {
+        out.push("0")
+        pad = pad / 10u64
+    }
+    std.text.push_u64(mut out, frac)
+    out
+}
+
+priv fn json_escape(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 34u8 {
+            out.push_byte(92u8)
+            out.push_byte(34u8)
+        } else if c == 92u8 {
+            out.push_byte(92u8)
+            out.push_byte(92u8)
+        } else if c == 10u8 {
+            out.push_byte(92u8)
+            out.push_byte(110u8)
+        } else if c >= 32u8 {
+            out.push_byte(c)
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+@overflow(wrap)
+pub fn harness_fb_hash(fb: [u32]) -> u64 {
+    let hash = 14695981039346656037u64
+    for px in fb {
+        hash = hash ^ (px & 0xFFu32).to_u64()
+        hash = hash * 1099511628211u64
+        hash = hash ^ ((px >> 8u32) & 0xFFu32).to_u64()
+        hash = hash * 1099511628211u64
+        hash = hash ^ ((px >> 16u32) & 0xFFu32).to_u64()
+        hash = hash * 1099511628211u64
+        hash = hash ^ ((px >> 24u32) & 0xFFu32).to_u64()
+        hash = hash * 1099511628211u64
+    }
+    hash
+}
+
+pub fn harness_non_black_pct(fb: [u32]) -> f64 {
+    if fb.len() == 0u64 {
+        return 0.0
+    }
+    let n = 0u64
+    for px in fb {
+        if (px & 0x00FFFFFFu32) != 0u32 {
+            n = n + 1u64
+        }
+    }
+    (n.to_f64() * 100.0) / fb.len().to_f64()
+}
+
+pub fn harness_audio_peak(samples: [i16]) -> u32 {
+    let peak = 0i32
+    for s in samples {
+        let v = s.to_i32()
+        let a = if v < 0i32 { 0i32 - v } else { v }
+        if a > peak {
+            peak = a
+        }
+    }
+    peak.to_u32()
+}
+
+pub fn harness_audio_rms(samples: [i16]) -> f64 {
+    if samples.len() == 0u64 {
+        return 0.0
+    }
+    let sum = 0.0
+    for s in samples {
+        let v = s.to_f64()
+        sum = sum + v * v
+    }
+    std.f64.sqrt(sum / samples.len().to_f64()) / 32768.0
+}
+
+pub fn harness_rgb_bytes(fb: [u32]) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(fb.len() * 3u64)
+    for px in fb {
+        out.push((px >> 16u32).to_u8())
+        out.push((px >> 8u32).to_u8())
+        out.push(px.to_u8())
+    }
+    out
+}
+
+pub fn harness_pcm_bytes(samples: [i16]) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(samples.len() * 2u64)
+    for s in samples {
+        let u = s.to_u16()
+        out.push(u.to_u8())
+        out.push((u >> 8u16).to_u8())
+    }
+    out
+}
+
+priv fn parse_u64_auto(s: str) -> u64 {
+    if s.len() >= 2u64 && s.byte(0u64) == 48u8 && (s.byte(1u64) == 120u8 || s.byte(1u64) == 88u8) {
+        let v = 0u64
+        let i = 2u64
+        while i < s.len() {
+            let c = s.byte(i)
+            let d = if c >= 48u8 && c <= 57u8 {
+                (c - 48u8).to_u64()
+            } else if c >= 97u8 && c <= 102u8 {
+                (c - 87u8).to_u64()
+            } else if c >= 65u8 && c <= 70u8 {
+                (c - 55u8).to_u64()
+            } else {
+                return v
+            }
+            v = (v << 4u64) | d
+            i = i + 1u64
+        }
+        return v
+    }
+    std.num.parse_u64(s) ?? 0u64
+}
+
+priv fn parse_i32_auto(s: str) -> i32 {
+    if s.len() > 0u64 && s.byte(0u64) == 45u8 {
+        let mag = parse_u64_auto(s[1u64..s.len()])
+        return 0i32 - mag.to_i32()
+    }
+    parse_u64_auto(s).to_i32()
+}
+
+priv fn parse_f64_auto(s: str) -> f64 {
+    std.num.parse_f64(s) ?? 0.0
+}
+
+priv fn button_id(name: str) -> u8 {
+    if name == "lmb" || name == "left" || name == "l" { 0u8 }
+    else if name == "rmb" || name == "right" || name == "r" { 1u8 }
+    else { 255u8 }
+}
+
+priv fn joy_bit(name: str) -> u8 {
+    if name == "up" { 0u8 }
+    else if name == "down" { 1u8 }
+    else if name == "left" { 2u8 }
+    else if name == "right" { 3u8 }
+    else if name == "fire" { 4u8 }
+    else if name == "clear" { 255u8 }
+    else { 254u8 }
+}
+
+priv fn split_ws(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i = 0u64
+    while i < line.len() {
+        while i < line.len() && (line.byte(i) == 32u8 || line.byte(i) == 9u8) {
+            i = i + 1u64
+        }
+        if i >= line.len() {
+            break
+        }
+        let start = i
+        while i < line.len() && line.byte(i) != 32u8 && line.byte(i) != 9u8 {
+            i = i + 1u64
+        }
+        out.push(line[start..i].clone())
+    }
+    out
+}
+
+priv fn rest_after_cmd(line: str) -> str {
+    let i = 0u64
+    while i < line.len() && (line.byte(i) == 32u8 || line.byte(i) == 9u8) {
+        i = i + 1u64
+    }
+    while i < line.len() && line.byte(i) != 32u8 && line.byte(i) != 9u8 {
+        i = i + 1u64
+    }
+    while i < line.len() && (line.byte(i) == 32u8 || line.byte(i) == 9u8) {
+        i = i + 1u64
+    }
+    if i >= line.len() { "" } else { line[i..line.len()].clone() }
+}
+
+pub fn harness_parse_script(text: str) -> Vec<ScriptCmd> fails { std.Malformed } {
+    let cmds = Vec.new<ScriptCmd>()
+    let normalized = text.replace(";", "\n")
+    for raw in normalized.lines() {
+        let line = raw.trim()
+        if line.len() == 0u64 || line.byte(0u64) == 35u8 {
+            continue
+        }
+        let parts = split_ws(line)
+        if parts.len() == 0u64 {
+            continue
+        }
+        let op = parts[0u64].clone()
+        if op == "wait" && parts.len() >= 2u64 {
+            cmds.push(ScriptCmd { op: .Wait(parse_u64_auto(parts[1u64].clone())), text: "", path: "", thresh: 0.0 })
+        } else if op == "wait-change" {
+            let maxf = if parts.len() >= 2u64 { parse_u64_auto(parts[1u64].clone()) } else { 500u64 }
+            cmds.push(ScriptCmd { op: .WaitChange(maxf), text: "", path: "", thresh: 0.0 })
+        } else if op == "mouse" && parts.len() >= 3u64 {
+            cmds.push(ScriptCmd { op: .Mouse(parse_i32_auto(parts[1u64].clone()), parse_i32_auto(parts[2u64].clone())), text: "", path: "", thresh: 0.0 })
+        } else if op == "click" && parts.len() >= 2u64 {
+            let b = button_id(parts[1u64].clone())
+            if b == 255u8 { fail std.Malformed { at: 0u64 } }
+            cmds.push(ScriptCmd { op: .Click(b), text: "", path: "", thresh: 0.0 })
+        } else if op == "dblclick" && parts.len() >= 2u64 {
+            let b = button_id(parts[1u64].clone())
+            if b == 255u8 { fail std.Malformed { at: 0u64 } }
+            cmds.push(ScriptCmd { op: .DblClick(b), text: "", path: "", thresh: 0.0 })
+        } else if op == "down" && parts.len() >= 2u64 {
+            let b = button_id(parts[1u64].clone())
+            if b == 255u8 { fail std.Malformed { at: 0u64 } }
+            cmds.push(ScriptCmd { op: .Down(b), text: "", path: "", thresh: 0.0 })
+        } else if op == "up" && parts.len() >= 2u64 {
+            let b = button_id(parts[1u64].clone())
+            if b == 255u8 { fail std.Malformed { at: 0u64 } }
+            cmds.push(ScriptCmd { op: .Up(b), text: "", path: "", thresh: 0.0 })
+        } else if op == "key" && parts.len() >= 2u64 {
+            let raw = parse_u64_auto(parts[1u64].clone()).to_u8()
+            let dir = if parts.len() >= 3u64 && (parts[2u64] == "up" || parts[2u64] == "0") { 1u8 } else { 0u8 }
+            cmds.push(ScriptCmd { op: .Key(raw, dir), text: "", path: "", thresh: 0.0 })
+        } else if op == "tap" && parts.len() >= 2u64 {
+            cmds.push(ScriptCmd { op: .Tap(parse_u64_auto(parts[1u64].clone()).to_u8()), text: "", path: "", thresh: 0.0 })
+        } else if op == "type" {
+            cmds.push(ScriptCmd { op: .Type, text: rest_after_cmd(line), path: "", thresh: 0.0 })
+        } else if op == "joy" && parts.len() >= 2u64 {
+            let bit = joy_bit(parts[1u64].clone())
+            if bit == 254u8 { fail std.Malformed { at: 0u64 } }
+            let on = if parts.len() >= 3u64 && (parts[2u64] == "off" || parts[2u64] == "0") { 0u8 } else { 1u8 }
+            cmds.push(ScriptCmd { op: .Joy(bit, on), text: parts[1u64].clone(), path: "", thresh: 0.0 })
+        } else if op == "disk" && parts.len() >= 2u64 {
+            cmds.push(ScriptCmd { op: .Disk, text: parts[1u64].clone(), path: "", thresh: 0.0 })
+        } else if op == "shot" && parts.len() >= 2u64 {
+            cmds.push(ScriptCmd { op: .Shot, text: "", path: parts[1u64].clone(), thresh: 0.0 })
+        } else if op == "record" && parts.len() >= 3u64 {
+            cmds.push(ScriptCmd { op: .Record(parse_u64_auto(parts[1u64].clone())), text: "", path: parts[2u64].clone(), thresh: 0.0 })
+        } else if op == "inspect" {
+            cmds.push(ScriptCmd { op: .Inspect, text: "", path: "", thresh: 0.0 })
+        } else if op == "dump-display" && parts.len() >= 2u64 {
+            cmds.push(ScriptCmd { op: .DumpDisplay, text: "", path: parts[1u64].clone(), thresh: 0.0 })
+        } else if op == "assert-nonblack" && parts.len() >= 2u64 {
+            cmds.push(ScriptCmd { op: .AssertNonblack, text: "", path: "", thresh: parse_f64_auto(parts[1u64].clone()) })
+        } else if op == "assert-audio" && parts.len() >= 2u64 {
+            cmds.push(ScriptCmd { op: .AssertAudio, text: "", path: "", thresh: parse_f64_auto(parts[1u64].clone()) })
+        } else if op == "assert-no-unimpl" {
+            cmds.push(ScriptCmd { op: .AssertNoUnimpl, text: "", path: "", thresh: 0.0 })
+        } else {
+            fail std.Malformed { at: 0u64 }
+        }
+    }
+    cmds
+}
+
+pub fn harness_ascii_raw(ch: u8) -> (u8, bool) {
+    if (ch >= 97u8 && ch <= 122u8) || (ch >= 65u8 && ch <= 90u8) {
+        let letters: [u8; 26] = [
+            0x20u8, 0x35u8, 0x33u8, 0x22u8, 0x12u8, 0x23u8, 0x24u8, 0x25u8, 0x17u8, 0x26u8,
+            0x27u8, 0x28u8, 0x37u8, 0x36u8, 0x18u8, 0x19u8, 0x10u8, 0x13u8, 0x21u8, 0x14u8,
+            0x16u8, 0x34u8, 0x11u8, 0x32u8, 0x15u8, 0x31u8,
+        ]
+        let up = ch >= 65u8 && ch <= 90u8
+        let idx = if up { (ch - 65u8).to_u64() } else { (ch - 97u8).to_u64() }
+        return (letters[idx], up)
+    }
+    if ch >= 49u8 && ch <= 57u8 {
+        return ((ch - 49u8 + 1u8), false)
+    }
+    if ch == 48u8 { return (0x0Au8, false) }
+    match ch {
+        32u8 => (0x40u8, false),
+        10u8 => (0x44u8, false),
+        13u8 => (0x44u8, false),
+        9u8 => (0x42u8, false),
+        45u8 => (0x0Bu8, false),
+        61u8 => (0x0Cu8, false),
+        92u8 => (0x0Du8, false),
+        91u8 => (0x1Au8, false),
+        93u8 => (0x1Bu8, false),
+        59u8 => (0x29u8, false),
+        39u8 => (0x2Au8, false),
+        44u8 => (0x38u8, false),
+        46u8 => (0x39u8, false),
+        47u8 => (0x3Au8, false),
+        96u8 => (0x00u8, false),
+        33u8 => (0x01u8, true),
+        64u8 => (0x02u8, true),
+        35u8 => (0x03u8, true),
+        36u8 => (0x04u8, true),
+        37u8 => (0x05u8, true),
+        94u8 => (0x06u8, true),
+        38u8 => (0x07u8, true),
+        42u8 => (0x08u8, true),
+        40u8 => (0x09u8, true),
+        41u8 => (0x0Au8, true),
+        95u8 => (0x0Bu8, true),
+        43u8 => (0x0Cu8, true),
+        124u8 => (0x0Du8, true),
+        123u8 => (0x1Au8, true),
+        125u8 => (0x1Bu8, true),
+        58u8 => (0x29u8, true),
+        34u8 => (0x2Au8, true),
+        60u8 => (0x38u8, true),
+        62u8 => (0x39u8, true),
+        63u8 => (0x3Au8, true),
+        126u8 => (0x00u8, true),
+        _ => (255u8, false),
+    }
+}
+
+priv fn joy1_dat_of(joy: u32) -> u16 {
+    let left = (joy & 0x0004u32) != 0u32
+    let right = (joy & 0x0008u32) != 0u32
+    let up = (joy & 0x0001u32) != 0u32
+    let down = (joy & 0x0002u32) != 0u32
+    let v = 0u16
+    if left { v = v | 0x0200u16 }
+    if right { v = v | 0x0002u16 }
+    if up != left { v = v | 0x0100u16 }
+    if down != right { v = v | 0x0001u16 }
+    v
+}
+
+priv fn machine_ch_active(machine: amiga_core.Amiga, ch: u64) -> bool {
+    let mask = amiga_core.DMA_MASTER | (1u16 << ch.to_u16())
+    let dma = (machine.bus.custom.dmacon & mask) == mask
+    dma || machine.bus.custom.aud_manual[ch]
+}
+
+pub fn harness_inspect_json(machine: amiga_core.Amiga, audio: [i16]) -> str {
+    let fb = machine.bus.custom.fb.view_of()
+    let hash = harness_fb_hash(fb)
+    let pct = harness_non_black_pct(fb)
+    let rms = harness_audio_rms(audio)
+    let peak = harness_audio_peak(audio)
+    let pcs = machine.cpu.recent_pcs()
+    let df0_in = machine.bus.floppy.drive.len() > 0u64 && machine.bus.floppy.drive[0u64].inserted
+    let df0_mot = machine.bus.floppy.drive.len() > 0u64 && machine.bus.floppy.drive[0u64].motor
+    let df0_trk = if machine.bus.floppy.drive.len() > 0u64 { machine.bus.floppy.drive[0u64].cyl } else { 0u32 }
+    let df1_in = machine.bus.floppy.drive.len() > 1u64 && machine.bus.floppy.drive[1u64].inserted
+    let out = "{"
+    out.push("\"frame\":")
+    std.text.push_u64(mut out, machine.frame)
+    out.push(",\"cpu\":{\"pc\":\"")
+    out.push(harness_hex32(machine.cpu.pc))
+    out.push("\",\"sr\":\"")
+    out.push(harness_hex16(machine.cpu.sr))
+    out.push("\",\"insn\":")
+    std.text.push_u64(mut out, machine.cpu.insn_count)
+    out.push(",\"d\":[")
+    let i = 0u64
+    while i < 8u64 {
+        if i > 0u64 { out.push(",") }
+        std.text.push_u64(mut out, machine.cpu.d[i].to_u64())
+        i = i + 1u64
+    }
+    out.push("],\"a\":[")
+    i = 0u64
+    while i < 8u64 {
+        if i > 0u64 { out.push(",") }
+        std.text.push_u64(mut out, machine.cpu.a[i].to_u64())
+        i = i + 1u64
+    }
+    out.push("],\"linef\":")
+    std.text.push_u64(mut out, machine.cpu.linef_count)
+    out.push(",\"linef_pc\":\"")
+    out.push(harness_hex32(machine.cpu.linef_pc))
+    out.push("\",\"linef_op\":\"")
+    out.push(harness_hex16(machine.cpu.linef_op))
+    out.push("\",\"last_exc\":")
+    std.text.push_u64(mut out, machine.cpu.last_exc.to_u64())
+    out.push(",\"last_exc_pc\":\"")
+    out.push(harness_hex32(machine.cpu.last_exc_pc))
+    out.push("\",\"recent_pcs\":[")
+    i = 0u64
+    while i < pcs.len() {
+        if i > 0u64 { out.push(",") }
+        out.push("\"")
+        out.push(harness_hex32(pcs[i]))
+        out.push("\"")
+        i = i + 1u64
+    }
+    out.push("]},\"irq\":{\"master\":")
+    out.push(if (machine.bus.custom.intena & amiga_core.INT_MASTER) != 0u16 { "true" } else { "false" })
+    out.push(",\"pending_ipl\":")
+    std.text.push_u64(mut out, machine.bus.custom.pending_ipl().to_u64())
+    out.push("},\"video\":{\"bplcon0\":\"")
+    out.push(harness_hex16(machine.bus.custom.bplcon0))
+    out.push("\",\"dmacon\":\"")
+    out.push(harness_hex16(machine.bus.custom.dmacon))
+    out.push("\",\"intena\":\"")
+    out.push(harness_hex16(machine.bus.custom.intena))
+    out.push("\",\"intreq\":\"")
+    out.push(harness_hex16(machine.bus.custom.intreq))
+    out.push("\",\"cop1lc\":\"")
+    out.push(harness_hex32(machine.bus.custom.cop1lc))
+    out.push("\",\"bplpt\":[")
+    i = 0u64
+    while i < 8u64 {
+        if i > 0u64 { out.push(",") }
+        out.push("\"")
+        out.push(harness_hex32(machine.bus.custom.bplpt[i]))
+        out.push("\"")
+        i = i + 1u64
+    }
+    out.push("],\"bpl1mod\":")
+    std.text.push_i64(mut out, machine.bus.custom.bpl1mod.to_i64())
+    out.push(",\"bpl2mod\":")
+    std.text.push_i64(mut out, machine.bus.custom.bpl2mod.to_i64())
+    out.push(",\"fmode\":\"")
+    out.push(harness_hex16(machine.bus.custom.fmode))
+    out.push("\",\"diwstrt\":\"")
+    out.push(harness_hex16(machine.bus.custom.diwstrt))
+    out.push("\",\"diwstop\":\"")
+    out.push(harness_hex16(machine.bus.custom.diwstop))
+    out.push("\",\"ddfstrt\":\"")
+    out.push(harness_hex16(machine.bus.custom.ddfstrt))
+    out.push("\",\"ddfstop\":\"")
+    out.push(harness_hex16(machine.bus.custom.ddfstop))
+    out.push("\",\"non_black_pct\":")
+    out.push(fmt_fixed(pct, 1u64))
+    out.push(",\"fb_hash\":\"")
+    out.push(harness_hex64(hash))
+    out.push("\"},\"drives\":{\"df0_inserted\":")
+    out.push(if df0_in { "true" } else { "false" })
+    out.push(",\"df0_motor\":")
+    out.push(if df0_mot { "true" } else { "false" })
+    out.push(",\"df0_track\":")
+    std.text.push_u64(mut out, df0_trk.to_u64())
+    out.push(",\"df1_inserted\":")
+    out.push(if df1_in { "true" } else { "false" })
+    out.push(",\"ide_attached\":")
+    out.push(if machine.bus.ide.present { "true" } else { "false" })
+    out.push("},\"audio\":{\"rms\":")
+    out.push(fmt_fixed(rms, 3u64))
+    out.push(",\"peak\":")
+    std.text.push_u64(mut out, peak.to_u64())
+    out.push(",\"ch_active\":[")
+    i = 0u64
+    while i < 4u64 {
+        if i > 0u64 { out.push(",") }
+        out.push(if machine_ch_active(machine, i) { "true" } else { "false" })
+        i = i + 1u64
+    }
+    out.push("]},\"bloodstart\":{\"enabled\":")
+    out.push(if machine.bus.bloodstart { "true" } else { "false" })
+    out.push(",\"unimpl_seen\":")
+    std.text.push_u64(mut out, machine.bus.bk.unimpl_seen)
+    out.push(",\"this_task\":\"")
+    out.push(harness_hex32(machine.bus.bk.this_task))
+    out.push("\",\"disable_cnt\":")
+    std.text.push_i64(mut out, machine.bus.bk.disable_cnt.to_i64())
+    out.push(",\"irq_servers\":")
+    std.text.push_u64(mut out, machine.bus.bk.irq_servers.len())
+    out.push(",\"unimpl\":[")
+    let lines = amiga_core.bloodstart_unimpl_lines(machine.bus.bk)
+    i = 0u64
+    while i < lines.len() {
+        if i > 0u64 { out.push(",") }
+        out.push("\"")
+        out.push(json_escape(lines[i].clone()))
+        out.push("\"")
+        i = i + 1u64
+    }
+    out.push("]}}")
+    out
+}
+
+pub fn harness_inspect_os_json(os: amigabos.AmigaBos, frame: u64) -> str {
+    let fb = os.fb.view_of()
+    let hash = harness_fb_hash(fb)
+    let pct = harness_non_black_pct(fb)
+    let out = "{\"mode\":\"bloodbench\",\"frame\":"
+    std.text.push_u64(mut out, frame)
+    out.push(",\"pointer\":{\"x\":")
+    std.text.push_i64(mut out, os.mx.to_i64())
+    out.push(",\"y\":")
+    std.text.push_i64(mut out, os.my.to_i64())
+    out.push("},\"icons\":[")
+    let i = 0u64
+    while i < os.icons.len() {
+        if i > 0u64 { out.push(",") }
+        let ic = os.icons[i]
+        out.push("{\"label\":\"")
+        out.push(json_escape(ic.label.clone()))
+        out.push("\",\"x\":")
+        std.text.push_i64(mut out, ic.x.to_i64())
+        out.push(",\"y\":")
+        std.text.push_i64(mut out, ic.y.to_i64())
+        out.push(",\"hit_x\":")
+        std.text.push_i64(mut out, (ic.x - 16i32).to_i64())
+        out.push(",\"hit_y\":")
+        std.text.push_i64(mut out, ic.y.to_i64())
+        out.push(",\"hit_w\":76,\"hit_h\":36}")
+        i += 1u64
+    }
+    out.push("],\"video\":{\"non_black_pct\":")
+    out.push(fmt_fixed(pct, 1u64))
+    out.push(",\"fb_hash\":\"")
+    out.push(harness_hex64(hash))
+    out.push("\"}}")
+    out
+}
+
+priv fn run_ffmpeg(args: Vec<str>) -> bool needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("ffmpeg")
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    let out = std.sys.Process.run_status(cmd)?
+    out.status is .Code { code: 0 }
+}
+
+priv fn ffmpeg_args(items: [str]) -> Vec<str> {
+    let args = Vec.new<str>()
+    for a in items {
+        args.push(a.clone())
+    }
+    args
+}
+
+priv fn unlink_quiet(path: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => {} }
+}
+
+pub fn harness_write_shot(fb: [u32], w: u64, h: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    if path.ends_with(".png") || path.ends_with(".PNG") {
+        let ppm = "${path}.ppm"
+        std.sys.Fs.write(ppm, amiga_core.ppm_bytes(fb, w, h))?
+        let packed = ["-y", "-i", ppm.clone(), path.clone()]
+        let ok = run_ffmpeg(ffmpeg_args(packed))?
+        unlink_quiet(ppm)
+        if !ok {
+            std.sys.Stdio.eprintln("ffmpeg png convert failed: $path")
+        }
+        return ok
+    }
+    std.sys.Fs.write(path, amiga_core.ppm_bytes(fb, w, h))?
+    true
+}
+
+pub fn harness_encode_mp4(rgb: Vec<u8>, pcm: Vec<u8>, w: u64, h: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let rgb_path = "/tmp/amiblood-harness.rgb"
+    let pcm_path = "/tmp/amiblood-harness.pcm"
+    std.sys.Fs.write(rgb_path, rgb)?
+    std.sys.Fs.write(pcm_path, pcm)?
+    let size = "${w}x${h}"
+    let packed = [
+        "-y",
+        "-f", "rawvideo",
+        "-pix_fmt", "rgb24",
+        "-s", size.clone(),
+        "-r", "50",
+        "-i", rgb_path.clone(),
+        "-f", "s16le",
+        "-ar", "44100",
+        "-ac", "2",
+        "-i", pcm_path.clone(),
+        "-vf", "scale=640:512:flags=neighbor",
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        "-crf", "20",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        path.clone(),
+    ]
+    let ok = run_ffmpeg(ffmpeg_args(packed))?
+    unlink_quiet(rgb_path)
+    unlink_quiet(pcm_path)
+    if !ok {
+        std.sys.Stdio.eprintln("ffmpeg mp4 encode failed: $path")
+    }
+    ok
+}
+
+priv fn step_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, dx: i32, dy: i32) {
+    machine.set_mouse(dx, dy, io.lmb, io.rmb)
+    machine.set_joy1(joy1_dat_of(io.joy), (io.joy & 0x0010u32) != 0u32)
+    machine.run_frame()
+    io.last_audio = machine.mix_audio()
+}
+
+priv fn wait_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, n: u64) {
+    let i = 0u64
+    while i < n {
+        step_machine(mut machine, mut io, 0i32, 0i32)
+        i = i + 1u64
+    }
+}
+
+priv fn click_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, button: u8, twice: bool) {
+    let rounds = if twice { 2u64 } else { 1u64 }
+    let r = 0u64
+    while r < rounds {
+        if button == 0u8 { io.lmb = true } else { io.rmb = true }
+        wait_machine(mut machine, mut io, 4u64)
+        if button == 0u8 { io.lmb = false } else { io.rmb = false }
+        wait_machine(mut machine, mut io, 4u64)
+        r = r + 1u64
+    }
+}
+
+priv fn type_machine(mut machine: amiga_core.Amiga, text: str) {
+    let i = 0u64
+    while i < text.len() {
+        let ch = text.byte(i)
+        let mapped = harness_ascii_raw(ch)
+        if mapped.0 != 255u8 {
+            if ch >= 65u8 && ch <= 90u8 {
+                machine.push_key(0x60u8)
+                machine.push_key(mapped.0)
+                machine.push_key(mapped.0 | 0x80u8)
+                machine.push_key(0xE0u8)
+            } else if mapped.1 {
+                machine.push_key(0x60u8)
+                machine.push_key(mapped.0)
+                machine.push_key(mapped.0 | 0x80u8)
+                machine.push_key(0xE0u8)
+            } else {
+                machine.push_key(mapped.0)
+                machine.push_key(mapped.0 | 0x80u8)
+            }
+        }
+        i = i + 1u64
+    }
+}
+
+priv fn apply_disk(mut machine: amiga_core.Amiga, mut io: HarnessIo, spec: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if io.disks.len() == 0u64 {
+        return true
+    }
+    if spec == "next" {
+        io.disk_index = (io.disk_index + 1u64) % io.disks.len()
+    } else if spec == "prev" {
+        if io.disk_index == 0u64 {
+            io.disk_index = io.disks.len() - 1u64
+        } else {
+            io.disk_index = io.disk_index - 1u64
+        }
+    } else {
+        let idx = parse_u64_auto(spec)
+        if idx < io.disks.len() {
+            io.disk_index = idx
+        }
+    }
+    load_disk(mut machine, io.disks[io.disk_index].clone())?
+}
+
+pub fn harness_record_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, frames: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let rgb = Vec.new<u8>()
+    let pcm = Vec.new<u8>()
+    let i = 0u64
+    while i < frames {
+        step_machine(mut machine, mut io, 0i32, 0i32)
+        let chunk = harness_rgb_bytes(machine.bus.custom.fb.view_of())
+        for b in chunk { rgb.push(b) }
+        let audio = harness_pcm_bytes(io.last_audio.view_of())
+        for b in audio { pcm.push(b) }
+        i = i + 1u64
+    }
+    harness_encode_mp4(rgb, pcm, amiga_core.FB_W, amiga_core.FB_H, path)?
+}
+
+pub fn harness_run_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, cmds: [ScriptCmd]) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    machine.cpu.trace_pcs = true
+    for cmd in cmds {
+        match cmd.op {
+            .Wait(n) => { wait_machine(mut machine, mut io, n) },
+            .WaitChange(maxf) => {
+                let start = harness_fb_hash(machine.bus.custom.fb.view_of())
+                let n = 0u64
+                while n < maxf {
+                    step_machine(mut machine, mut io, 0i32, 0i32)
+                    n = n + 1u64
+                    if harness_fb_hash(machine.bus.custom.fb.view_of()) != start {
+                        break
+                    }
+                }
+                std.sys.Stdio.write_out("wait-change $n\n")?
+            },
+            .Mouse(dx, dy) => { step_machine(mut machine, mut io, dx, dy) },
+            .Click(b) => { click_machine(mut machine, mut io, b, false) },
+            .DblClick(b) => { click_machine(mut machine, mut io, b, true) },
+            .Down(b) => {
+                if b == 0u8 { io.lmb = true } else { io.rmb = true }
+            },
+            .Up(b) => {
+                if b == 0u8 { io.lmb = false } else { io.rmb = false }
+            },
+            .Key(raw, dir) => {
+                machine.push_key(if dir == 1u8 { raw | 0x80u8 } else { raw })
+            },
+            .Tap(raw) => {
+                machine.push_key(raw)
+                machine.push_key(raw | 0x80u8)
+            },
+            .Type => { type_machine(mut machine, cmd.text) },
+            .Joy(bit, on) => {
+                if bit == 255u8 {
+                    io.joy = 0u32
+                } else if on == 1u8 {
+                    io.joy = io.joy | (1u32 << bit.to_u32())
+                } else {
+                    io.joy = io.joy & (0xFFFFFFFFu32 ^ (1u32 << bit.to_u32()))
+                }
+            },
+            .Disk => {
+                let _ = apply_disk(mut machine, mut io, cmd.text)?
+            },
+            .Shot => {
+                if !harness_write_shot(machine.bus.custom.fb.view_of(), amiga_core.FB_W, amiga_core.FB_H, cmd.path)? {
+                    return 1u8
+                }
+            },
+            .Record(n) => {
+                if !harness_record_machine(mut machine, mut io, n, cmd.path)? {
+                    return 1u8
+                }
+            },
+            .Inspect => {
+                let json = harness_inspect_json(machine, io.last_audio.view_of())
+                std.sys.Stdio.write_out("${json}\n")?
+            },
+            .DumpDisplay => {
+                if !harness_dump_display(machine, cmd.path)? {
+                    return 1u8
+                }
+            },
+            .AssertNonblack => {
+                let pct = harness_non_black_pct(machine.bus.custom.fb.view_of())
+                if pct < cmd.thresh {
+                    std.sys.Stdio.eprintln("assert-nonblack failed: $pct < ${cmd.thresh}")
+                    return 1u8
+                }
+            },
+            .AssertAudio => {
+                let rms = harness_audio_rms(io.last_audio.view_of())
+                if rms < cmd.thresh {
+                    std.sys.Stdio.eprintln("assert-audio failed: $rms < ${cmd.thresh}")
+                    return 1u8
+                }
+            },
+            .AssertNoUnimpl => {
+                if machine.bus.bloodstart && machine.bus.bk.unimpl_seen > 0u64 {
+                    std.sys.Stdio.eprintln("assert-no-unimpl failed: unimpl_seen=${machine.bus.bk.unimpl_seen}")
+                    return 1u8
+                }
+            },
+        }
+    }
+    0u8
+}
+
+priv fn step_os(mut os: amigabos.AmigaBos, mut frame: u64) {
+    os.step()
+    os.render()
+    frame = frame + 1u64
+}
+
+pub fn harness_run_os(mut os: amigabos.AmigaBos, cmds: [ScriptCmd]) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let frame = 0u64
+    let mx = os.mx
+    let my = os.my
+    for cmd in cmds {
+        match cmd.op {
+            .Wait(n) => {
+                let i = 0u64
+                while i < n {
+                    step_os(mut os, mut frame)
+                    i = i + 1u64
+                }
+            },
+            .WaitChange(maxf) => {
+                os.render()
+                let start = harness_fb_hash(os.fb.view_of())
+                let n = 0u64
+                while n < maxf {
+                    step_os(mut os, mut frame)
+                    n = n + 1u64
+                    if harness_fb_hash(os.fb.view_of()) != start {
+                        break
+                    }
+                }
+                std.sys.Stdio.write_out("wait-change $n\n")?
+            },
+            .Mouse(dx, dy) => {
+                mx = mx + dx
+                my = my + dy
+                if mx < 0i32 { mx = 0i32 }
+                if my < 0i32 { my = 0i32 }
+                if mx >= 640i32 { mx = 639i32 }
+                if my >= 256i32 { my = 255i32 }
+                os.on_pointer_move(mx, my)
+            },
+            .Click(b) => {
+                os.on_pointer_down(mx, my, if b == 0u8 { 0u8 } else { 2u8 })
+                let i = 0u64
+                while i < 4u64 { step_os(mut os, mut frame); i = i + 1u64 }
+                os.on_pointer_up(if b == 0u8 { 0u8 } else { 2u8 })
+                i = 0u64
+                while i < 4u64 { step_os(mut os, mut frame); i = i + 1u64 }
+            },
+            .DblClick(b) => {
+                let r = 0u64
+                while r < 2u64 {
+                    os.on_pointer_down(mx, my, if b == 0u8 { 0u8 } else { 2u8 })
+                    let i = 0u64
+                    while i < 4u64 { step_os(mut os, mut frame); i = i + 1u64 }
+                    os.on_pointer_up(if b == 0u8 { 0u8 } else { 2u8 })
+                    i = 0u64
+                    while i < 4u64 { step_os(mut os, mut frame); i = i + 1u64 }
+                    r = r + 1u64
+                }
+            },
+            .Down(b) => { os.on_pointer_down(mx, my, if b == 0u8 { 0u8 } else { 2u8 }) },
+            .Up(b) => { os.on_pointer_up(if b == 0u8 { 0u8 } else { 2u8 }) },
+            .Key(_, _) => {},
+            .Tap(_) => {},
+            .Type => {
+                let i = 0u64
+                while i < cmd.text.len() {
+                    os.on_key_ascii(cmd.text.byte(i))
+                    i = i + 1u64
+                }
+            },
+            .Joy(_, _) => {},
+            .Disk => {},
+            .Shot => {
+                os.render()
+                if !harness_write_shot(os.fb.view_of(), amigabos.OS_W, amigabos.OS_H, cmd.path)? {
+                    return 1u8
+                }
+            },
+            .Record(n) => {
+                let rgb = Vec.new<u8>()
+                let pcm = Vec.filled<u8>(n * HARNESS_SAMPLES_PER_FRAME * 4u64, 0u8)
+                let i = 0u64
+                while i < n {
+                    step_os(mut os, mut frame)
+                    let chunk = harness_rgb_bytes(os.fb.view_of())
+                    for b in chunk { rgb.push(b) }
+                    i = i + 1u64
+                }
+                if !harness_encode_mp4(rgb, pcm, amigabos.OS_W, amigabos.OS_H, cmd.path)? {
+                    return 1u8
+                }
+            },
+            .Inspect => {
+                os.render()
+                let json = harness_inspect_os_json(os, frame)
+                std.sys.Stdio.write_out("${json}\n")?
+            },
+            .DumpDisplay => {
+                std.sys.Stdio.eprintln("dump-display needs a Bloodstart or Kickstart machine run")
+                return 1u8
+            },
+            .AssertNonblack => {
+                os.render()
+                let pct = harness_non_black_pct(os.fb.view_of())
+                if pct < cmd.thresh {
+                    std.sys.Stdio.eprintln("assert-nonblack failed: $pct < ${cmd.thresh}")
+                    return 1u8
+                }
+            },
+            .AssertAudio => {
+                if cmd.thresh > 0.0 {
+                    std.sys.Stdio.eprintln("assert-audio failed: Bloodbench desktop is silent")
+                    return 1u8
+                }
+            },
+            .AssertNoUnimpl => {},
+        }
+    }
+    0u8
+}
+
+pub fn harness_headless_record(mut machine: amiga_core.Amiga, frames: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let io = HarnessIo.new()
+    machine.cpu.trace_pcs = true
+    harness_record_machine(mut machine, mut io, frames, path)?
+}
+
+fn copper_reg_name(reg: u16) -> str {
+    if reg == 0x0080u16 { "COP1LCH" }
+    else if reg == 0x0082u16 { "COP1LCL" }
+    else if reg == 0x0084u16 { "COP2LCH" }
+    else if reg == 0x0086u16 { "COP2LCL" }
+    else if reg == 0x0088u16 { "COPJMP1" }
+    else if reg == 0x008Au16 { "COPJMP2" }
+    else if reg == 0x008Eu16 { "DIWSTRT" }
+    else if reg == 0x0090u16 { "DIWSTOP" }
+    else if reg == 0x0092u16 { "DDFSTRT" }
+    else if reg == 0x0094u16 { "DDFSTOP" }
+    else if reg == 0x0096u16 { "DMACON" }
+    else if reg == 0x0100u16 { "BPLCON0" }
+    else if reg == 0x0102u16 { "BPLCON1" }
+    else if reg == 0x0104u16 { "BPLCON2" }
+    else if reg == 0x0106u16 { "BPLCON3" }
+    else if reg == 0x0108u16 { "BPL1MOD" }
+    else if reg == 0x010Au16 { "BPL2MOD" }
+    else if reg == 0x010Cu16 { "BPLCON4" }
+    else if reg == 0x01FCu16 { "FMODE" }
+    else if reg >= 0x00E0u16 && reg <= 0x00FEu16 {
+        let plane = ((reg - 0x00E0u16) / 4u16) + 1u16
+        if (reg & 2u16) == 0u16 { "BPL${plane}PTH" } else { "BPL${plane}PTL" }
+    } else if reg >= 0x0180u16 && reg <= 0x01BEu16 {
+        let idx = (reg - 0x0180u16) / 2u16
+        "COLOR${idx}"
+    } else {
+        harness_hex16(reg)
+    }
+}
+
+fn dump_fetch_words(bplcon0: u16, fmode: u16, ddfstrt: u16, ddfstop: u16) -> u32 {
+    let hires = (bplcon0 & 0x8000u16) != 0u16
+    let ddf_s = ddfstrt.to_u32()
+    let ddf_e = ddfstop.to_u32()
+    let fmode_bpl = fmode & 3u16
+    if ddf_e < ddf_s {
+        if hires { 40u32 } else { 20u32 }
+    } else {
+        let diff = ddf_e - ddf_s
+        if fmode_bpl == 3u16 {
+            let blocks = if hires { (diff / 16u32) + 1u32 } else { (diff / 32u32) + 1u32 }
+            blocks * 4u32
+        } else if fmode_bpl == 1u16 || fmode_bpl == 2u16 {
+            let blocks = if hires { (diff / 8u32) + 1u32 } else { (diff / 16u32) + 1u32 }
+            blocks * 2u32
+        } else if hires {
+            (((diff + 7u32) / 8u32) + 1u32) * 2u32
+        } else {
+            ((diff + 7u32) / 8u32) + 1u32
+        }
+    }
+}
+
+fn dump_bpl_depth(bplcon0: u16) -> u32 {
+    let d = (((bplcon0 >> 12u16) & 7u16) | (((bplcon0 >> 4u16) & 1u16) << 3u16)).to_u32()
+    if d > 8u32 { 8u32 } else { d }
+}
+
+@overflow(wrap)
+fn dump_decode_copper(machine: amiga_core.Amiga, start: u32) -> (str, [u32; 8], u16, i16, i16) {
+    let out = std.bytes.Bytes.new()
+    let planes: [u32; 8] = [0u32; 8]
+    let bplcon0 = machine.bus.custom.bplcon0
+    let bpl1mod = machine.bus.custom.bpl1mod
+    let bpl2mod = machine.bus.custom.bpl2mod
+    let pc = start & 0x00FFFFFEu32
+    let n = 0u32
+    while n < 512u32 {
+        let ir1 = machine.bus.peek16(pc)
+        let ir2 = machine.bus.peek16(pc + 2u32)
+        let addr_s = harness_hex32(pc)
+        if (ir1 & 1u16) == 0u16 {
+            let reg = ir1 & 0x01FEu16
+            let name = copper_reg_name(reg)
+            let val_s = harness_hex16(ir2)
+            out.push_str("  $addr_s MOVE $name,$val_s\n")
+            if reg >= 0x00E0u16 && reg <= 0x00FEu16 {
+                let plane = ((reg - 0x00E0u16) / 4u16).to_u64()
+                if plane < 8u64 {
+                    if (reg & 2u16) == 0u16 {
+                        planes[plane] = (planes[plane] & 0x0000FFFFu32) | ((ir2.to_u32() & 0x1Fu32) << 16u32)
+                    } else {
+                        planes[plane] = (planes[plane] & 0xFFFF0000u32) | (ir2.to_u32() & 0xFFFEu32)
+                    }
+                }
+            } else if reg == 0x0100u16 {
+                bplcon0 = ir2
+            } else if reg == 0x0108u16 {
+                bpl1mod = ir2.to_i16()
+            } else if reg == 0x010Au16 {
+                bpl2mod = ir2.to_i16()
+            }
+        } else if (ir2 & 1u16) == 0u16 {
+            let vp = (ir1 >> 8u16).to_u64()
+            let hp = (ir1 & 0x00FEu16).to_u64()
+            out.push_str("  $addr_s WAIT vp=$vp hp=$hp\n")
+            if ir1 == 0xFFFFu16 && ir2 == 0xFFFEu16 { break }
+        } else {
+            out.push_str("  $addr_s SKIP\n")
+        }
+        pc = pc + 4u32
+        n += 1u32
+        if ir1 == 0xFFFFu16 && ir2 == 0xFFFEu16 { break }
+    }
+    let text = try { out.to_str()? } catch { std.Malformed => "" }
+    (text, planes, bplcon0, bpl1mod, bpl2mod)
+}
+
+@overflow(wrap)
+fn dump_plane_pixel(machine: amiga_core.Amiga, planes: [u32; 8], depth: u32, bpr: u32, x: u32, y: u32) -> u32 {
+    let bit = 7u32 - (x & 7u32)
+    let byte_x = x / 8u32
+    let idx = 0u32
+    let p = 0u32
+    while p < depth {
+        let addr = planes[p.to_u64()] + y * bpr + byte_x
+        let b = machine.bus.peek8(addr)
+        if ((b >> bit.to_u8()) & 1u8) != 0u8 {
+            idx = idx | (1u32 << p)
+        }
+        p += 1u32
+    }
+    idx
+}
+
+@overflow(wrap)
+fn dump_host_bitmap(machine: amiga_core.Amiga, planes: [u32; 8], depth: u32, bpr: u32, rows: u32) -> Vec<u32> {
+    let w = if bpr == 0u32 { 320u32 } else { bpr * 8u32 }
+    let h = if rows == 0u32 { 256u32 } else { rows }
+    let width = if w > 640u32 { 640u32 } else { w }
+    let height = if h > 256u32 { 256u32 } else { h }
+    let fb = Vec.filled<u32>((width * height).to_u64(), 0xFF000000u32)
+    let y = 0u32
+    while y < height {
+        let x = 0u32
+        while x < width {
+            let idx = dump_plane_pixel(machine, planes, depth, bpr, x, y)
+            let color = if idx < 256u32 { machine.bus.custom.aga_rgb[idx.to_u64()] } else { 0u32 }
+            fb[(y * width + x).to_u64()] = 0xFF000000u32 | (color & 0x00FFFFFFu32)
+            x += 1u32
+        }
+        y += 1u32
+    }
+    fb
+}
+
+pub fn harness_dump_display(machine: amiga_core.Amiga, path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let c = machine.bus.custom
+    let depth = dump_bpl_depth(c.bplcon0)
+    std.sys.Stdio.write_out("dump-display frame=${machine.frame}\n")?
+    std.sys.Stdio.write_out("BPLCON0=${harness_hex16(c.bplcon0)} BPLCON1=${harness_hex16(c.bplcon1)} BPLCON2=${harness_hex16(c.bplcon2)} BPLCON3=${harness_hex16(c.bplcon3)} BPLCON4=${harness_hex16(c.bplcon4)}\n")?
+    std.sys.Stdio.write_out("FMODE=${harness_hex16(c.fmode)} DMACON=${harness_hex16(c.dmacon)} DIWSTRT=${harness_hex16(c.diwstrt)} DIWSTOP=${harness_hex16(c.diwstop)} DDFSTRT=${harness_hex16(c.ddfstrt)} DDFSTOP=${harness_hex16(c.ddfstop)}\n")?
+    let fetch_words = dump_fetch_words(c.bplcon0, c.fmode, c.ddfstrt, c.ddfstop)
+    std.sys.Stdio.write_out("BPL1MOD=${c.bpl1mod} BPL2MOD=${c.bpl2mod} COP1LC=${harness_hex32(c.cop1lc)} COP2LC=${harness_hex32(c.cop2lc)} depth=$depth fetch_words=$fetch_words\n")?
+    let pi = 0u64
+    let pts = "BPLPT"
+    while pi < 8u64 {
+        pts = "$pts ${harness_hex32(c.bplpt[pi])}"
+        pi += 1u64
+    }
+    std.sys.Stdio.write_out("$pts\n")?
+
+    let decoded = dump_decode_copper(machine, c.cop1lc)
+    std.sys.Stdio.write_out("copper ${harness_hex32(c.cop1lc)}\n")?
+    std.sys.Stdio.write_out(decoded.0)?
+
+    let planes = decoded.1
+    let have_copper_planes = planes[0u64] != 0u32
+    if !have_copper_planes {
+        let i = 0u64
+        while i < 8u64 {
+            planes[i] = c.bplpt[i]
+            i += 1u64
+        }
+    }
+    let bplcon0 = if decoded.2 != 0u16 { decoded.2 } else { c.bplcon0 }
+    let dump_depth = dump_bpl_depth(bplcon0)
+    let fetch_bytes = fetch_words * 2u32
+    let modv = if decoded.3 < 0i16 { 0u32 } else { decoded.3.to_u16().to_u32() }
+    let bpr = fetch_bytes + modv
+    let rows = 256u32
+    let source = "chip-dma"
+
+    if machine.bus.bloodstart && machine.bus.bk.intui_screen != 0u32 {
+        let scr = machine.bus.bk.intui_screen
+        let bm = scr + amiga_core.SC_BITMAP
+        let bm_bpr = machine.bus.peek16(bm + amiga_core.BM_BYTESPERROW).to_u32()
+        let bm_rows = machine.bus.peek16(bm + amiga_core.BM_ROWS).to_u32()
+        let bm_depth = machine.bus.peek8(bm + amiga_core.BM_DEPTH).to_u32()
+        std.sys.Stdio.write_out("bloodstart screen=${harness_hex32(scr)} bitmap=${harness_hex32(bm)} BytesPerRow=$bm_bpr Rows=$bm_rows Depth=$bm_depth\n")?
+        let p = 0u32
+        while p < 8u32 {
+            let plane = machine.bus.peek32(bm + amiga_core.BM_PLANES + p * 4u32)
+            std.sys.Stdio.write_out("  plane $p ${harness_hex32(plane)}\n")?
+            if p < bm_depth { planes[p.to_u64()] = plane }
+            p += 1u32
+        }
+        if bm_bpr != 0u32 {
+            bpr = bm_bpr
+            rows = if bm_rows == 0u32 { 256u32 } else { bm_rows }
+            dump_depth = if bm_depth == 0u32 { dump_depth } else { bm_depth }
+            source = "bloodstart-bitmap"
+        }
+        let rast = scr + amiga_core.SC_RASTPORT
+        let fg = machine.bus.peek8(rast + amiga_core.RP_FGPEN)
+        let bg = machine.bus.peek8(rast + amiga_core.RP_BGPEN)
+        std.sys.Stdio.write_out("rastport FgPen=$fg BgPen=$bg DrawMode=${machine.bus.peek8(rast + amiga_core.RP_DRAWMODE)}\n")?
+        let row = 0u32
+        while row < 8u32 && row < rows {
+            let hex = "plane0 row $row"
+            let bx = 0u32
+            while bx < 16u32 && bx < bpr {
+                let b = machine.bus.peek8(planes[0u64] + row * bpr + bx)
+                hex = "$hex ${harness_hex8(b)}"
+                bx += 1u32
+            }
+            std.sys.Stdio.write_out("$hex\n")?
+            row += 1u32
+        }
+    }
+
+    std.sys.Stdio.write_out("host-decode source=$source BytesPerRow=$bpr Rows=$rows Depth=$dump_depth plane0=${harness_hex32(planes[0u64])}\n")?
+    let fb = dump_host_bitmap(machine, planes, dump_depth, bpr, rows)
+    let w = if bpr == 0u32 { 320u64 } else {
+        let px = (bpr * 8u32).to_u64()
+        if px > 640u64 { 640u64 } else { px }
+    }
+    let h = if rows > 256u32 { 256u64 } else { rows.to_u64() }
+    let png = if path.ends_with(".png") || path.ends_with(".ppm") { path.clone() } else { "${path}.png" }
+    if !harness_write_shot(fb.view_of(), w, h, png)? {
+        return false
+    }
+    std.sys.Stdio.write_out("wrote $png\n")?
+    true
+}

@@ -1,0 +1,201 @@
+namespace amiblood.drive
+
+// Drive Workbench: find the pointer, move, click, and snapshot.
+
+fn sock_path() -> str needs { std.sys.Env } {
+    let got = std.sys.Env.var("AMIBLOOD_CTL")
+    if got is .Some(path) {
+        if path.len() > 0u64 {
+            return path
+        }
+    }
+    "/tmp/amiblood.sock"
+}
+
+fn send_cmd(cmd: str) -> str needs { std.sys.Env, std.sys.Unix, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let fd = std.sys.Unix.connect(sock_path())?
+    defer std.sys.Fs.close_quiet(move fd)
+    let line = "${cmd}\n"
+    let raw = std.bytes.of_str(line)
+    std.sys.Fs.write_all(fd, raw.view_of())?
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Fs.read_some(fd, mut chunk)?
+        if n == 0u64 {
+            break
+        }
+        let view = chunk.view_of()
+        let i = 0u64
+        while i < view.len() {
+            buf.push_byte(view[i])
+            i = i + 1u64
+        }
+        let text = buf.to_str()?
+        if text.contains("\n") {
+            break
+        }
+    }
+    let text = buf.to_str()?
+    let reply = text.trim()
+    if !reply.starts_with("ok") {
+        fail std.sys.IoError { kind: .Other { code: 1 }, path: "${cmd} -> ${reply}" }
+    }
+    reply
+}
+
+fn shot() -> Vec<u8> needs { std.sys.Env, std.sys.Unix, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let _ = send_cmd("shot /tmp/amiblood-drive.ppm")?
+    std.time.sleep(std.time.millis(50))
+    std.sys.Fs.read("/tmp/amiblood-drive.ppm")?
+}
+
+fn ppm_pixels(data: [u8]) -> u64 {
+    let seen = 0u64
+    let i = 0u64
+    while i < data.len() && seen < 3u64 {
+        if data[i] == 10u8 {
+            seen = seen + 1u64
+        }
+        i = i + 1u64
+    }
+    i
+}
+
+fn find_pointer(data: [u8]) -> Option<(u64, u64)> {
+    let start = ppm_pixels(data)
+    let w = 640u64
+    let h = 256u64
+    let min_x = w
+    let min_y = h
+    let found = false
+    let y = 0u64
+    while y < h {
+        let x = 0u64
+        while x < w {
+            let o = start + (y * w + x) * 3u64
+            if o + 2u64 < data.len() {
+                let r = data[o]
+                let g = data[o + 1u64]
+                let b = data[o + 2u64]
+                let hit = (r == 238u8 && g == 238u8 && b == 204u8) || (r == 238u8 && g == 68u8 && b == 68u8)
+                if hit {
+                    found = true
+                    if x < min_x { min_x = x }
+                    if y < min_y { min_y = y }
+                }
+            }
+            x = x + 1u64
+        }
+        y = y + 1u64
+    }
+    if found { .Some((min_x, min_y)) } else { .None }
+}
+
+fn move_to(tx: u64, ty: u64) -> Option<(u64, u64)> needs { std.sys.Env, std.sys.Unix, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let data = shot()?
+    let pos = find_pointer(data.view_of())
+    if pos is .None {
+        let _ = send_cmd("mouse 12 12")?
+        std.time.sleep(std.time.millis(80))
+        let again = shot()?
+        pos = find_pointer(again.view_of())
+    }
+    let .Some(here) = pos else {
+        fail std.sys.IoError { kind: .Other { code: 1 }, path: "pointer not found" }
+    }
+    let x = here.0
+    let y = here.1
+    let _ = send_cmd("setpos ${x} ${y}")?
+    let dx = tx.to_i64() - x.to_i64()
+    // Workbench currently needs about two mouse Y counts per scanline.
+    let dy = (ty.to_i64() - y.to_i64()) * 2
+    let steps = 8u64
+    let i = 1u64
+    while i <= steps {
+        let nx = x.to_i64() + dx * i.to_i64() / steps.to_i64()
+        let ny = y.to_i64() + dy * i.to_i64() / steps.to_i64()
+        let _ = send_cmd("goto ${nx} ${ny}")?
+        std.time.sleep(std.time.millis(30))
+        i = i + 1u64
+    }
+    std.time.sleep(std.time.millis(80))
+    let after = shot()?
+    find_pointer(after.view_of())
+}
+
+fn click(button: str) needs { std.sys.Env, std.sys.Unix, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let _ = send_cmd("click ${button}")?
+    std.time.sleep(std.time.millis(120))
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Unix, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args()
+    if args.len() < 1u64 {
+        std.sys.Stdio.eprintln("usage: drive shot|lock|move X Y|click|dblclick|status")
+        return 2u8
+    }
+    let cmd = args[0u64]
+    try {
+        if cmd == "lock" {
+            let reply = send_cmd("lock")?
+            std.sys.Stdio.write_out("${reply}\n")?
+            return 0u8
+        }
+        if cmd == "status" {
+            let reply = send_cmd("status")?
+            std.sys.Stdio.write_out("${reply}\n")?
+            let data = shot()?
+            let pos = find_pointer(data.view_of())
+            std.sys.Stdio.write_out("pointer ${pos}\n")?
+            return 0u8
+        }
+        if cmd == "shot" {
+            let path = if args.len() > 1u64 { args[1u64] } else { "/tmp/amiblood-drive.ppm" }
+            let reply = send_cmd("shot ${path}")?
+            std.sys.Stdio.write_out("${reply}\n")?
+            return 0u8
+        }
+        if cmd == "move" {
+            if args.len() < 3u64 {
+                std.sys.Stdio.eprintln("usage: drive move X Y")
+                return 2u8
+            }
+            let tx = std.num.parse_u64(args[1u64])?
+            let ty = std.num.parse_u64(args[2u64])?
+            let pos = move_to(tx, ty)?
+            std.sys.Stdio.write_out("pointer ${pos}\n")?
+            return 0u8
+        }
+        if cmd == "click" {
+            let button = if args.len() > 1u64 { args[1u64] } else { "left" }
+            click(button)?
+            std.sys.Stdio.write_out("clicked\n")?
+            return 0u8
+        }
+        if cmd == "dblclick" {
+            let button = if args.len() > 1u64 { args[1u64] } else { "left" }
+            click(button)?
+            std.time.sleep(std.time.millis(80))
+            click(button)?
+            std.time.sleep(std.time.millis(250))
+            std.sys.Stdio.write_out("double-clicked\n")?
+            return 0u8
+        }
+        std.sys.Stdio.eprintln("unknown ${cmd}")
+        2u8
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("drive: $path")
+            1u8
+        },
+        std.Malformed => {
+            std.sys.Stdio.eprintln("drive: bad number or reply")
+            1u8
+        },
+        std.Overflow => {
+            std.sys.Stdio.eprintln("drive: bad number")
+            1u8
+        },
+    }
+}

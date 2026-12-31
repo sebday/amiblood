@@ -1,0 +1,106 @@
+namespace amiblood.compat_matrix
+
+// One-command Kickstart 3.1 vs Bloodstart status table for the 12 freeware ADFs.
+// Frame 600 inspect + shot. Kickstart is the hardware gate; Bloodstart is recorded beside it.
+
+const DISKS: [str; 12] = [
+    "state-of-the-art.adf",
+    "jesus-on-es.adf",
+    "jesus-on-es-2.adf",
+    "nexus-7.adf",
+    "deluxe-galaga.adf",
+    "octamed.adf",
+    "dpaint5-demo.adf",
+    "settlers-demo.adf",
+    "skidmarks-demo.adf",
+    "worms-demo.adf",
+    "worms-demo-2.adf",
+    "zeewolf2-demo.adf",
+]
+
+fn json_field(json: str, key: str) -> str {
+    let needle = "\"$key\":"
+    let at = try { json.find(needle)? } catch { std.NotFound => 0xFFFFFFFFu64 }
+    if at == 0xFFFFFFFFu64 { return "" }
+    let i = at + needle.len()
+    if i < json.len() && json.byte(i) == 34u8 {
+        i += 1u64
+        let start = i
+        while i < json.len() && json.byte(i) != 34u8 {
+            i += 1u64
+        }
+        return json[start..i]
+    }
+    let start = i
+    while i < json.len() {
+        let b = json.byte(i)
+        if b == 44u8 || b == 125u8 { break }
+        i += 1u64
+    }
+    json[start..i]
+}
+
+fn json_line(text: str) -> str {
+    let lines = text.split("\n")
+    let i = 0u64
+    while i < lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("{") { return line }
+        i += 1u64
+    }
+    ""
+}
+
+fn run_one(mode: str, adf: str, tag: str) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let disk = "disks/$adf"
+    let shot = "/tmp/amiblood-matrix-$tag.ppm"
+    let script = "wait 600; inspect; shot $shot"
+    let cmd = std.sys.command("./amiblood")
+    if mode == "wb" {
+        std.sys.arg(mut cmd, "--wb")
+        std.sys.arg(mut cmd, "--hdf")
+        std.sys.arg(mut cmd, "/tmp/amiblood-matrix-no-hdf")
+    } else {
+        std.sys.arg(mut cmd, "--bloodstart")
+    }
+    std.sys.arg(mut cmd, "--adf")
+    std.sys.arg(mut cmd, disk)
+    std.sys.arg(mut cmd, "--script-inline")
+    std.sys.arg(mut cmd, script)
+    cmd.timeout_ns = 120000000000u64
+    let out = std.sys.Process.run_status(cmd)?
+    let json = json_line(out.stdout)
+    if json.len() == 0u64 {
+        return "crash"
+    }
+    let pct = json_field(json, "non_black_pct")
+    let bpl = json_field(json, "bplcon0")
+    let fmode = json_field(json, "fmode")
+    let pc = json_field(json, "pc")
+    "pct=$pct bpl=$bpl fmode=$fmode pc=$pc"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("./amiblood")? {
+        std.sys.Stdio.eprintln("build ./amiblood first")
+        return 1u8
+    }
+    let table = std.bytes.Bytes.new()
+    table.push_str("disk kickstart bloodstart\n")
+    let i = 0u64
+    while i < DISKS.len() {
+        let adf = DISKS[i]
+        std.sys.Stdio.eprintln("matrix $adf kickstart")
+        let ks = run_one("wb", adf, "${adf}-ks")?
+        std.sys.Stdio.eprintln("matrix $adf bloodstart")
+        let bs = run_one("bs", adf, "${adf}-bs")?
+        let row = "$adf | $ks | $bs\n"
+        table.push_str(row)
+        std.sys.Stdio.write_out(row)?
+        i += 1u64
+    }
+    let text = table.to_str()?
+    std.sys.Fs.write("/tmp/amiblood-compat-matrix.txt", std.bytes.of_str(text))?
+    std.sys.Stdio.eprintln("wrote /tmp/amiblood-compat-matrix.txt")
+    0u8
+}

@@ -1,0 +1,16 @@
+Package {
+    name: "amiga"
+    entry: "amiga.main"
+    deps: [
+        Dep { name: "amiga_core" }
+        Dep { name: "amigabos" }
+    ]
+    ffi: Ffi {
+        symbols: ["host_*"]
+        linux: Link {
+            c_sources: ["c/host.c"]
+            c_flags: ["-I/usr/include/SDL2"]
+            libs: ["SDL2", "GL"]
+        }
+    }
+}

@@ -1,0 +1,1466 @@
+namespace amiga
+
+// Native SDL2/OpenGL runner for `amigabos` + `amiga_core` (`Bloodstart 0.1` & Kickstart 3.1).
+//
+// Modes:
+//   amiblood                  -> Pure Blood Bloodbench 0.1 desktop + live screen-flip to Bloodstart A1200
+//   amiblood --bloodstart     -> Pure Blood Bloodstart 0.1 ROM (boots optional --adf or insert-disk screen)
+//   amiblood --bloodstart --log-unimpl -> same, then print the unimplemented LVO ring
+//   amiblood --wb             -> Classic Kickstart 3.1 + Workbench.hdf mode
+
+pub const DEFAULT_KICK13: str = "/mnt/internal/Software/Amiga/ksroms/kick40068.A1200"
+pub const DEFAULT_KICK31: str = "/mnt/internal/Software/Amiga/ksroms/kick40068.A1200"
+pub const INTERNAL_WB31: str = "/mnt/internal/Software/Amiga/WB31"
+pub const INTERNAL_GAMES: str = "/mnt/internal/Software/Amiga/games"
+pub const INTERNAL_HDF: str = "/mnt/internal/Software/Amiga/Workbench.hdf"
+
+fn parse_u64_or(s: str, fallback: u64) -> u64 {
+    std.num.parse_u64(s) ?? fallback
+}
+
+priv fn load_script_text(path: str, inline: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if inline.len() > 0u64 {
+        return inline.clone()
+    }
+    if path.len() > 0u64 {
+        return std.sys.Fs.read_text(path)?
+    }
+    ""
+}
+
+priv fn run_machine_harness(mut machine: amiga_core.Amiga, move disks: Vec<str>, frames: u64, ppm_path: str, script_path: str, script_inline: str, record_frames: u64, record_path: str, inspect_end: bool, log_unimpl: bool, dump_display_path: str, trace_calls: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    machine.cpu.trace_pcs = true
+    let io = HarnessIo.new()
+    io.disks = disks
+    let script = load_script_text(script_path, script_inline)?
+    if script.len() > 0u64 {
+        let cmds = harness_parse_script(script)?
+        let rc = harness_run_machine(mut machine, mut io, cmds.view_of())?
+        if inspect_end {
+            let json = harness_inspect_json(machine, io.last_audio.view_of())
+            std.sys.Stdio.write_out("${json}\n")?
+        }
+        if log_unimpl {
+            log_bloodstart_unimpl(machine)
+        }
+        if dump_display_path.len() > 0u64 {
+            if !harness_dump_display(machine, dump_display_path)? {
+                return 1u8
+            }
+        }
+        if trace_calls {
+            log_bloodstart_calls(machine)
+        }
+        return rc
+    }
+    let n = if record_frames > 0u64 { record_frames } else if frames == 0u64 { 30u64 } else { frames }
+    if record_path.len() > 0u64 {
+        if !harness_headless_record(mut machine, n, record_path)? {
+            return 1u8
+        }
+        std.sys.Stdio.eprintln("recorded $record_path after $n frames")
+    } else {
+        let i = 0u64
+        while i < n {
+            machine.run_frame()
+            io.last_audio = machine.mix_audio()
+            i = i + 1u64
+        }
+        let ppm = amiga_core.ppm_bytes(machine.bus.custom.fb.view_of(), amiga_core.FB_W, amiga_core.FB_H)
+        std.sys.Fs.write(ppm_path, ppm)?
+        std.sys.Stdio.eprintln("wrote $ppm_path after $n frames (bplcon0=${machine.bus.custom.bplcon0} dmacon=${machine.bus.custom.dmacon})")
+    }
+    if inspect_end {
+        let json = harness_inspect_json(machine, io.last_audio.view_of())
+        std.sys.Stdio.write_out("${json}\n")?
+    }
+    if log_unimpl {
+        log_bloodstart_unimpl(machine)
+    }
+    if dump_display_path.len() > 0u64 {
+        if !harness_dump_display(machine, dump_display_path)? {
+            return 1u8
+        }
+    }
+    if trace_calls {
+        log_bloodstart_calls(machine)
+    }
+    if machine.bus.bloodstart {
+        let hist = machine.bus.bk.trap_hist.view_of()
+        let line = "traps"
+        let i = 0u64
+        while i < hist.len() {
+            let n = hist[i].to_u64()
+            line = "$line $n"
+            i += 1u64
+        }
+        std.sys.Stdio.eprintln(line)
+        let pc = machine.cpu.pc
+        let dump = "pc ${pc}"
+        let k = 0u32
+        while k < 48u32 {
+            let b = machine.bus.read8((pc - 16u32) + k).to_u64()
+            dump = "$dump $b"
+            k += 1u32
+        }
+        std.sys.Stdio.eprintln(dump)
+        let d0 = machine.cpu.d[0u64]
+        let d1 = machine.cpu.d[1u64]
+        let a0 = machine.cpu.a[0u64]
+        let a1 = machine.cpu.a[1u64]
+        std.sys.Stdio.eprintln("regs d0 $d0 d1 $d1 a0 $a0 a1 $a1")
+        let vp = machine.bus.custom.vpos
+        let hp = machine.bus.custom.hpos
+        let v3 = machine.bus.read32(0x6Cu32)
+        let v2 = machine.bus.read32(0x68u32)
+        let v4 = machine.bus.read32(0x10u32)
+        let ex = machine.cpu.last_exc
+        let expc = machine.cpu.last_exc_pc
+        let ill = machine.cpu.illegal_count
+        std.sys.Stdio.eprintln("beam $vp $hp vec2 $v2 vec3 $v3 vec4 $v4 exc $ex expc $expc ill $ill")
+    }
+    0u8
+}
+
+priv fn run_os_harness(script_path: str, script_inline: str, frames: u64, ppm_path: str, record_frames: u64, record_path: str, inspect_end: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let os = amigabos.AmigaBos.new()
+    let _ = populate_freeware_catalog(mut os)?
+    let script = load_script_text(script_path, script_inline)?
+    if script.len() > 0u64 {
+        let cmds = harness_parse_script(script)?
+        let rc = harness_run_os(mut os, cmds.view_of())?
+        if inspect_end {
+            os.render()
+            let json = harness_inspect_os_json(os, os.boot_frame)
+            std.sys.Stdio.write_out("${json}\n")?
+        }
+        return rc
+    }
+    let n = if record_frames > 0u64 { record_frames } else if frames == 0u64 { 80u64 } else { frames }
+    if record_path.len() > 0u64 {
+        let cmds = harness_parse_script("record $n $record_path")?
+        return harness_run_os(mut os, cmds.view_of())?
+    }
+    for _ in 0u64..n { os.step() }
+    os.render()
+    let ppm = amiga_core.ppm_bytes(os.fb.view_of(), amigabos.OS_W, amigabos.OS_H)
+    std.sys.Fs.write(ppm_path, ppm)?
+    std.sys.Stdio.eprintln("wrote amigabos $ppm_path after $n frames")
+    if inspect_end {
+        let json = harness_inspect_os_json(os, n)
+        std.sys.Stdio.write_out("${json}\n")?
+    }
+    0u8
+}
+
+fn log_bloodstart_calls(machine: amiga_core.Amiga) needs { std.sys.Stdio } {
+    if !machine.bus.bloodstart {
+        std.sys.Stdio.eprintln("[Bloodstart] --trace-calls needs --bloodstart")
+        return
+    }
+    let lines = amiga_core.bloodstart_call_lines(machine.bus.bk)
+    if lines.len() == 0u64 {
+        std.sys.Stdio.eprintln("[Bloodstart] no library calls")
+    } else {
+        for line in lines {
+            std.sys.Stdio.eprintln(line)
+        }
+    }
+    let seen = machine.bus.bk.call_seen
+    std.sys.Stdio.eprintln("[Bloodstart] call_seen=$seen")
+}
+
+fn log_bloodstart_unimpl(machine: amiga_core.Amiga) needs { std.sys.Stdio } {
+    let lines = amiga_core.bloodstart_unimpl_lines(machine.bus.bk)
+    if lines.len() == 0u64 {
+        std.sys.Stdio.eprintln("[Bloodstart] no unimplemented traps")
+    } else {
+        for line in lines {
+            std.sys.Stdio.eprintln(line)
+        }
+    }
+    let seen = machine.bus.bk.unimpl_seen
+    std.sys.Stdio.eprintln("[Bloodstart] unimpl_seen=$seen")
+}
+
+fn resolve_media(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? {
+        return path.clone()
+    }
+    let game = std.path.join(INTERNAL_GAMES, path)
+    if std.sys.Fs.exists(game)? {
+        return game
+    }
+    let wb = std.path.join(INTERNAL_WB31, path)
+    if std.sys.Fs.exists(wb)? {
+        return wb
+    }
+    path.clone()
+}
+
+fn load_disk_unit(mut machine: amiga_core.Amiga, unit: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let resolved = resolve_media(path)?
+    if !std.sys.Fs.exists(resolved)? {
+        std.sys.Stdio.eprintln("disk not found: $resolved")
+        return false
+    }
+    let bytes = std.sys.Fs.read(resolved)?
+    if amiga_core.adf_size_ok(bytes.len()) {
+        return machine.insert_adf(unit, move bytes, false)
+    }
+    if unit == 0u64 && machine.bus.floppy.insert_zip(0u64, bytes.view_of()) {
+        machine.bus.floppy.set_write_protect(0u64, false)
+        return true
+    }
+    std.sys.Stdio.eprintln("could not load disk image: $path")
+    false
+}
+
+fn load_disk(mut machine: amiga_core.Amiga, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    load_disk_unit(mut machine, 0u64, path)?
+}
+
+fn playlist_index(disks: [str], path: str) -> u64 {
+    let i = 0u64
+    while i < disks.len() {
+        if disks[i] == path {
+            return i
+        }
+        i = i + 1u64
+    }
+    0u64
+}
+
+fn attach_hdf(mut machine: amiga_core.Amiga, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? {
+        return false
+    }
+    let bytes = std.sys.Fs.read(path)?
+    let ok = machine.attach_hdf(move bytes)
+    if ok {
+        machine.bus.ide.path = path.clone()
+        std.sys.Stdio.eprintln("attached HDF $path")
+    } else {
+        std.sys.Stdio.eprintln("could not attach HDF $path")
+    }
+    ok
+}
+
+fn mount_games_disk(mut machine: amiga_core.Amiga) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(GAMES_ADF)? {
+        return false
+    }
+    let ok = load_disk_unit(mut machine, 1u64, GAMES_ADF)?
+    if ok {
+        std.sys.Stdio.eprintln("inserted DF1 $GAMES_ADF")
+    }
+    ok
+}
+
+fn boot_game(mut machine: amiga_core.Amiga, games: [GameDisk], id: u32) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let path = game_boot_path(games, id)
+    if path.len() == 0u64 {
+        std.sys.Stdio.eprintln("game $id has no boot disk")
+        machine.bus.launch_id = 0u32
+        machine.bus.launch_magic = 0u32
+        return false
+    }
+    std.sys.Stdio.eprintln("launching $path")
+    machine.bus.floppy.eject(1u64)
+    let ok = load_disk(mut machine, path)?
+    machine.hard_reset()
+    ok
+}
+
+fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>) -> u8 needs { Host, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if host_open() != 0i32 {
+        std.sys.Stdio.eprintln("failed to open SDL window")
+        return 1u8
+    }
+    host_set_default_title()
+    let disks = playlist_from_games(games.view_of())
+    let disk_index = 0u64
+    let dbg_paused = false
+    let emu_mx = 0i32
+    let emu_my = 0i32
+    while Host.should_quit() == 0i32 {
+        let flags = host_pump()
+        if host_flag(flags, HOST_SHADER) {
+            let _ = Host.shader_next()
+        }
+        if machine.bus.launch_id != 0u32 {
+            let id = machine.bus.launch_id
+            let path = game_boot_path(games.view_of(), id)
+            let _ = boot_game(mut machine, games.view_of(), id)?
+            if path.len() > 0u64 {
+                disk_index = playlist_index(disks.view_of(), path)
+            }
+        }
+        if host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV) {
+            let prev = disk_index
+            let next = disk_index
+            if host_flag(flags, HOST_DISK_NEXT) {
+                next = (disk_index + 1u64) % disks.len()
+            } else if disk_index == 0u64 {
+                next = disks.len() - 1u64
+            } else {
+                next = disk_index - 1u64
+            }
+            disk_index = next
+            let _ = load_disk(mut machine, disks[disk_index].clone())?
+            if disk_index == 0u64 {
+                let _ = mount_games_disk(mut machine)?
+                machine.hard_reset()
+            } else if prev == 0u64 {
+                machine.bus.floppy.eject(1u64)
+                machine.hard_reset()
+            }
+            std.sys.Stdio.eprintln("inserted ${disks[disk_index]}")
+        }
+        host_apply_keys(mut machine.bus.cia_a)
+        host_apply_joy1(mut machine.bus.custom, mut machine.bus.cia_a)
+        let pending_dx = Host.mouse_dx()
+        let pending_dy = Host.mouse_dy()
+        let jumped = host_ctl_take_goto()
+        if jumped is .Some(pos) {
+            pending_dx = pending_dx + (pos.0 - emu_mx)
+            pending_dy = pending_dy + (pos.1 - emu_my)
+        }
+        let btn = Host.mouse_buttons()
+        let lmb = (btn & HOST_MB_LEFT) != 0u32
+        let rmb = (btn & HOST_MB_RIGHT) != 0u32
+        if host_flag(flags, HOST_FF) || Host.fast_forward() != 0i32 {
+            machine.run_frame()
+            machine.run_frame()
+        }
+        let agent_cmd = host_ctl_take_cmd()
+        if agent_cmd.len() > 0u64 {
+            let handled = handle_emu_cmd(agent_cmd, mut machine, dbg_paused)
+            host_ctl_reply(handled.0)
+            dbg_paused = handled.1
+        }
+        let burst = if machine.bus.floppy.drive[0u64].motor { 8u32 } else { 1u32 }
+        let step = 0u32
+        while step < burst && !dbg_paused {
+            let dx = if pending_dx > 127i32 { 127i32 } else if pending_dx < -127i32 { -127i32 } else { pending_dx }
+            let dy = if pending_dy > 127i32 { 127i32 } else if pending_dy < -127i32 { -127i32 } else { pending_dy }
+            machine.set_mouse(dx, dy, lmb, rmb)
+            emu_mx = emu_mx + dx
+            emu_my = emu_my + dy
+            pending_dx = pending_dx - dx
+            pending_dy = pending_dy - dy
+            machine.cpu.break_hit = false
+            machine.run_frame()
+            if machine.cpu.break_hit { dbg_paused = true }
+            step = step + 1u32
+        }
+        let samples = machine.mix_audio()
+        Host.queue_audio(samples.view_of())
+        host_ctl_set_inspect_json(harness_inspect_json(machine, samples.view_of()))
+        host_present_fb(machine.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
+        if Host.fast_forward() == 0i32 {
+            Host.pace_50hz()
+        }
+    }
+    host_close()
+    if machine.bus.ide.dirty && machine.bus.ide.path.len() > 0u64 {
+        std.sys.Fs.write(machine.bus.ide.path, machine.bus.ide.image.clone())?
+        std.sys.Stdio.eprintln("wrote ${machine.bus.ide.path}")
+    }
+    0u8
+}
+
+// Synthesize a crisp 20ms mechanical Amiga floppy drive step click (44.1 kHz stereo)
+fn floppy_click_samples() -> Vec<i16> {
+    let out = Vec.filled<i16>(882u64 * 2u64, 0i16)
+    for i in 0u64..220u64 {
+        let env = (220i32 - i.to_i32()) * 32i32
+        let s: i32 = if ((i / 6u64) & 1u64) == 0u64 { env } else { -env }
+        let v = s.to_i16()
+        out[i * 2u64] = v
+        out[i * 2u64 + 1u64] = v
+    }
+    out
+}
+
+fn amiga_raw_to_ascii(code: u8, shift: bool) -> u8 {
+    match code {
+        0x01u8 => if shift { 33u8 } else { 49u8 },
+        0x02u8 => if shift { 64u8 } else { 50u8 },
+        0x03u8 => if shift { 35u8 } else { 51u8 },
+        0x04u8 => if shift { 36u8 } else { 52u8 },
+        0x05u8 => if shift { 37u8 } else { 53u8 },
+        0x06u8 => if shift { 94u8 } else { 54u8 },
+        0x07u8 => if shift { 38u8 } else { 55u8 },
+        0x08u8 => if shift { 42u8 } else { 56u8 },
+        0x09u8 => if shift { 40u8 } else { 57u8 },
+        0x0Au8 => if shift { 41u8 } else { 48u8 },
+        0x0Bu8 => if shift { 95u8 } else { 45u8 },
+        0x0Cu8 => if shift { 43u8 } else { 61u8 },
+        0x10u8 => if shift { 81u8 } else { 113u8 },
+        0x11u8 => if shift { 87u8 } else { 119u8 },
+        0x12u8 => if shift { 69u8 } else { 101u8 },
+        0x13u8 => if shift { 82u8 } else { 114u8 },
+        0x14u8 => if shift { 84u8 } else { 116u8 },
+        0x15u8 => if shift { 89u8 } else { 121u8 },
+        0x16u8 => if shift { 85u8 } else { 117u8 },
+        0x17u8 => if shift { 73u8 } else { 105u8 },
+        0x18u8 => if shift { 79u8 } else { 111u8 },
+        0x19u8 => if shift { 80u8 } else { 112u8 },
+        0x20u8 => if shift { 65u8 } else { 97u8 },
+        0x21u8 => if shift { 83u8 } else { 115u8 },
+        0x22u8 => if shift { 68u8 } else { 100u8 },
+        0x23u8 => if shift { 70u8 } else { 102u8 },
+        0x24u8 => if shift { 71u8 } else { 103u8 },
+        0x25u8 => if shift { 72u8 } else { 104u8 },
+        0x26u8 => if shift { 74u8 } else { 106u8 },
+        0x27u8 => if shift { 75u8 } else { 107u8 },
+        0x28u8 => if shift { 76u8 } else { 108u8 },
+        0x29u8 => if shift { 58u8 } else { 59u8 },
+        0x2Au8 => if shift { 34u8 } else { 39u8 },
+        0x31u8 => if shift { 90u8 } else { 122u8 },
+        0x32u8 => if shift { 88u8 } else { 120u8 },
+        0x33u8 => if shift { 67u8 } else { 99u8 },
+        0x34u8 => if shift { 86u8 } else { 118u8 },
+        0x35u8 => if shift { 66u8 } else { 98u8 },
+        0x36u8 => if shift { 78u8 } else { 110u8 },
+        0x37u8 => if shift { 77u8 } else { 109u8 },
+        0x38u8 => if shift { 60u8 } else { 44u8 },
+        0x39u8 => if shift { 62u8 } else { 46u8 },
+        0x3Au8 => if shift { 63u8 } else { 47u8 },
+        0x40u8 => 32u8,
+        0x41u8 => 8u8,
+        0x44u8 => 13u8,
+        0x45u8 => 27u8,
+        0x4Cu8 => 1u8,
+        0x4Du8 => 2u8,
+        0x4Eu8 => 4u8,
+        0x4Fu8 => 3u8,
+        _ => 0u8,
+    }
+}
+
+fn create_emu_for_rom(rom_id: u8) -> amiga_core.Amiga needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if rom_id == amigabos.ROM_KICK31 && std.sys.Fs.exists(DEFAULT_KICK31)? {
+        let rom = std.sys.Fs.read(DEFAULT_KICK31)?
+        std.sys.Stdio.eprintln("A1200 ROM: Kickstart 3.1 ($DEFAULT_KICK31)")
+        return amiga_core.Amiga.new(move rom)
+    }
+    std.sys.Stdio.eprintln("A1200 ROM: Bloodstart 0.1 (pure Blood)")
+    amiga_core.Amiga.new_bloodstart()
+}
+
+fn load_game_into_emu(mut emu: amiga_core.Amiga, games: [GameDisk], adf_idx: u8) -> (Vec<str>, str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    emu.bus.floppy.eject(0u64)
+    emu.bus.floppy.eject(1u64)
+    if adf_idx.to_u64() >= games.len() {
+        emu.hard_reset()
+        return (Vec.new<str>(), "Bloodstart 0.1")
+    }
+    let g = games[adf_idx.to_u64()]
+    let disks = Vec.new<str>()
+    for p in g.disks {
+        disks.push(p.clone())
+    }
+    if disks.len() > 0u64 {
+        let _ = load_disk_unit(mut emu, 0u64, disks[0u64].clone())?
+        if disks.len() > 1u64 {
+            let _ = load_disk_unit(mut emu, 1u64, disks[1u64].clone())?
+        }
+        std.sys.Stdio.eprintln("booted ${g.title} (${disks.len()} disk(s): DF0=${disks[0u64]})")
+    } else {
+        std.sys.Stdio.eprintln("disk ${g.title} not found!")
+    }
+    emu.hard_reset()
+    (move disks, g.title.clone())
+}
+
+fn freeware_disk_path(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let rel = std.path.join("disks", name.clone())
+    if std.sys.Fs.exists(rel.clone())? { return rel }
+    let abs = std.path.join("/home/seb/Projects/amiblood/disks", name.clone())
+    if std.sys.Fs.exists(abs.clone())? { return abs }
+    std.path.join("/home/seb/Projects/sebday/public/disks", name)
+}
+
+fn push_catalog_disk(mut games: Vec<GameDisk>, title: str, file1: str, file2: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ds = Vec.new<str>()
+    let p1 = freeware_disk_path(file1)?
+    if std.sys.Fs.exists(p1.clone())? { ds.push(p1) }
+    if file2.len() > 0u64 {
+        let p2 = freeware_disk_path(file2)?
+        if std.sys.Fs.exists(p2.clone())? { ds.push(p2) }
+    }
+    games.push(GameDisk { title: title.clone(), disks: move ds })
+}
+
+// Populate Bloodbench with the exact same legal freeware apps, playable demos,
+// and Demoscene drawer as sebday.dev so native & web desktops are identical.
+fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let games = Vec.new<GameDisk>()
+    push_catalog_disk(mut games, "OctaMED", "octamed.adf", "")?
+    push_catalog_disk(mut games, "DeluxePaint", "dpaint5-demo.adf", "")?
+    push_catalog_disk(mut games, "Deluxe Galaga", "deluxe-galaga.adf", "")?
+    push_catalog_disk(mut games, "Skidmarks", "skidmarks-demo.adf", "")?
+    push_catalog_disk(mut games, "Worms", "worms-demo.adf", "worms-demo-2.adf")?
+    push_catalog_disk(mut games, "The Settlers", "settlers-demo.adf", "")?
+    push_catalog_disk(mut games, "Zeewolf 2", "zeewolf2-demo.adf", "")?
+    push_catalog_disk(mut games, "State of the Art", "state-of-the-art.adf", "")?
+    push_catalog_disk(mut games, "Jesus on E's", "jesus-on-es.adf", "jesus-on-es-2.adf")?
+    push_catalog_disk(mut games, "Nexus 7", "nexus-7.adf", "")?
+
+    // Clean gridded Workbench columns:
+    // Col 1 (x=26):  Ram Disk, Bloodbench, Shell, Prefs, ReadMe
+    // Col 2 (x=152): The Settlers, Zeewolf 2, Deluxe Galaga, Skidmarks, Worms
+    // Col 3 (x=278): DeluxePaint, OctaMED, Demoscene
+    os.icons.push(amigabos.DeskIcon {
+        x: 26i32, y: 112i32, kind: amigabos.ICON_SHELL, label: "Shell",
+        volume: "", app_id: amigabos.APP_SHELL, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 26i32, y: 154i32, kind: amigabos.ICON_PREFS, label: "Prefs",
+        volume: "", app_id: amigabos.APP_PREFS, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 26i32, y: 196i32, kind: amigabos.ICON_DOC, label: "ReadMe",
+        volume: "", app_id: amigabos.APP_ABOUT, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 152i32, y: 28i32, kind: amigabos.ICON_GAME, label: "The Settlers",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 5u8, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 152i32, y: 70i32, kind: amigabos.ICON_GAME, label: "Zeewolf 2",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 6u8, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 152i32, y: 112i32, kind: amigabos.ICON_GAME, label: "Deluxe Galaga",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 2u8, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 152i32, y: 154i32, kind: amigabos.ICON_GAME, label: "Skidmarks",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 3u8, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 152i32, y: 196i32, kind: amigabos.ICON_GAME, label: "Worms",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 4u8, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 278i32, y: 28i32, kind: amigabos.ICON_DISK, label: "DeluxePaint",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 1u8, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 278i32, y: 70i32, kind: amigabos.ICON_DISK, label: "OctaMED",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 0u8, selected: false,
+    })
+    os.icons.push(amigabos.DeskIcon {
+        x: 278i32, y: 112i32, kind: amigabos.ICON_DRAWER, label: "Demoscene",
+        volume: "Demos:", app_id: amigabos.APP_NONE, selected: false,
+    })
+
+    for i in 0u64..7u64 {
+        os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
+    }
+    for i in 7u64..10u64 {
+        os.vfs.entries.push(amigabos.VfsEntry {
+            volume: "Demos:",
+            name: games[i].title.clone(),
+            kind: amigabos.ENTRY_APP,
+            icon: amigabos.ICON_GAME,
+            app_id: amigabos.APP_ADF_BASE + i.to_u8(),
+            slug: "",
+            content: "",
+        })
+    }
+    games
+}
+
+fn hex_nib_char(v: u64) -> str {
+    if v < 10u64 {
+        let b = (48u64 + v).to_u8()
+        let raw = std.bytes.Bytes.new()
+        raw.push_byte(b)
+        try { raw.to_str()? } catch { std.Malformed => "0" }
+    } else {
+        let b = (87u64 + v).to_u8()
+        let raw = std.bytes.Bytes.new()
+        raw.push_byte(b)
+        try { raw.to_str()? } catch { std.Malformed => "0" }
+    }
+}
+
+fn parse_hex_u32(s: str) -> u32 {
+    let i = 0u64
+    if s.len() >= 2u64 && s.byte(0u64) == 48u8 && (s.byte(1u64) == 120u8 || s.byte(1u64) == 88u8) {
+        i = 2u64
+    }
+    let v = 0u32
+    while i < s.len() {
+        let n = hex_nib(s.byte(i))
+        if n < 0i32 { break }
+        v = (v << 4u32) | n.to_u32()
+        i += 1u64
+    }
+    v
+}
+
+fn dbg_regs(machine: amiga_core.Amiga) -> str {
+    let out = "ok pc="
+    out.push(harness_hex32(machine.cpu.pc))
+    out.push(" sr=")
+    out.push(harness_hex32(machine.cpu.sr.to_u32()))
+    let i = 0u64
+    while i < 8u64 {
+        out.push(" d")
+        std.text.push_u64(mut out, i)
+        out.push("=")
+        std.text.push_u64(mut out, machine.cpu.d[i].to_u64())
+        i += 1u64
+    }
+    i = 0u64
+    while i < 8u64 {
+        out.push(" a")
+        std.text.push_u64(mut out, i)
+        out.push("=")
+        std.text.push_u64(mut out, machine.cpu.a[i].to_u64())
+        i += 1u64
+    }
+    out
+}
+
+fn parse_len_u32(s: str, fallback: u32) -> u32 {
+    if s.len() == 0u64 { return fallback }
+    let hex = false
+    if s.len() >= 2u64 && s.byte(0u64) == 48u8 && (s.byte(1u64) == 120u8 || s.byte(1u64) == 88u8) {
+        hex = true
+    } else {
+        let i = 0u64
+        while i < s.len() {
+            let b = s.byte(i)
+            if (b >= 65u8 && b <= 70u8) || (b >= 97u8 && b <= 102u8) {
+                hex = true
+                break
+            }
+            i += 1u64
+        }
+    }
+    if hex {
+        return parse_hex_u32(s)
+    }
+    parse_u64_or(s, fallback.to_u64()).to_u32()
+}
+
+fn dbg_mem(machine: amiga_core.Amiga, addr: u32, len: u32) -> str {
+    let n = if len > 4096u32 { 4096u32 } else { len }
+    let out = "ok"
+    let i = 0u32
+    while i < n {
+        let b = machine.bus.peek8(addr + i)
+        out.push(" ")
+        let hi = hex_nib_char((b >> 4u8).to_u64())
+        let lo = hex_nib_char((b & 15u8).to_u64())
+        out.push(hi)
+        out.push(lo)
+        i += 1u32
+    }
+    out
+}
+
+fn parse_hex_bytes(s: str) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let i = 0u64
+    let start = if s.len() >= 2u64 && s.byte(0u64) == 48u8 && (s.byte(1u64) == 120u8 || s.byte(1u64) == 88u8) { 2u64 } else { 0u64 }
+    i = start
+    while i + 1u64 < s.len() {
+        let hi = hex_nib(s.byte(i))
+        let lo = hex_nib(s.byte(i + 1u64))
+        if hi < 0i32 || lo < 0i32 { break }
+        out.push(((hi << 4i32) | lo).to_u8())
+        i += 2u64
+    }
+    out
+}
+
+fn dbg_find(machine: amiga_core.Amiga, addr: u32, len: u32, needle: [u8]) -> str {
+    let hits = machine.bus.find_bytes(addr, len, needle)
+    let out = "ok"
+    let i = 0u64
+    while i < hits.len() {
+        out.push(" ")
+        out.push(harness_hex32(hits[i]))
+        i += 1u64
+    }
+    out
+}
+
+fn dbg_watch_list(machine: amiga_core.Amiga) -> str {
+    let out = "ok"
+    let i = 0u64
+    while i < 8u64 {
+        if machine.bus.watch_on[i] {
+            out.push(" ")
+            std.text.push_u64(mut out, i)
+            out.push(":")
+            out.push(harness_hex32(machine.bus.watch_addr[i]))
+            out.push("/")
+            std.text.push_u64(mut out, machine.bus.watch_len[i].to_u64())
+        }
+        i += 1u64
+    }
+    if machine.bus.watch_last_addr != 0u32 || machine.bus.watch_hit {
+        out.push(" hit=")
+        out.push(harness_hex32(machine.bus.watch_last_addr))
+        out.push(" slot=")
+        std.text.push_u64(mut out, machine.bus.watch_last_slot.to_u64())
+    }
+    out
+}
+
+fn cmd_rest_after(cmd: str, skip: u64) -> str {
+    let parts_seen = 0u64
+    let i = 0u64
+    while i < cmd.len() && parts_seen < skip {
+        while i < cmd.len() && cmd.byte(i) == 32u8 {
+            i += 1u64
+        }
+        if i >= cmd.len() { break }
+        while i < cmd.len() && cmd.byte(i) != 32u8 {
+            i += 1u64
+        }
+        parts_seen += 1u64
+    }
+    while i < cmd.len() && cmd.byte(i) == 32u8 {
+        i += 1u64
+    }
+    if i >= cmd.len() { return "" }
+    cmd[i..cmd.len()].clone()
+}
+
+fn dbg_trace(machine: amiga_core.Amiga) -> str {
+    let pcs = machine.cpu.recent_pcs()
+    let out = "ok"
+    let i = 0u64
+    while i < pcs.len() {
+        out.push(" ")
+        out.push(harness_hex32(pcs[i]))
+        i += 1u64
+    }
+    out
+}
+
+fn handle_dbg_cmd(cmd: str, mut emu: amiga_core.Amiga, paused: bool) -> (str, bool) {
+    let parts = cmd.split(" ")
+    if parts.len() == 0u64 { return ("err empty", paused) }
+    let op = parts[0u64].clone()
+    if op == "regs" { return (dbg_regs(emu), paused) }
+    if op == "trace" { return (dbg_trace(emu), paused) }
+    if op == "mem" {
+        if parts.len() < 3u64 { return ("err mem", paused) }
+        let addr = parse_hex_u32(parts[1u64].clone())
+        let len = parse_len_u32(parts[2u64].clone(), 16u32)
+        return (dbg_mem(emu, addr, if len == 0u32 { 16u32 } else { len }), paused)
+    }
+    if op == "find" {
+        if parts.len() < 4u64 { return ("err find", paused) }
+        let addr = parse_hex_u32(parts[1u64].clone())
+        let len = parse_len_u32(parts[2u64].clone(), 0u32)
+        let needle = parse_hex_bytes(parts[3u64].clone())
+        if needle.len() == 0u64 || len == 0u32 { return ("err find", paused) }
+        return (dbg_find(emu, addr, len, needle.view_of()), paused)
+    }
+    if op == "finds" {
+        if parts.len() < 4u64 { return ("err finds", paused) }
+        let addr = parse_hex_u32(parts[1u64].clone())
+        let len = parse_len_u32(parts[2u64].clone(), 0u32)
+        let text = cmd_rest_after(cmd, 3u64)
+        if text.len() == 0u64 || len == 0u32 { return ("err finds", paused) }
+        let needle = std.bytes.of_str(text)
+        return (dbg_find(emu, addr, len, needle.view_of()), paused)
+    }
+    if op == "exc" {
+        let out = "ok"
+        let n = emu.cpu.exc_vec.len()
+        let i = 0u64
+        while i < n {
+            let vec = emu.cpu.exc_vec[i]
+            let pc = emu.cpu.exc_pc[i]
+            let opc = emu.cpu.exc_op[i]
+            let sr = if i < emu.cpu.exc_sr.len() { emu.cpu.exc_sr[i] } else { 0u16 }
+            out = "$out v=$vec pc=${harness_hex32(pc)} op=${harness_hex16(opc)} sr=${harness_hex16(sr)}"
+            i += 1u64
+        }
+        let count = emu.cpu.exc_count
+        out = "$out count=$count"
+        return (out, paused)
+    }
+    if op == "disasm" {
+        let addr = if parts.len() >= 2u64 { parse_hex_u32(parts[1u64].clone()) } else { emu.cpu.pc }
+        let n = if parts.len() >= 3u64 { parse_len_u32(parts[2u64].clone(), 8u32) } else { 8u32 }
+        return (amiga_core.m68k_disasm_line(emu.bus, addr, if n == 0u32 { 8u32 } else { n }, emu.bus.bloodstart), paused)
+    }
+    if op == "pause" {
+        emu.cpu.break_hit = true
+        return ("ok pause", true)
+    }
+    if op == "watch" {
+        if parts.len() >= 2u64 && parts[1u64] == "off" {
+            emu.bus.watch_clear()
+            return ("ok watch off", paused)
+        }
+        if parts.len() >= 2u64 && parts[1u64] == "list" {
+            return (dbg_watch_list(emu), paused)
+        }
+        if parts.len() < 2u64 { return ("err watch", paused) }
+        let addr = parse_hex_u32(parts[1u64].clone())
+        let len = if parts.len() >= 3u64 { parse_len_u32(parts[2u64].clone(), 1u32) } else { 1u32 }
+        if !emu.bus.watch_add(addr, if len == 0u32 { 1u32 } else { len }) {
+            return ("err watch full", paused)
+        }
+        return ("ok watch", paused)
+    }
+    if op == "break" {
+        if parts.len() >= 2u64 && parts[1u64] == "off" {
+            emu.cpu.break_armed = false
+            emu.cpu.break_hit = false
+            return ("ok break off", false)
+        }
+        if parts.len() < 2u64 { return ("err break", paused) }
+        emu.cpu.break_pc = parse_hex_u32(parts[1u64].clone())
+        emu.cpu.break_armed = true
+        emu.cpu.break_hit = false
+        return ("ok break", paused)
+    }
+    if op == "cont" {
+        emu.cpu.break_hit = false
+        emu.cpu.break_skip = true
+        emu.bus.watch_hit = false
+        return ("ok cont", false)
+    }
+    if op == "istep" {
+        let n = if parts.len() >= 2u64 { parse_len_u32(parts[1u64].clone(), 1u32) } else { 1u32 }
+        let i = 0u32
+        let limit = if n == 0u32 { 1u32 } else { n }
+        while i < limit {
+            emu.debug_step()
+            i += 1u32
+            if emu.cpu.break_hit { break }
+        }
+        return (dbg_regs(emu), true)
+    }
+    ("err unknown", paused)
+}
+
+fn handle_agent_cmd(cmd: str, mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, paused: bool) -> (str, bool) {
+    let parts = cmd.split(" ")
+    if parts.len() == 0u64 { return ("err empty", paused) }
+    let op = parts[0u64].clone()
+    if op == "open" {
+        let name = if cmd.len() > 5u64 { cmd[5u64..cmd.len()].trim().clone() } else { "" }
+        if name.len() == 0u64 { return ("err open", paused) }
+        if os.open_named(name) { return ("ok opened", paused) }
+        return ("err missing", paused)
+    }
+    handle_dbg_cmd(cmd, mut emu, paused)
+}
+
+fn handle_emu_cmd(cmd: str, mut emu: amiga_core.Amiga, paused: bool) -> (str, bool) {
+    handle_dbg_cmd(cmd, mut emu, paused)
+}
+
+fn hex_nib(b: u8) -> i32 {
+    if b >= 48u8 && b <= 57u8 { (b - 48u8).to_i32() }
+    else if b >= 65u8 && b <= 70u8 { (b - 55u8).to_i32() }
+    else if b >= 97u8 && b <= 102u8 { (b - 87u8).to_i32() }
+    else { -1i32 }
+}
+
+fn hex_byte_at(s: str, off: u64) -> i32 {
+    if off + 1u64 >= s.len() { return -1i32 }
+    let hi = hex_nib(s.byte(off))
+    let lo = hex_nib(s.byte(off + 1u64))
+    if hi < 0i32 || lo < 0i32 { return -1i32 }
+    (hi << 4i32) | lo
+}
+
+// Detect system Light/Dark theme from EvoShell theme.json background luminance,
+// falling back to GTK 3 settings.ini.
+fn detect_system_dark_mode() -> bool needs { std.sys.Fs, std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.len() == 0u64 { return false }
+    let evo_theme = std.path.join(home.clone(), ".local/state/evoshell/theme.json")
+    let raw = try { std.sys.Fs.read_text(evo_theme)? } catch { _ => "" }
+    if raw.len() > 0u64 {
+        let needle = "\"background\""
+        if raw.len() > needle.len() + 10u64 {
+            let i: u64 = 0u64
+            while i + needle.len() < raw.len() {
+                if raw[i..i + needle.len()] == needle {
+                    let j = i + needle.len()
+                    while j + 6u64 < raw.len() && raw.byte(j) != 35u8 && raw.byte(j) != 10u8 {
+                        j += 1u64
+                    }
+                    if j + 6u64 < raw.len() && raw.byte(j) == 35u8 {
+                        let r = hex_byte_at(raw.clone(), j + 1u64)
+                        let g = hex_byte_at(raw.clone(), j + 3u64)
+                        let b = hex_byte_at(raw.clone(), j + 5u64)
+                        if r >= 0i32 && g >= 0i32 && b >= 0i32 {
+                            return (r + g + b) < 384i32
+                        }
+                    }
+                    break
+                }
+                i += 1u64
+            }
+        }
+    }
+    let gtk = std.path.join(home, ".config/gtk-3.0/settings.ini")
+    let gini = try { std.sys.Fs.read_text(gtk)? } catch { _ => "" }
+    gini.contains("gtk-application-prefer-dark-theme=1") || gini.contains("gtk-application-prefer-dark-theme=true")
+}
+
+fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
+    os.vfs.clear_volume("DF0:")
+    let ents = amiga_core.dos_list_df0(mut emu.bus)
+    for i in 0u64..ents.len() {
+        if ents[i].is_dir {
+            os.vfs.add_df0_dir(ents[i].name.clone())
+        } else {
+            os.vfs.add_df0_file(ents[i].name.clone(), ents[i].is_hunk)
+        }
+    }
+    os.refresh_desktop_icons()
+}
+
+fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
+    if !emu.bus.bk.wb_host { return }
+    let src = emu.wb_windows()
+    let wins = Vec.new<amigabos.Host68kWin>()
+    for i in 0u64..src.len() {
+        wins.push(amigabos.Host68kWin {
+            kick_win: src[i].win,
+            x: src[i].x,
+            y: src[i].y,
+            w: src[i].w,
+            h: src[i].h,
+            title: src[i].title.clone(),
+            pixels: src[i].pixels.clone(),
+        })
+    }
+    os.apply_68k_windows(wins.view_of())
+}
+
+/// Pure-Blood A1200 Desktop (`Bloodbench 0.1`) + live Intuition Screen-Flip into `amiga_core` (`Bloodstart 0.1` / `Kickstart 3.1`).
+fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if host_open() != 0i32 {
+        std.sys.Stdio.eprintln("failed to open SDL window")
+        return 1u8
+    }
+    Host.set_title(c"Amiblood 0.1 // Bloodbench 0.1 + Bloodstart 0.1")
+
+    let os = amigabos.AmigaBos.new()
+    if detect_system_dark_mode() {
+        os.palette_id = amigabos.PAL_DARK
+    }
+    let games = populate_freeware_catalog(mut os)?
+    std.sys.Stdio.eprintln("loaded ${games.len()} freeware & demo disks into Bloodbench")
+
+    let rom_mode: u8 = amigabos.ROM_BLOODSTART
+    let emu = create_emu_for_rom(rom_mode)?
+    emu.reset()
+    emu.cpu.trace_pcs = true
+
+    // Track active game & multi-disk playlist for F5/F6 disk swapping
+    let active_game_idx: u8 = 255u8
+    let active_disks = Vec.new<str>()
+    let active_disk_idx: u64 = 0u64
+    let active_title = "Bloodstart 0.1"
+
+    // screen_mode: 0 = Bloodbench, 1 = live emulated A1200
+    // emu_live keeps the A1200 ticking after a disk/app launch, even on Bloodbench.
+    let screen_mode: u8 = 0u8
+    let emu_live = false
+    let dbg_paused = false
+    let prev_lmb = false
+    let prev_rmb = false
+    let shift = false
+    let mx: i32 = 320i32
+    let my: i32 = 128i32
+    let my_sub: i32 = 0i32
+    let click_pcm = floppy_click_samples()
+
+    while Host.should_quit() == 0i32 {
+        let flags = host_pump()
+        if host_flag(flags, HOST_SHADER) {
+            os.shader_id = Host.shader_next().to_u8()
+        }
+
+        let dx = Host.mouse_dx()
+        let dy = Host.mouse_dy()
+        let btn = Host.mouse_buttons()
+        let lmb = (btn & HOST_MB_LEFT) != 0u32
+        let rmb = (btn & HOST_MB_RIGHT) != 0u32
+
+        if screen_mode == 0u8 {
+            let jumped = host_ctl_take_goto()
+            if jumped is .Some(pos) {
+                mx = pos.0
+                my = pos.1
+                my_sub = 0i32
+                if mx < 0i32 { mx = 0i32 } else if mx >= 640i32 { mx = 639i32 }
+                if my < 0i32 { my = 0i32 } else if my >= 256i32 { my = 255i32 }
+                os.on_pointer_move(mx, my)
+            } else if dx != 0i32 || dy != 0i32 {
+                mx = mx + dx
+                if host_ctl_agent_locked() {
+                    my = my + dy
+                } else {
+                    my_sub = my_sub + dy
+                    let step_y = my_sub / 2i32
+                    my_sub = my_sub - step_y * 2i32
+                    my = my + step_y
+                }
+                if mx < 0i32 { mx = 0i32 } else if mx >= 640i32 { mx = 639i32 }
+                if my < 0i32 { my = 0i32 } else if my >= 256i32 { my = 255i32 }
+                os.on_pointer_move(mx, my)
+            }
+            if lmb && !prev_lmb {
+                os.kick_hit = false
+                os.on_pointer_down(mx, my, 0u8)
+                if os.kick_hit {
+                    emu.wb_send_mouse(os.kick_hit_win, os.kick_hit_x, os.kick_hit_y, 1u8)
+                }
+            }
+            if !lmb && prev_lmb {
+                os.on_pointer_up(0u8)
+                if os.kick_hit {
+                    emu.wb_send_mouse(os.kick_hit_win, os.kick_hit_x, os.kick_hit_y, 0u8)
+                }
+            }
+            if rmb && !prev_rmb { os.on_pointer_down(mx, my, 2u8) }
+            if !rmb && prev_rmb { os.on_pointer_up(2u8) }
+            let wy = Host.mouse_wheel()
+            if wy != 0i32 {
+                os.on_wheel(wy)
+            }
+
+            loop {
+                let code = Host.key_pop()
+                if code < 0i32 { break }
+                let raw = code.to_u8()
+                let up = (raw & 0x80u8) != 0u8
+                let key = raw & 0x7Fu8
+                if key == 0x60u8 || key == 0x61u8 {
+                    shift = !up
+                } else if !up && key == 0x58u8 && shift {
+                    emu.bus.floppy.eject(0u64)
+                    emu.bus.floppy.eject(1u64)
+                    emu = create_emu_for_rom(rom_mode)?
+                    emu.cpu.trace_pcs = true
+                    emu_live = false
+                    screen_mode = 0u8
+                    active_game_idx = 255u8
+                    active_title = "Bloodstart 0.1"
+                    os.set_status("A1200 stopped")
+                } else if !up && key == 0x58u8 {
+                    // F9: classic screen flip to A1200 hardware screen!
+                    emu_live = true
+                    screen_mode = 1u8
+                } else {
+                    let kick = os.active_kick_win()
+                    if kick != 0u32 {
+                        emu.wb_send_key(kick, raw)
+                    } else if !up {
+                        let ch = amiga_raw_to_ascii(key, shift)
+                        if ch != 0u8 {
+                            os.on_key_ascii(ch)
+                        }
+                    }
+                }
+            }
+
+            os.step()
+            let agent_cmd = host_ctl_take_cmd()
+            if agent_cmd.len() > 0u64 {
+                let handled = handle_agent_cmd(agent_cmd, mut os, mut emu, dbg_paused)
+                host_ctl_reply(handled.0)
+                dbg_paused = handled.1
+            }
+            let acts = os.take_actions()
+            for act in acts {
+                match act {
+                    .SetShader(sh) => {
+                        let guard: u32 = 0u32
+                        while Host.shader_index().to_u8() != sh && guard < 4u32 {
+                            let _ = Host.shader_next()
+                            guard += 1u32
+                        }
+                    },
+                    .SetRom(r) => {
+                        rom_mode = r
+                        emu = create_emu_for_rom(rom_mode)?
+                        let (ds, ttl) = load_game_into_emu(mut emu, games.view_of(), active_game_idx)?
+                        active_disks = move ds
+                        active_disk_idx = 0u64
+                        active_title = ttl
+                    },
+                    .FloppyClick => {
+                        if !os.muted {
+                            Host.queue_audio(click_pcm.view_of())
+                        }
+                    },
+                    .BootAdf(idx) => {
+                        active_game_idx = idx
+                        let keep_break = emu.cpu.break_armed
+                        let keep_pc = emu.cpu.break_pc
+                        let (ds, ttl) = load_game_into_emu(mut emu, games.view_of(), idx)?
+                        active_disks = move ds
+                        active_disk_idx = 0u64
+                        active_title = ttl
+                        emu_live = true
+                        emu.cpu.trace_pcs = true
+                        emu.cpu.break_armed = keep_break
+                        emu.cpu.break_pc = keep_pc
+                        emu.wb_set_host(false)
+                        mount_df0_into_os(mut os, mut emu)
+                        screen_mode = 1u8
+                    },
+                    .FlipScreen => {
+                        emu_live = true
+                        screen_mode = 1u8
+                    },
+                    .StopA1200 => {
+                        emu.bus.floppy.eject(0u64)
+                        emu.bus.floppy.eject(1u64)
+                        emu = create_emu_for_rom(rom_mode)?
+                        emu.cpu.trace_pcs = true
+                        emu_live = false
+                        screen_mode = 0u8
+                        active_game_idx = 255u8
+                        active_title = "Bloodstart 0.1"
+                        os.vfs.clear_volume("DF0:")
+                        os.refresh_desktop_icons()
+                    },
+                    .LoadPath(path) => {
+                        emu.wb_set_host(true)
+                        if emu.dos_run_path(path.clone()) {
+                            emu_live = true
+                            os.set_status("Started ${path}")
+                        } else {
+                            os.set_status("Cannot LoadSeg ${path}")
+                        }
+                    },
+                    .Close68k(win) => {
+                        emu.wb_send_close(win)
+                    },
+                    _ => {},
+                }
+            }
+            if emu_live && !dbg_paused {
+                emu.set_mouse(0i32, 0i32, false, false)
+                emu.cpu.break_hit = false
+                emu.run_frame()
+                if emu.cpu.break_hit { dbg_paused = true }
+                let samples = emu.mix_audio()
+                if !os.muted {
+                    Host.queue_audio(samples.view_of())
+                }
+                sync_bloodbench_68k(mut os, mut emu)
+            }
+            os.render()
+            host_ctl_publish_pointer(mx, my, 0i32)
+            host_ctl_set_inspect_json(harness_inspect_os_json(os, os.tick))
+            host_present_fb(os.fb.view_of(), amigabos.OS_W.to_u32(), amigabos.OS_H.to_u32())
+            Host.pace_50hz()
+        } else {
+            // Live Emulated A1200 Screen (68020 + AGA + Paula)
+            // Esc / F9: flip back to amigabos | F5 / F6: swap multi-disk floppies | F10: toggle Bloodstart/Kick3.1 | Tab: fast-forward
+            if (host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV)) && active_disks.len() > 1u64 {
+                if host_flag(flags, HOST_DISK_NEXT) {
+                    active_disk_idx = (active_disk_idx + 1u64) % active_disks.len()
+                } else if active_disk_idx == 0u64 {
+                    active_disk_idx = active_disks.len() - 1u64
+                } else {
+                    active_disk_idx = active_disk_idx - 1u64
+                }
+                let _ = load_disk_unit(mut emu, 0u64, active_disks[active_disk_idx].clone())?
+                std.sys.Stdio.eprintln("swapped DF0 -> ${active_title} disk ${active_disk_idx + 1u64}/${active_disks.len()} (${active_disks[active_disk_idx]})")
+            }
+
+            loop {
+                let code = Host.key_pop()
+                if code < 0i32 { break }
+                let raw = code.to_u8()
+                let up = (raw & 0x80u8) != 0u8
+                let key = raw & 0x7Fu8
+                if key == 0x60u8 || key == 0x61u8 {
+                    shift = !up
+                } else if !up && key == 0x58u8 && shift {
+                    emu.bus.floppy.eject(0u64)
+                    emu.bus.floppy.eject(1u64)
+                    emu = create_emu_for_rom(rom_mode)?
+                    emu.cpu.trace_pcs = true
+                    emu_live = false
+                    screen_mode = 0u8
+                    active_game_idx = 255u8
+                    active_title = "Bloodstart 0.1"
+                } else if !up && (key == 0x45u8 || key == 0x58u8) {
+                    emu.set_mouse(0i32, 0i32, false, false)
+                    screen_mode = 0u8
+                } else if !up && key == 0x59u8 {
+                    // F10: quick A/B toggle between Bloodstart 0.1 and Kickstart 3.1
+                    rom_mode = if rom_mode == amigabos.ROM_BLOODSTART { amigabos.ROM_KICK31 } else { amigabos.ROM_BLOODSTART }
+                    os.rom_id = rom_mode
+                    emu = create_emu_for_rom(rom_mode)?
+                    let (ds, ttl) = load_game_into_emu(mut emu, games.view_of(), active_game_idx)?
+                    active_disks = move ds
+                    active_disk_idx = 0u64
+                    active_title = ttl
+                } else {
+                    emu.push_key(raw)
+                }
+            }
+
+            emu.set_joy1(Host.joy1_dat().to_u16(), Host.joy1_fire() != 0i32)
+            let pending_dx = dx
+            let pending_dy = dy
+            if host_flag(flags, HOST_FF) || Host.fast_forward() != 0i32 {
+                emu.run_frame()
+                emu.run_frame()
+            }
+            let agent_cmd = host_ctl_take_cmd()
+            if agent_cmd.len() > 0u64 {
+                let handled = handle_agent_cmd(agent_cmd, mut os, mut emu, dbg_paused)
+                host_ctl_reply(handled.0)
+                dbg_paused = handled.1
+            }
+            let burst = if emu.bus.floppy.drive[0u64].motor { 8u32 } else { 1u32 }
+            let step = 0u32
+            while step < burst && !dbg_paused {
+                let cdx = if pending_dx > 127i32 { 127i32 } else if pending_dx < -127i32 { -127i32 } else { pending_dx }
+                let cdy = if pending_dy > 127i32 { 127i32 } else if pending_dy < -127i32 { -127i32 } else { pending_dy }
+                emu.set_mouse(cdx, cdy, lmb, rmb)
+                pending_dx = pending_dx - cdx
+                pending_dy = pending_dy - cdy
+                emu.cpu.break_hit = false
+                emu.run_frame()
+                if emu.cpu.break_hit { dbg_paused = true }
+                step = step + 1u32
+            }
+            let samples = emu.mix_audio()
+            if !os.muted {
+                Host.queue_audio(samples.view_of())
+            }
+            host_ctl_publish_pointer(0i32, 0i32, 1i32)
+            host_ctl_set_inspect_json(harness_inspect_json(emu, samples.view_of()))
+            host_present_fb(emu.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
+            if Host.fast_forward() == 0i32 {
+                Host.pace_50hz()
+            }
+        }
+
+        prev_lmb = lmb
+        prev_rmb = rmb
+    }
+    host_close()
+    0u8
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        provide { Host } {
+            let args = std.os.args()
+            let rom_path = ""
+            let frames = 0u64
+            let ppm_path = "/tmp/amiblood.ppm"
+            let trace = 0u64
+            let disk_path = ""
+            let hdf_path = ""
+            let headless = false
+            let wb_mode = false
+            let bloodstart_mode = false
+            let log_unimpl = false
+            let trace_calls = false
+            let inspect_end = false
+            let dump_display_path = ""
+            let script_path = ""
+            let script_inline = ""
+            let record_frames = 0u64
+            let record_path = ""
+            let i = 0u64
+            while i < args.len() {
+                let a = args[i].clone()
+                if a == "--os" {
+                    wb_mode = false
+                    bloodstart_mode = false
+                    i = i + 1u64
+                } else if a == "--wb" {
+                    wb_mode = true
+                    i = i + 1u64
+                } else if a == "--bloodstart" {
+                    bloodstart_mode = true
+                    i = i + 1u64
+                } else if a == "--log-unimpl" {
+                    log_unimpl = true
+                    bloodstart_mode = true
+                    i = i + 1u64
+                } else if a == "--trace-calls" {
+                    trace_calls = true
+                    bloodstart_mode = true
+                    i = i + 1u64
+                } else if a == "--hdf" {
+                    wb_mode = true
+                    if i + 1u64 < args.len() {
+                        hdf_path = args[i + 1u64].clone()
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else if a == "--adf" || a == "--disk" {
+                    if i + 1u64 < args.len() {
+                        disk_path = args[i + 1u64].clone()
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else if a == "--inspect" {
+                    inspect_end = true
+                    headless = true
+                    i = i + 1u64
+                } else if a == "--dump-display" {
+                    headless = true
+                    if i + 1u64 < args.len() {
+                        dump_display_path = args[i + 1u64].clone()
+                        i = i + 2u64
+                    } else {
+                        dump_display_path = "/tmp/amiblood-display"
+                        i = i + 1u64
+                    }
+                } else if a == "--script" {
+                    headless = true
+                    if i + 1u64 < args.len() {
+                        script_path = args[i + 1u64].clone()
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else if a == "--script-inline" {
+                    headless = true
+                    if i + 1u64 < args.len() {
+                        script_inline = args[i + 1u64].clone()
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else if a == "--record" {
+                    headless = true
+                    if i + 2u64 < args.len() {
+                        record_frames = parse_u64_or(args[i + 1u64].clone(), 0u64)
+                        record_path = args[i + 2u64].clone()
+                        i = i + 3u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else if a == "--trace" {
+                    if i + 1u64 < args.len() {
+                        trace = parse_u64_or(args[i + 1u64].clone(), 0u64)
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else if a.ends_with(".adf") || a.ends_with(".ADF") || a.ends_with(".zip") {
+                    disk_path = a
+                    wb_mode = true
+                    i = i + 1u64
+                } else if (try { std.num.parse_u64(a.clone())? } catch { _ => 0u64 }) != 0u64 || a == "0" {
+                    frames = parse_u64_or(a, 0u64)
+                    headless = true
+                    if i + 1u64 < args.len() && args[i + 1u64].ends_with(".ppm") {
+                        ppm_path = args[i + 1u64].clone()
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else {
+                    rom_path = a
+                    wb_mode = true
+                    i = i + 1u64
+                }
+            }
+
+            // 1. Direct Bloodstart 0.1 mode (100% pure Blood ROM!)
+            if bloodstart_mode {
+                let machine = amiga_core.Amiga.new_bloodstart()
+                if disk_path.len() > 0u64 {
+                    let _ = load_disk(mut machine, disk_path)?
+                }
+                machine.reset()
+                if headless {
+                    let disks = Vec.new<str>()
+                    if disk_path.len() > 0u64 {
+                        disks.push(disk_path.clone())
+                    }
+                    return run_machine_harness(mut machine, move disks, frames, ppm_path, script_path, script_inline, record_frames, record_path, inspect_end, log_unimpl, dump_display_path, trace_calls)?
+                }
+                let empty_games: Vec<GameDisk> = []
+                machine.cpu.trace_pcs = true
+                let rc = run_window(mut machine, empty_games)?
+                if log_unimpl {
+                    log_bloodstart_unimpl(machine)
+                }
+                return rc
+            }
+
+            // 2. Default: 100% Pure Blood Bloodbench 0.1 desktop + live A1200 screen-flip!
+            if !wb_mode {
+                if headless {
+                    return run_os_harness(script_path, script_inline, frames, ppm_path, record_frames, record_path, inspect_end)?
+                }
+                return run_amigabos_window()?
+            }
+
+            // 3. Classic Kickstart 3.1 + Workbench.hdf / ADF mode (`--wb` or explicit ROM/ADF)
+            if rom_path.len() == 0u64 {
+                rom_path = DEFAULT_KICK31
+            }
+            if !std.sys.Fs.exists(rom_path)? {
+                let internal_rom = std.path.join("/mnt/internal/Software/Amiga/ksroms", rom_path)
+                if std.sys.Fs.exists(internal_rom)? {
+                    rom_path = internal_rom
+                }
+            }
+            if !std.sys.Fs.exists(rom_path)? {
+                std.sys.Stdio.eprintln("ROM not found: $rom_path")
+                return 1u8
+            }
+
+            let rom = std.sys.Fs.read(rom_path)?
+            std.sys.Stdio.eprintln("loaded ROM $rom_path (${rom.len()} bytes)")
+            let machine = amiga_core.Amiga.new(move rom)
+            machine.trace_every = trace
+            let games = scan_games()?
+            let use_hdf = if hdf_path.len() > 0u64 { hdf_path } else { INTERNAL_HDF }
+            let hdf_ok = attach_hdf(mut machine, use_hdf)?
+            if disk_path.len() == 0u64 && !hdf_ok {
+                disk_path = "/mnt/internal/Software/Amiga/WB31/wbench31.adf"
+            }
+            if disk_path.len() > 0u64 {
+                let _ = load_disk(mut machine, disk_path)?
+            }
+            if disk_path == "/mnt/internal/Software/Amiga/WB31/wbench31.adf" || disk_path.ends_with("wbench31.adf") {
+                let _ = write_games_adf(games.view_of())?
+                let _ = mount_games_disk(mut machine)?
+            }
+            machine.reset()
+
+            if headless {
+                let disks = playlist_from_games(games.view_of())
+                if frames == 0u64 && record_frames == 0u64 && script_path.len() == 0u64 && script_inline.len() == 0u64 {
+                    frames = 180u64
+                }
+                return run_machine_harness(mut machine, move disks, frames, ppm_path, script_path, script_inline, record_frames, record_path, inspect_end, false, dump_display_path, false)?
+            }
+            machine.cpu.trace_pcs = true
+            run_window(mut machine, games)?
+        }
+    }
+}

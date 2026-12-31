@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Live and headless control wrapper for the amiblood emulator."""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+
+def sock_candidates() -> list[str]:
+    env = os.environ.get("AMIBLOOD_CTL", "").strip()
+    if env:
+        return [env]
+    return ["/tmp/amiblood.ctl", "/tmp/amiblood.sock"]
+
+
+def connect_socket() -> socket.socket:
+    last_err: Exception | None = None
+    for path in sock_candidates():
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(path)
+            return sock
+        except OSError as exc:
+            last_err = exc
+            sock.close()
+    raise SystemExit(f"amiblood-ctl: cannot connect ({last_err})")
+
+
+def send_cmd(cmd: str, timeout: float = 120.0) -> str:
+    sock = connect_socket()
+    sock.settimeout(timeout)
+    try:
+        sock.sendall((cmd.rstrip() + "\n").encode("utf-8"))
+        chunks: list[bytes] = []
+        while True:
+            piece = sock.recv(4096)
+            if not piece:
+                break
+            chunks.append(piece)
+            if b"\n" in piece:
+                break
+        return b"".join(chunks).decode("utf-8", "replace").strip()
+    finally:
+        sock.close()
+
+
+def find_amiblood() -> str:
+    env = os.environ.get("AMIBLOOD", "").strip()
+    if env:
+        return env
+    here = Path(__file__).resolve().parent.parent
+    for cand in (Path.cwd() / "amiblood", here / "amiblood", Path.cwd() / "blood-amiga"):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return "amiblood"
+
+
+def ppm_to_png(src: str, dst: str) -> None:
+    subprocess.check_call(
+        ["ffmpeg", "-y", "-i", src, dst],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def usage() -> int:
+    sys.stderr.write(
+        "usage:\n"
+        "  amiblood-ctl send <cmd...>\n"
+        "    pointer | goto X Y | open NAME | regs | mem ADDR LEN\n"
+        "    find ADDR LEN HEXBYTES | finds ADDR LEN TEXT | disasm [ADDR] [N]\n"
+        "    break ADDR | break off | cont | istep [N] | trace\n"
+        "    pause | watch ADDR [LEN] | watch off | watch list\n"
+        "  amiblood-ctl inspect\n"
+        "  amiblood-ctl shot <out.png|out.ppm>\n"
+        "  amiblood-ctl record <frames> <out.mp4>\n"
+        "  amiblood-ctl run-script <script> [amiblood args...]\n"
+    )
+    return 2
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        return usage()
+    op = argv[1]
+    if op == "send":
+        if len(argv) < 3:
+            return usage()
+        reply = send_cmd(" ".join(argv[2:]))
+        print(reply)
+        return 0 if reply.startswith("ok") or reply.startswith("{") else 1
+    if op == "inspect":
+        print(send_cmd("inspect"))
+        return 0
+    if op == "shot":
+        if len(argv) < 3:
+            return usage()
+        out = argv[2]
+        ppm = out if out.endswith(".ppm") else "/tmp/amiblood-ctl-shot.ppm"
+        reply = send_cmd(f"shot {ppm}")
+        if not reply.startswith("ok"):
+            print(reply)
+            return 1
+        if out.endswith(".png") or out.endswith(".PNG"):
+            ppm_to_png(ppm, out)
+        print(f"ok shot {out}")
+        return 0
+    if op == "record":
+        if len(argv) < 4:
+            return usage()
+        frames = argv[2]
+        out = argv[3]
+        reply = send_cmd(f"record {frames} {out}", timeout=max(120.0, float(frames) * 0.5 + 30.0))
+        print(reply)
+        return 0 if reply.startswith("ok") else 1
+    if op == "run-script":
+        if len(argv) < 3:
+            return usage()
+        script = argv[2]
+        extra = argv[3:]
+        binary = find_amiblood()
+        cmd = [binary, "--script", script, *extra]
+        return subprocess.call(cmd)
+    return usage()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

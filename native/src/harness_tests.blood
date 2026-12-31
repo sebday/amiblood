@@ -1,0 +1,153 @@
+namespace amiga
+
+test "harness parser ignores comments and blank lines" {
+    let cmds = harness_parse_script("# boot\n\nwait 12\ninspect\n")?
+    assert cmds.len() == 2u64
+    assert cmds[0u64].op is .Wait(12u64)
+    assert cmds[1u64].op is .Inspect
+}
+
+test "harness parser reads click mouse record and asserts" {
+    let cmds = harness_parse_script("mouse -3 4\nclick lmb\ndblclick rmb\nrecord 8 /tmp/x.mp4\nassert-nonblack 10\nassert-audio 0.01\nassert-no-unimpl\n")?
+    assert cmds.len() == 7u64
+    assert cmds[0u64].op is .Mouse(-3i32, 4i32)
+    assert cmds[1u64].op is .Click(0u8)
+    assert cmds[2u64].op is .DblClick(1u8)
+    assert cmds[3u64].op is .Record(8u64)
+    assert cmds[3u64].path == "/tmp/x.mp4"
+    assert cmds[4u64].op is .AssertNonblack
+    assert cmds[4u64].thresh == 10.0
+    assert cmds[6u64].op is .AssertNoUnimpl
+}
+
+test "harness parser accepts inline semicolon commands" {
+    let cmds = harness_parse_script("wait 2; inspect; shot /tmp/a.ppm")?
+    assert cmds.len() == 3u64
+    assert cmds[2u64].op is .Shot
+    assert cmds[2u64].path == "/tmp/a.ppm"
+}
+
+test "harness parser accepts dump-display" {
+    let cmds = harness_parse_script("wait 4; dump-display /tmp/display")?
+    assert cmds.len() == 2u64
+    assert cmds[1u64].op is .DumpDisplay
+    assert cmds[1u64].path == "/tmp/display"
+}
+
+test "bloodbench inspect lists the pointer and desktop icons" {
+    let os = amigabos.AmigaBos.new()
+    os.icons.push(amigabos.DeskIcon {
+        x: 152i32, y: 112i32, kind: amigabos.ICON_GAME, label: "Deluxe Galaga",
+        volume: "", app_id: amigabos.APP_ADF_BASE + 2u8, selected: false,
+    })
+    os.on_pointer_move(168i32, 124i32)
+    let json = harness_inspect_os_json(os, 3u64)
+    assert json.contains("\"mode\":\"bloodbench\"")
+    assert json.contains("\"x\":168")
+    assert json.contains("\"y\":124")
+    assert json.contains("Deluxe Galaga")
+    assert os.open_named("deluxe galaga")
+}
+
+test "harness fnv hash is stable and changes with pixels" {
+    let a = Vec.filled<u32>(4u64, 0xFF000000u32)
+    let b = Vec.filled<u32>(4u64, 0xFF000000u32)
+    b[2u64] = 0xFF112233u32
+    let ha = harness_fb_hash(a.view_of())
+    let hb = harness_fb_hash(a.view_of())
+    let hc = harness_fb_hash(b.view_of())
+    assert ha == hb
+    assert ha != hc
+}
+
+test "harness non black percent counts lit pixels" {
+    let fb = Vec.filled<u32>(10u64, 0xFF000000u32)
+    fb[0u64] = 0xFFFFFFFFu32
+    fb[1u64] = 0xFF010000u32
+    let pct = harness_non_black_pct(fb.view_of())
+    assert pct > 19.9
+    assert pct < 20.1
+}
+
+test "harness audio rms and peak of a square wave" {
+    let samples = Vec.filled<i16>(8u64, 0i16)
+    samples[0u64] = 16384i16
+    samples[1u64] = -16384i16
+    samples[2u64] = 16384i16
+    samples[3u64] = -16384i16
+    samples[4u64] = 16384i16
+    samples[5u64] = -16384i16
+    samples[6u64] = 16384i16
+    samples[7u64] = -16384i16
+    let peak = harness_audio_peak(samples.view_of())
+    let rms = harness_audio_rms(samples.view_of())
+    assert peak == 16384u32
+    assert rms > 0.49
+    assert rms < 0.51
+}
+
+test "harness inspect json contains required telemetry keys" {
+    let rom = Vec.filled<u8>(65536u64, 0u8)
+    rom[1u64] = 0x01u8
+    rom[5u64] = 0xF8u8
+    rom[7u64] = 0x08u8
+    rom[8u64] = 0x60u8
+    rom[9u64] = 0xFEu8
+    let m = amiga_core.Amiga.new(move rom)
+    m.reset()
+    m.cpu.trace_pcs = true
+    m.run_frames(1u64)
+    let audio = m.mix_audio()
+    let json = harness_inspect_json(m, audio.view_of())
+    assert json.contains("\"frame\":")
+    assert json.contains("\"cpu\":")
+    assert json.contains("\"recent_pcs\":")
+    assert json.contains("\"linef_pc\":")
+    assert json.contains("\"last_exc_pc\":")
+    assert json.contains("\"video\":")
+    assert json.contains("\"fb_hash\":")
+    assert json.contains("\"drives\":")
+    assert json.contains("\"audio\":")
+    assert json.contains("\"bloodstart\":")
+    assert json.contains("\"non_black_pct\":")
+    assert json.contains("\"irq\":")
+    assert json.contains("\"pending_ipl\":")
+    assert json.contains("\"bplpt\":")
+    assert json.contains("\"disable_cnt\":")
+    assert json.contains("\"irq_servers\":")
+}
+
+test "harness ascii maps letters digits space and return" {
+    let a = harness_ascii_raw(97u8)
+    let ua = harness_ascii_raw(65u8)
+    let one = harness_ascii_raw(49u8)
+    let sp = harness_ascii_raw(32u8)
+    let ret = harness_ascii_raw(13u8)
+    assert a.0 == 0x20u8
+    assert !a.1
+    assert ua.0 == 0x20u8
+    assert ua.1
+    assert one.0 == 0x01u8
+    assert sp.0 == 0x40u8
+    assert ret.0 == 0x44u8
+}
+
+test "harness hex helpers emit 0x prefixes" {
+    assert harness_hex16(0x4200u16) == "0x4200"
+    assert harness_hex32(0x00F800D4u32) == "0x00F800D4"
+    assert harness_hex64(1u64) == "0x0000000000000001"
+}
+
+test "harness rgb and pcm pack little endian frames" {
+    let fb = Vec.filled<u32>(1u64, 0xFF112233u32)
+    let rgb = harness_rgb_bytes(fb.view_of())
+    assert rgb.len() == 3u64
+    assert rgb[0u64] == 0x11u8
+    assert rgb[1u64] == 0x22u8
+    assert rgb[2u64] == 0x33u8
+    let pcm_in = Vec.filled<i16>(1u64, 0x0201i16)
+    let pcm = harness_pcm_bytes(pcm_in.view_of())
+    assert pcm.len() == 2u64
+    assert pcm[0u64] == 0x01u8
+    assert pcm[1u64] == 0x02u8
+}

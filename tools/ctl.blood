@@ -1,0 +1,71 @@
+namespace amiblood.ctl
+
+// Send one control command to the running emulator.
+
+fn sock_path() -> str needs { std.sys.Env } {
+    let got = std.sys.Env.var("AMIBLOOD_CTL")
+    if got is .Some(path) {
+        if path.len() > 0u64 {
+            return path
+        }
+    }
+    "/tmp/amiblood.sock"
+}
+
+fn send_cmd(cmd: str) -> str needs { std.sys.Env, std.sys.Unix, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let fd = std.sys.Unix.connect(sock_path())?
+    defer std.sys.Fs.close_quiet(move fd)
+    let line = "${cmd}\n"
+    let raw = std.bytes.of_str(line)
+    std.sys.Fs.write_all(fd, raw.view_of())?
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Fs.read_some(fd, mut chunk)?
+        if n == 0u64 {
+            break
+        }
+        let view = chunk.view_of()
+        let i = 0u64
+        while i < view.len() {
+            buf.push_byte(view[i])
+            i = i + 1u64
+        }
+        if buf.view_of().len() > 0u64 {
+            let text = buf.to_str()?
+            if text.contains("\n") {
+                break
+            }
+        }
+    }
+    let text = buf.to_str()?
+    text.trim()
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Unix, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args()
+    if args.len() < 1u64 {
+        std.sys.Stdio.eprintln("usage: ctl COMMAND...")
+        return 2u8
+    }
+    let cmd = args[0u64].clone()
+    let i = 1u64
+    while i < args.len() {
+        cmd = "${cmd} ${args[i]}"
+        i = i + 1u64
+    }
+    try {
+        let reply = send_cmd(cmd)?
+        std.sys.Stdio.write_out("${reply}\n")?
+        if reply.starts_with("ok") { 0u8 } else { 1u8 }
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("ctl: $path")
+            1u8
+        },
+        std.Malformed => {
+            std.sys.Stdio.eprintln("ctl: bad reply")
+            1u8
+        },
+    }
+}

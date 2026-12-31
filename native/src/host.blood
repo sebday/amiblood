@@ -1,0 +1,221 @@
+namespace amiga
+
+// SDL2 + OpenGL 3.3 host. C symbols live in `c/host.c`.
+//
+// Call `Host.poll` once per frame, then read mouse / joystick / keys.
+// `Host.present` uploads a packed `0xAARRGGBB` framebuffer (`640x256`, or `640x512` later).
+//
+// Host keys are consumed in C and never queued as Amiga keys:
+//   F2  cycle shaders (Sharp, 1084S CRT)
+//   F5  disk next pulse (`HOST_DISK_NEXT`)
+//   F6  disk prev pulse (`HOST_DISK_PREV`)
+//   F7  save-state pulse (`HOST_SAVE`)
+//   F8  load-state pulse (`HOST_LOAD`)
+//   F11 toggle fullscreen
+//   F12 toggle HUD
+//   Tab hold = fast-forward (`HOST_FF`)
+//
+// Keyboard mapping (SDL scancode -> Amiga raw code). Key-up is `code | 0x80`.
+// Letters and digits are positional (USB scancode), matching an Amiga QWERTY layout.
+//
+//   ` / ~          0x00     1..0            0x01..0x0A
+//   -              0x0B     =               0x0C     \  0x0D
+//   QWERTY row     0x10..0x1B ([ 0x1A, ] 0x1B)
+//   ASDF row       0x20..0x2A (; 0x29, ' 0x2A, ISO # 0x2B)
+//   ZXCV row       0x31..0x3A (, 0x38, . 0x39, / 0x3A, ISO < 0x30)
+//   Space 0x40  Backspace 0x41  Return 0x44  Esc 0x45  Del 0x46
+//   Cursors Up/Down/Right/Left  0x4C 0x4D 0x4E 0x4F
+//   F1 0x50  F3 0x52  F4 0x53  F9 0x58  F10 0x59
+//   Keypad 0..9 . Enter - ( ) / * + as Amiga keypad codes
+//   LShift 0x60  RShift 0x61  Caps 0x62  Ctrl 0x63
+//   LAlt 0x64  RAlt 0x65  LAmiga (LGUI) 0x66  RAmiga (RGUI/Menu) 0x67
+//   Insert -> Help 0x5F
+//   Tab is host fast-forward and is not sent to the Amiga.
+//
+// Agent control: the host listens on `/tmp/amiblood.sock` (or `AMIBLOOD_CTL`).
+// `/tmp/amiblood.ctl` is also bound when the default socket path is used.
+// Send newline commands such as `mouse 8 0`, `goto 120 80`, `click left`,
+// `dblclick lmb`, `down left`, `up left`, `type hello`, `tap 0x44`, `joy fire on`,
+// `shot /tmp/x.ppm`, `step 10`, `wait-change 200`, `record 50 /tmp/clip.mp4`, `inspect`.
+// `AMIBLOOD_LIVE=1` also writes `/tmp/amiblood-live.ppm` every frame.
+// `lock` / `AMIBLOOD_AGENT=1` ignores the host mouse and keyboard so injected input stays stable.
+// A click in the window while locked hands the mouse and keyboard back to the host.
+//
+// Joystick: arrows + Ctrl, or the first SDL game controller, feed port 2.
+// `Host.joy1` bits: 0 up, 1 down, 2 left, 3 right, 4 fire.
+// `Host.joy1_dat` is the JOY1DAT word for that state.
+// Mouse: relative dx/dy since the last poll; buttons bit0 left, bit1 right, bit2 middle.
+// Wheel: `Host.mouse_wheel()` is the accumulated SDL `event.wheel.y` since the last poll
+// (`> 0` = scroll up). Bloodbench applies it only in Enhanced mode.
+// Left button is CIA-A `/FIR0`; right button is POTGOR bit 10 (`potgor_rmb`).
+
+pub const HOST_QUIT: u32 = 0x0001u32
+pub const HOST_FF: u32 = 0x0002u32
+pub const HOST_DISK_NEXT: u32 = 0x0004u32
+pub const HOST_DISK_PREV: u32 = 0x0008u32
+pub const HOST_SAVE: u32 = 0x0010u32
+pub const HOST_LOAD: u32 = 0x0020u32
+pub const HOST_HUD: u32 = 0x0040u32
+pub const HOST_FULLSCREEN: u32 = 0x0080u32
+pub const HOST_SHADER: u32 = 0x0100u32
+
+pub const HOST_MB_LEFT: u32 = 0x0001u32
+pub const HOST_MB_RIGHT: u32 = 0x0002u32
+pub const HOST_MB_MIDDLE: u32 = 0x0004u32
+
+pub const HOST_JOY_UP: u32 = 0x0001u32
+pub const HOST_JOY_DOWN: u32 = 0x0002u32
+pub const HOST_JOY_LEFT: u32 = 0x0004u32
+pub const HOST_JOY_RIGHT: u32 = 0x0008u32
+pub const HOST_JOY_FIRE: u32 = 0x0010u32
+
+pub const HOST_SHADER_SHARP: i32 = 0i32
+pub const HOST_SHADER_CRT: i32 = 1i32
+
+extern service Host {
+    fn init() -> i32 = "host_init"
+    fn shutdown() = "host_shutdown"
+    fn present(fb: [u32], w: u32, h: u32) = "host_present"
+    fn poll() -> u32 = "host_poll"
+    fn shader_next() -> i32 = "host_shader_next"
+    fn shader_index() -> i32 = "host_shader_index"
+    fn should_quit() -> i32 = "host_should_quit"
+    fn delay_ms(ms: u32) = "host_delay_ms"
+    fn ticks() -> u32 = "host_ticks"
+    fn pace_50hz() = "host_pace_50hz"
+    fn set_title(title: std.ffi.CStr) = "host_set_title"
+    fn mouse_dx() -> i32 = "host_mouse_dx"
+    fn mouse_dy() -> i32 = "host_mouse_dy"
+    fn mouse_wheel() -> i32 = "host_mouse_wheel"
+    fn mouse_buttons() -> u32 = "host_mouse_buttons"
+    fn joy1() -> u32 = "host_joy1"
+    fn joy1_dat() -> u32 = "host_joy1_dat"
+    fn joy1_fire() -> i32 = "host_joy1_fire"
+    fn key_pop() -> i32 = "host_key_pop"
+    fn flags() -> u32 = "host_flags"
+    fn fast_forward() -> i32 = "host_fast_forward"
+    fn queue_audio(samples: [i16]) = "host_queue_audio"
+    fn ctl_set_inspect(json: [u8]) = "host_ctl_set_inspect"
+    fn ctl_set_pointer(x: i32, y: i32, mode: i32) = "host_ctl_set_pointer"
+    fn ctl_locked() -> i32 = "host_ctl_locked"
+    fn ctl_goto_pending() -> i32 = "host_ctl_goto_pending"
+    fn ctl_goto_x() -> i32 = "host_ctl_goto_x"
+    fn ctl_goto_y() -> i32 = "host_ctl_goto_y"
+    fn ctl_goto_clear() = "host_ctl_goto_clear"
+    fn ctl_cmd_pending() -> i32 = "host_ctl_cmd_pending"
+    fn ctl_cmd_len() -> i32 = "host_ctl_cmd_len"
+    fn ctl_cmd_byte(i: i32) -> i32 = "host_ctl_cmd_byte"
+    fn ctl_reply_text(text: [u8]) = "host_ctl_reply_text"
+}
+
+// Open the SDL2 / OpenGL window. Returns 0 on success, -1 on failure.
+pub fn host_open() -> i32 needs { Host } {
+    Host.init()
+}
+
+pub fn host_close() needs { Host } {
+    Host.shutdown()
+}
+
+// Upload `fb` (`w * h` pixels of `0xAARRGGBB`) and swap.
+pub fn host_present_fb(fb: [u32], w: u32, h: u32) needs { Host } {
+    Host.present(fb, w, h)
+}
+
+// Pump SDL events. Returns the packed `HOST_*` flag word.
+pub fn host_pump() -> u32 needs { Host } {
+    Host.poll()
+}
+
+pub fn host_flag(bits: u32, mask: u32) -> bool {
+    (bits & mask) != 0u32
+}
+
+// Drain one queued Amiga raw scancode, or `.None` when the queue is empty.
+pub fn host_next_key() -> Option<u8> needs { Host } {
+    let code = Host.key_pop()
+    if code < 0i32 {
+        Option.None
+    } else {
+        Option.Some(code.to_u8())
+    }
+}
+
+pub fn host_set_title_cstr(title: std.ffi.CStr) needs { Host } {
+    Host.set_title(title)
+}
+
+pub fn host_set_default_title() needs { Host } {
+    Host.set_title(c"Amiblood")
+}
+
+// Apply this frame's mouse delta to Denise counters and CIA / POTGOR buttons.
+@overflow(wrap)
+pub fn host_apply_mouse(mut custom: amiga_core.Custom, mut cia_a: amiga_core.Cia) needs { Host } {
+    let dx = Host.mouse_dx()
+    let dy = Host.mouse_dy()
+    // Intuition reads JOY0DAT as signed 8-bit deltas, so keep each sample inside -127..127.
+    let cdx = if dx > 127i32 { 127i32 } else if dx < -127i32 { -127i32 } else { dx }
+    let cdy = if dy > 127i32 { 127i32 } else if dy < -127i32 { -127i32 } else { dy }
+    custom.mouse_x = ((custom.mouse_x.to_i32() + cdx) & 0xFFi32).to_u8()
+    custom.mouse_y = ((custom.mouse_y.to_i32() + cdy) & 0xFFi32).to_u8()
+    let btn = Host.mouse_buttons()
+    cia_a.fire0 = (btn & HOST_MB_LEFT) != 0u32
+    custom.potgor_rmb = (btn & HOST_MB_RIGHT) != 0u32
+}
+
+// Apply port-2 joystick / arrow+Ctrl / gamepad to JOY1DAT and CIA-A `/FIR1`.
+pub fn host_apply_joy1(mut custom: amiga_core.Custom, mut cia_a: amiga_core.Cia) needs { Host } {
+    custom.joy1_state = Host.joy1_dat().to_u16()
+    cia_a.fire1 = Host.joy1_fire() != 0i32
+}
+
+// Push queued Amiga raw keys into CIA-A `key_queue`.
+pub fn host_apply_keys(mut cia_a: amiga_core.Cia) needs { Host } {
+    loop {
+        let code = Host.key_pop()
+        if code < 0i32 {
+            break
+        }
+        cia_a.key_queue.push(code.to_u8())
+    }
+}
+
+// Publish the latest inspect JSON so a live `inspect` socket command can reply.
+pub fn host_ctl_set_inspect_json(json: str) needs { Host } {
+    let raw = std.bytes.of_str(json)
+    Host.ctl_set_inspect(raw.view_of())
+}
+
+pub fn host_ctl_publish_pointer(x: i32, y: i32, mode: i32) needs { Host } {
+    Host.ctl_set_pointer(x, y, mode)
+}
+
+pub fn host_ctl_agent_locked() -> bool needs { Host } {
+    Host.ctl_locked() != 0i32
+}
+
+pub fn host_ctl_take_goto() -> Option<(i32, i32)> needs { Host } {
+    if Host.ctl_goto_pending() == 0i32 { return .None }
+    let x = Host.ctl_goto_x()
+    let y = Host.ctl_goto_y()
+    Host.ctl_goto_clear()
+    .Some((x, y))
+}
+
+pub fn host_ctl_take_cmd() -> str needs { Host } {
+    if Host.ctl_cmd_pending() == 0i32 { return "" }
+    let out = std.bytes.Bytes.new()
+    let n = Host.ctl_cmd_len()
+    let i = 0i32
+    while i < n {
+        out.push_byte(Host.ctl_cmd_byte(i).to_u8())
+        i += 1i32
+    }
+    try { out.to_str()? } catch { std.Malformed => "" }
+}
+
+pub fn host_ctl_reply(text: str) needs { Host } {
+    let raw = std.bytes.of_str(text)
+    Host.ctl_reply_text(raw.view_of())
+}

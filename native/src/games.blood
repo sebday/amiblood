@@ -1,0 +1,403 @@
+namespace amiga
+
+// Workbench Games disk: one desktop icon per title in the internal games folder.
+// Double-clicking an icon runs a tiny tool that asks the emulator to insert
+// that game's boot floppy and reset.
+
+pub const GAMES_ADF: str = "/mnt/internal/Software/Amiga/games/Games.adf"
+pub const GAMES_BOOT: str = "/mnt/internal/Software/Amiga/games/.boot"
+pub const FLOPPY_LIB: str = "/home/seb/Downloads/FS-UAE Full Database +CDRoms7Z/AutoPlay/Docs/fs-uae/Floppies"
+pub const LAUNCH_MAGIC: u32 = 0x414D0000u32
+
+pub struct GameDisk {
+    pub title: str
+    pub disks: Vec<str>
+}
+
+@overflow(wrap)
+priv fn games_zip_u16(buf: [u8], at: u64) -> u16 {
+    buf[at].to_u16() | (buf[at + 1u64].to_u16() << 8u16)
+}
+
+@overflow(wrap)
+priv fn games_zip_u32(buf: [u8], at: u64) -> u32 {
+    buf[at].to_u32()
+        | (buf[at + 1u64].to_u32() << 8u32)
+        | (buf[at + 2u64].to_u32() << 16u32)
+        | (buf[at + 3u64].to_u32() << 24u32)
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < s.len() {
+        let c = s.byte(i)
+        if c >= 65u8 && c <= 90u8 {
+            out.push_byte(c + 32u8)
+        } else {
+            out.push_byte(c)
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed => s.clone() }
+}
+
+priv fn stem_of(name: str) -> str {
+    if name.ends_with(".zip") || name.ends_with(".ZIP") {
+        return name[0u64..name.len() - 4u64].clone()
+    }
+    if name.ends_with(".adf") || name.ends_with(".ADF") {
+        return name[0u64..name.len() - 4u64].clone()
+    }
+    name.clone()
+}
+
+priv fn skip_game_name(name: str) -> bool {
+    if name.len() == 0u64 || name.byte(0u64) == 46u8 {
+        return true
+    }
+    let low = lower_ascii(name)
+    low == "games.adf" || low == "games"
+}
+
+priv fn is_save_name(name: str) -> bool {
+    lower_ascii(name).contains("save")
+}
+
+priv fn adf_member_name(name: str) -> bool {
+    let low = lower_ascii(name)
+    if is_save_name(low) {
+        return false
+    }
+    low.ends_with(".adf") || low.ends_with("disk.1") || low.ends_with("disk.2") || low.ends_with("disk.3") || low.ends_with("disk.4")
+}
+
+// Pull every 880 KiB ADF out of a zip, in archive order.
+priv fn zip_adf_members(zip: [u8]) -> Vec<Vec<u8>> {
+    let out = Vec.new<Vec<u8>>()
+    let at = 0u64
+    while at + 30u64 <= zip.len() {
+        if zip[at] != 0x50u8 || zip[at + 1u64] != 0x4Bu8 || zip[at + 2u64] != 0x03u8 || zip[at + 3u64] != 0x04u8 {
+            if zip[at] == 0x50u8 && zip[at + 1u64] == 0x4Bu8 && zip[at + 2u64] == 0x01u8 && zip[at + 3u64] == 0x02u8 {
+                break
+            }
+            at = at + 1u64
+            continue
+        }
+        let method = games_zip_u16(zip, at + 8u64)
+        let comp = games_zip_u32(zip, at + 18u64).to_u64()
+        let uncomp = games_zip_u32(zip, at + 22u64).to_u64()
+        let namelen = games_zip_u16(zip, at + 26u64).to_u64()
+        let extralen = games_zip_u16(zip, at + 28u64).to_u64()
+        let name_at = at + 30u64
+        let data_at = name_at + namelen + extralen
+        if data_at + comp > zip.len() {
+            break
+        }
+        let name = zip_name(zip, name_at, namelen)
+        if uncomp == amiga_core.ADF_SIZE && adf_member_name(name) {
+            if method == 0u16 && comp == amiga_core.ADF_SIZE {
+                let adf = Vec.filled<u8>(amiga_core.ADF_SIZE, 0u8)
+                let i = 0u64
+                while i < amiga_core.ADF_SIZE {
+                    adf[i] = zip[data_at + i]
+                    i = i + 1u64
+                }
+                out.push(move adf)
+            } else if method == 8u16 {
+                let packed = zip_slice(zip, data_at, comp)
+                let inflated = try { std.compress.deflate.inflate_raw(packed.view_of(), amiga_core.ADF_SIZE)? } catch { std.compress.deflate.Error.Malformed => Vec.new<u8>(), std.compress.deflate.Error.Truncated => Vec.new<u8>(), std.compress.deflate.Error.OutputTooLarge => Vec.new<u8>(), std.compress.deflate.Error.ChecksumMismatch => Vec.new<u8>(), std.compress.deflate.Error.BlockLimit => Vec.new<u8>(), std.compress.deflate.Error.UnsupportedDictionary => Vec.new<u8>() }
+                if inflated.len() == amiga_core.ADF_SIZE {
+                    out.push(move inflated)
+                }
+            }
+        }
+        at = data_at + comp
+    }
+    out
+}
+
+priv fn zip_name(zip: [u8], at: u64, n: u64) -> str {
+    let s = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < n {
+        s.push_byte(zip[at + i])
+        i = i + 1u64
+    }
+    try { s.to_str()? } catch { std.Malformed => "disk" }
+}
+
+priv fn zip_slice(zip: [u8], at: u64, n: u64) -> Vec<u8> {
+    let out = Vec.filled<u8>(n, 0u8)
+    let i = 0u64
+    while i < n {
+        out[i] = zip[at + i]
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn cached_paths(title: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths = Vec.new<str>()
+    let i = 1u64
+    loop {
+        let name = "${title}-${i}.adf"
+        let path = std.path.join(GAMES_BOOT, name)
+        let got = read_adf_path(path)?
+        if got is .Some(_) {
+            paths.push(path)
+            i = i + 1u64
+        } else {
+            return paths
+        }
+    }
+}
+
+priv fn cache_disks(title: str, disks: Vec<Vec<u8>>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths = Vec.new<str>()
+    if disks.len() == 0u64 {
+        return cached_paths(title)?
+    }
+    std.sys.Fs.make_dir_all(GAMES_BOOT)?
+    let i = 0u64
+    while i < disks.len() {
+        let name = "${title}-${i + 1u64}.adf"
+        let path = std.path.join(GAMES_BOOT, name)
+        if !std.sys.Fs.exists(path)? {
+            std.sys.Fs.write(path, disks[i].clone())?
+        }
+        paths.push(path)
+        i = i + 1u64
+    }
+    paths
+}
+
+priv fn read_adf_path(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? {
+        return Option.None
+    }
+    let bytes = std.sys.Fs.read(path)?
+    if bytes.len() == amiga_core.ADF_SIZE {
+        Option.Some(move bytes)
+    } else {
+        Option.None
+    }
+}
+
+priv fn dir_boot_disks(dir: str) -> Vec<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found = Vec.new<Vec<u8>>()
+    let candidates = [
+        std.path.join(dir, "data/Disk.1"),
+        std.path.join(dir, "Disk.1"),
+        std.path.join(dir, "disk.1")
+    ]
+    for path in candidates {
+        let got = read_adf_path(path)?
+        if got is .Some(bytes) {
+            found.push(move bytes)
+            return found
+        }
+    }
+    let entries = std.sys.Fs.list(dir)?
+    for e in entries {
+        if e.kind is .File && lower_ascii(e.name).ends_with(".adf") {
+            let got = read_adf_path(std.path.join(dir, e.name))?
+            if got is .Some(bytes) {
+                found.push(move bytes)
+            }
+        }
+    }
+    found
+}
+
+priv fn fallback_zip(stem: str) -> str {
+    let key = lower_ascii(stem)
+    if key == "cannonfodder" {
+        return std.path.join(FLOPPY_LIB, "C/Cannon_Fodder.zip")
+    }
+    if key == "commando" {
+        return std.path.join(FLOPPY_LIB, "C/Commando.zip")
+    }
+    if key == "deluxegalagaaga" {
+        return std.path.join(FLOPPY_LIB, "D/Deluxe_Galaga_Aga.zip")
+    }
+    if key == "jamespond2aga" {
+        return std.path.join(FLOPPY_LIB, "J/James_Pond_2_Codename_Robocod_Aga.zip")
+    }
+    if key == "sensibleworldofsoccer9697" {
+        return std.path.join(FLOPPY_LIB, "S/Sensible_World_Of_Soccer_96'97.zip")
+    }
+    if key == "settlers" {
+        return std.path.join(FLOPPY_LIB, "S/Settlers.zip")
+    }
+    if key == "skidmarksaga" {
+        return std.path.join(FLOPPY_LIB, "S/Super_Skidmarks_Aga.zip")
+    }
+    if key == "syndicate" {
+        return std.path.join(FLOPPY_LIB, "S/Syndicate.zip")
+    }
+    if key == "wormsdirectorscutaga" {
+        return std.path.join(FLOPPY_LIB, "W/Worms_The_Directors_Cut_Aga.zip")
+    }
+    if key == "zeewolf2" {
+        return std.path.join(FLOPPY_LIB, "Z/Zeewolf_2_Wild_Justice.zip")
+    }
+    ""
+}
+
+priv fn disks_from_zip_path(path: str) -> Vec<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path.len() == 0u64 || !std.sys.Fs.exists(path)? {
+        return Vec.new<Vec<u8>>()
+    }
+    let zip = std.sys.Fs.read(path)?
+    zip_adf_members(zip.view_of())
+}
+
+priv fn title_of(stem: str) -> str {
+    let key = lower_ascii(stem)
+    if key == "cannonfodder" { return "Cannon Fodder" }
+    if key == "commando" { return "Commando" }
+    if key == "deluxegalagaaga" { return "Deluxe Galaga" }
+    if key == "jamespond" { return "James Pond" }
+    if key == "jamespond2aga" { return "James Pond 2" }
+    if key == "sensibleworldofsoccer9697" { return "SWOS 96-97" }
+    if key == "settlers" { return "The Settlers" }
+    if key == "skidmarksaga" { return "Skidmarks" }
+    if key == "syndicate" { return "Syndicate" }
+    if key == "wormsdirectorscutaga" { return "Worms DC" }
+    if key == "zeewolf2" { return "Zeewolf 2" }
+    stem.clone()
+}
+
+priv fn already_have(games: [GameDisk], title: str) -> bool {
+    for g in games {
+        if g.title == title {
+            return true
+        }
+    }
+    false
+}
+
+// Scan the internal games folder and cache boot floppies under games/.boot.
+pub fn scan_games() -> Vec<GameDisk> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let games = Vec.new<GameDisk>()
+    if !std.sys.Fs.exists(INTERNAL_GAMES)? {
+        return games
+    }
+    let entries = std.sys.Fs.list(INTERNAL_GAMES)?
+    // Directories first so an unpacked game wins over its zip.
+    for pass in 0u64..2u64 {
+        for e in entries {
+            if skip_game_name(e.name) {
+                continue
+            }
+            let want_dir = pass == 0u64
+            if want_dir && !(e.kind is .Dir) {
+                continue
+            }
+            if !want_dir && !(e.kind is .File && lower_ascii(e.name).ends_with(".zip")) {
+                continue
+            }
+            let stem = stem_of(e.name)
+            let title = title_of(stem)
+            if already_have(games.view_of(), title) {
+                continue
+            }
+            let path = std.path.join(INTERNAL_GAMES, e.name)
+            let images = Vec.new<Vec<u8>>()
+            if e.kind is .Dir {
+                images = dir_boot_disks(path)?
+            } else {
+                images = disks_from_zip_path(path)?
+            }
+            if images.len() == 0u64 {
+                images = disks_from_zip_path(fallback_zip(stem))?
+            }
+            let disks = cache_disks(title, images)?
+            if disks.len() == 0u64 {
+                std.sys.Stdio.eprintln("no boot disk for $title")
+            }
+            games.push(GameDisk { title: title, disks: move disks })
+        }
+    }
+    // Insertion sort alphabetically by title so Games: drawer order is deterministic.
+    let i = 1u64
+    while i < games.len() {
+        let j = i
+        while j > 0u64 && lower_ascii(games[j].title) < lower_ascii(games[j - 1u64].title) {
+            let tmp_t = games[j].title.clone()
+            let tmp_d = Vec.new<str>()
+            for p in games[j].disks { tmp_d.push(p.clone()) }
+            let prev_t = games[j - 1u64].title.clone()
+            let prev_d = Vec.new<str>()
+            for p in games[j - 1u64].disks { prev_d.push(p.clone()) }
+            games[j] = GameDisk { title: prev_t, disks: move prev_d }
+            games[j - 1u64] = GameDisk { title: tmp_t, disks: move tmp_d }
+            j = j - 1u64
+        }
+        i = i + 1u64
+    }
+    games
+}
+
+fn icon_name(title: str) -> str {
+    let name = title.clone()
+    name.push(".info")
+    name
+}
+
+// Build Games.adf with launchers on the disk root, left out onto the Workbench desktop.
+// Workbench 3.1 reads volume:.backdrop and shows those icons on the desktop.
+pub fn build_games_adf(games: [GameDisk]) -> Vec<u8> {
+    let files = Vec.new<amiga_core.OfsFile>()
+    let backdrop = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < games.len() {
+        let col = i % 4u64
+        let row = i / 4u64
+        let x = (118u64 + col * 128u64).to_i32()
+        let y = (16u64 + row * 54u64).to_i32()
+        files.push(amiga_core.OfsFile { name: games[i].title.clone(), data: amiga_core.ofs_launch_exe((i + 1u64).to_u32()) })
+        files.push(amiga_core.OfsFile { name: icon_name(games[i].title), data: amiga_core.ofs_tool_icon(x, y) })
+        backdrop.push_byte(58u8)
+        backdrop.push_str(games[i].title)
+        backdrop.push_byte(10u8)
+        i = i + 1u64
+    }
+    files.push(amiga_core.OfsFile { name: ".backdrop", data: backdrop.into_vec() })
+    amiga_core.ofs_adf("Games", files.view_of())
+}
+
+pub fn write_games_adf(games: [GameDisk]) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let adf = build_games_adf(games)
+    std.sys.Fs.write(GAMES_ADF, adf)?
+    std.sys.Stdio.eprintln("wrote $GAMES_ADF")
+    true
+}
+
+pub fn playlist_from_games(games: [GameDisk]) -> Vec<str> {
+    let disks = Vec.new<str>()
+    disks.push("/mnt/internal/Software/Amiga/WB31/wbench31.adf")
+    for g in games {
+        for path in g.disks {
+            disks.push(path.clone())
+        }
+    }
+    disks.push("/mnt/internal/Software/Amiga/WB31/extras31.adf")
+    disks.push("/mnt/internal/Software/Amiga/WB31/fonts31.adf")
+    disks.push("/mnt/internal/Software/Amiga/WB31/locale31.adf")
+    disks.push("/mnt/internal/Software/Amiga/WB31/storage31.adf")
+    disks.push("/mnt/internal/Software/Amiga/WB31/install31.adf")
+    disks
+}
+
+pub fn game_boot_path(games: [GameDisk], id: u32) -> str {
+    if id == 0u32 || id.to_u64() > games.len() {
+        return ""
+    }
+    let g = games[id.to_u64() - 1u64]
+    if g.disks.len() == 0u64 {
+        return ""
+    }
+    g.disks[0u64].clone()
+}
