@@ -238,6 +238,53 @@ test "bloodbench headless script can launch Galaga and flip back" {
     }
 }
 
+test "bloodbench Enhanced mode opens DPaint, OctaMED, and Demos in a window while Classic opens fullscreen" {
+    provide { std.sys.Host } {
+        let live = bloodbench_live_new()?
+        live.os.skip_boot()
+        assert live.os.ui_mode == amigabos.MODE_ENHANCED
+
+        // Enhanced mode: DeluxePaint opens in a WIN_A1200 window on Bloodbench.
+        assert live.os.open_named("DeluxePaint")
+        bloodbench_apply_actions(mut live)?
+        assert live.emu_live
+        assert live.screen_mode == 0u8
+        assert live.os.has_a1200_window()
+        assert live.os.active_a1200_win()
+
+        // Enhanced mode: OctaMED reuses the live WIN_A1200 window.
+        assert live.os.open_named("OctaMED")
+        bloodbench_apply_actions(mut live)?
+        assert live.emu_live
+        assert live.screen_mode == 0u8
+        assert live.os.has_a1200_window()
+        assert live.active_title == "OctaMED"
+
+        // Enhanced mode: Demoscene demos open in a WIN_A1200 window too.
+        live.os.exec_shell_cmd("run state of the art")
+        bloodbench_apply_actions(mut live)?
+        assert live.emu_live
+        assert live.screen_mode == 0u8
+        assert live.os.has_a1200_window()
+        assert live.active_title == "State of the Art"
+
+        // Enhanced mode: Games still launch fullscreen and close the A1200 window.
+        assert live.os.open_named("Deluxe Galaga")
+        bloodbench_apply_actions(mut live)?
+        assert live.screen_mode == 1u8
+        assert !live.os.has_a1200_window()
+
+        // Classic 3.1 mode: OctaMED opens fullscreen (authentic Amiga screen).
+        bloodbench_stop(mut live)?
+        live.os.ui_mode = amigabos.MODE_CLASSIC
+        assert live.os.open_named("OctaMED")
+        bloodbench_apply_actions(mut live)?
+        assert live.emu_live
+        assert live.screen_mode == 1u8
+        assert !live.os.has_a1200_window()
+    }
+}
+
 test "Deluxe Galaga boots straight to title with baked prefs and save overlay persists writes" {
     provide { std.sys.Host } {
         let save_dir = "/tmp/amiblood-test-galaga-save"

@@ -934,10 +934,12 @@ pub fn harness_run_os(mut os: amigabos.AmigaBos, cmds: [ScriptCmd]) -> u8 needs 
             .Mouse(dx, dy) => {
                 mx = mx + dx
                 my = my + dy
+                let max_x = os.fb_w.to_i32() - 1i32
+                let max_y = os.fb_h.to_i32() - 1i32
                 if mx < 0i32 { mx = 0i32 }
                 if my < 0i32 { my = 0i32 }
-                if mx >= 640i32 { mx = 639i32 }
-                if my >= 256i32 { my = 255i32 }
+                if mx > max_x { mx = max_x }
+                if my > max_y { my = max_y }
                 os.on_pointer_move(mx, my)
             },
             .Click(b) => {
@@ -1098,10 +1100,12 @@ pub fn harness_run_bloodbench(mut live: BloodbenchLive, cmds: [ScriptCmd]) -> u8
             .Mouse(dx, dy) => {
                 mx = mx + dx
                 my = my + dy
+                let max_x = live.os.fb_w.to_i32() - 1i32
+                let max_y = live.os.fb_h.to_i32() - 1i32
                 if mx < 0i32 { mx = 0i32 }
                 if my < 0i32 { my = 0i32 }
-                if mx >= 640i32 { mx = 639i32 }
-                if my >= 256i32 { my = 255i32 }
+                if mx > max_x { mx = max_x }
+                if my > max_y { my = max_y }
                 live.os.on_pointer_move(mx, my)
             },
             .Click(b) => {
@@ -1148,7 +1152,7 @@ pub fn harness_run_bloodbench(mut live: BloodbenchLive, cmds: [ScriptCmd]) -> u8
                 }
             },
             .Key(raw, dir) => {
-                if live.screen_mode == 1u8 {
+                if live.screen_mode == 1u8 || (live.emu_live && live.os.active_a1200_win()) {
                     live.emu.push_key(if dir == 1u8 { raw | 0x80u8 } else { raw })
                 } else {
                     let kick = live.os.active_kick_win()
@@ -1165,7 +1169,7 @@ pub fn harness_run_bloodbench(mut live: BloodbenchLive, cmds: [ScriptCmd]) -> u8
                     bloodbench_flip(mut live)
                 } else if raw == 0x45u8 && live.screen_mode == 1u8 {
                     bloodbench_flip(mut live)
-                } else if live.screen_mode == 1u8 {
+                } else if live.screen_mode == 1u8 || (live.emu_live && live.os.active_a1200_win()) {
                     live.emu.push_key(raw)
                     live.emu.push_key(raw | 0x80u8)
                 } else {

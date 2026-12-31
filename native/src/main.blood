@@ -1289,6 +1289,50 @@ fn silent_audio_frame() -> Vec<i16> {
 fn bloodbench_sync_view(mut live: BloodbenchLive) {
     let audio = live.emu_live && harness_audio_rms(live.last_audio.view_of()) > 0.0001
     live.os.set_a1200_view(live.emu_live, live.screen_mode == 1u8, live.active_title.clone(), audio)
+    if live.emu_live && live.os.has_a1200_window() {
+        live.os.set_a1200_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W, amiga_core.FB_H)
+        live.os.set_a1200_has_pointer(live.emu.bus.bk.intui_screen != 0u32)
+    }
+}
+
+fn is_windowed_a1200_app(idx: u8, title: str) -> bool {
+    if title == "OctaMED" || title == "DeluxePaint" { return true }
+    idx >= 7u8
+}
+
+fn bloodbench_a1200_mouse_delta(mut live: BloodbenchLive, raw_dx: i32, raw_dy: i32) -> (i32, i32) {
+    if !live.os.a1200_hover || !live.os.active_a1200_win() {
+        return (0i32, 0i32)
+    }
+    if live.os.a1200_vp_w <= 0i32 || live.os.a1200_vp_h <= 0i32 {
+        return (0i32, 0i32)
+    }
+    let scr = live.emu.bus.bk.intui_screen
+    if scr != 0u32 {
+        let sw0 = live.emu.bus.read16(scr + amiga_core.SC_WIDTH).to_i32()
+        let sh0 = live.emu.bus.read16(scr + amiga_core.SC_HEIGHT).to_i32()
+        let sw = if sw0 > 0i32 { sw0 } else { 640i32 }
+        let sh = if sh0 > 0i32 { sh0 } else { 256i32 }
+        let tx = (live.os.a1200_rel_x * sw) / live.os.a1200_vp_w
+        let ty = (live.os.a1200_rel_y * sh) / live.os.a1200_vp_h
+        return (tx - live.emu.bus.bk.intui_mouse_x, ty - live.emu.bus.bk.intui_mouse_y)
+    }
+    (raw_dx, raw_dy)
+}
+
+fn bloodbench_swap_disk(mut live: BloodbenchLive, next: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if live.active_disks.len() <= 1u64 { return }
+    bloodbench_flush_saves(mut live)?
+    if next {
+        live.active_disk_idx = (live.active_disk_idx + 1u64) % live.active_disks.len()
+    } else if live.active_disk_idx == 0u64 {
+        live.active_disk_idx = live.active_disks.len() - 1u64
+    } else {
+        live.active_disk_idx = live.active_disk_idx - 1u64
+    }
+    let _ = load_disk_unit_persist(mut live.emu, 0u64, live.active_disks[live.active_disk_idx].clone(), live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
+    std.sys.Stdio.eprintln("swapped DF0 -> ${live.active_title} disk ${live.active_disk_idx + 1u64}/${live.active_disks.len()} (${live.active_disks[live.active_disk_idx]})")
+    live.os.set_status("${live.active_title} disk ${live.active_disk_idx + 1u64}/${live.active_disks.len()}")
 }
 
 pub fn bloodbench_live_new() -> BloodbenchLive needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -1338,6 +1382,7 @@ fn bloodbench_stop(mut live: BloodbenchLive) needs { std.sys.Fs, std.sys.Stdio }
     live.active_disk_idx = 0u64
     live.active_title = "Bloodstart 0.1"
     live.last_audio = silent_audio_frame()
+    live.os.close_a1200_window()
     live.os.vfs.clear_volume("DF0:")
     live.os.refresh_desktop_icons()
     live.os.set_status("A1200 stopped")
@@ -1370,7 +1415,13 @@ fn bloodbench_launch(mut live: BloodbenchLive, idx: u8) needs { std.sys.Fs, std.
     live.emu.cpu.break_pc = keep_pc
     live.emu.wb_set_host(false)
     mount_df0_into_os(mut live.os, mut live.emu)
-    live.screen_mode = 1u8
+    if live.os.ui_mode == amigabos.MODE_ENHANCED && is_windowed_a1200_app(idx, live.active_title) {
+        live.screen_mode = 0u8
+        live.os.open_a1200_window(live.active_title.clone())
+    } else {
+        live.os.close_a1200_window()
+        live.screen_mode = 1u8
+    }
     live.os.set_status("Booting ${live.active_title}")
     bloodbench_sync_view(mut live)
 }
@@ -1452,6 +1503,7 @@ pub fn bloodbench_boot_dropped_adfs(mut live: BloodbenchLive, paths: Vec<str>) -
     live.emu.cpu.break_pc = keep_pc
     live.emu.wb_set_host(false)
     mount_df0_into_os(mut live.os, mut live.emu)
+    live.os.close_a1200_window()
     live.screen_mode = 1u8
     live.pending_click = true
     live.os.set_status("Booting ${live.active_title}")
@@ -1523,7 +1575,14 @@ fn bloodbench_tick_emu(mut live: BloodbenchLive) {
         bloodbench_sync_view(mut live)
         return
     }
-    live.emu.set_mouse(0i32, 0i32, false, false)
+    if live.os.has_a1200_window() && live.os.a1200_hover && live.os.active_a1200_win() {
+        let md = bloodbench_a1200_mouse_delta(mut live, 0i32, 0i32)
+        let emu_lmb = live.os.a1200_capture && live.os.lmb
+        let emu_rmb = live.os.a1200_capture && live.os.rmb
+        live.emu.set_mouse(md.0, md.1, emu_lmb, emu_rmb)
+    } else {
+        live.emu.set_mouse(0i32, 0i32, false, false)
+    }
     live.emu.cpu.break_hit = false
     live.emu.run_frame()
     live.last_audio = live.emu.mix_audio()
@@ -1629,6 +1688,11 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 live.os.on_wheel(wy)
             }
 
+            if live.emu_live && (host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV)) {
+                bloodbench_swap_disk(mut live, host_flag(flags, HOST_DISK_NEXT))?
+            }
+
+            let a1200_key_focus = live.emu_live && live.os.active_a1200_win()
             loop {
                 let code = Host.key_pop()
                 if code < 0i32 { break }
@@ -1637,10 +1701,14 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 let key = raw & 0x7Fu8
                 if key == 0x60u8 || key == 0x61u8 {
                     shift = !up
+                    if a1200_key_focus { live.emu.push_key(raw) }
                 } else if !up && (key == 0x45u8 || key == 0x58u8) && shift {
                     bloodbench_stop(mut live)?
+                    a1200_key_focus = false
                 } else if !up && key == 0x58u8 {
                     bloodbench_flip(mut live)
+                } else if a1200_key_focus {
+                    live.emu.push_key(raw)
                 } else {
                     let kick = live.os.active_kick_win()
                     if kick != 0u32 {
@@ -1685,17 +1753,60 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 guard += 1u32
             }
             if live.emu_live && !dbg_paused {
-                bloodbench_tick_emu(mut live)
-                if live.emu.cpu.break_hit { dbg_paused = true }
-                if !live.os.muted {
-                    Host.queue_audio(live.last_audio.view_of())
+                if live.os.has_a1200_window() {
+                    if live.os.active_a1200_win() {
+                        live.emu.set_joy1(Host.joy1_dat().to_u16(), Host.joy1_fire() != 0i32)
+                    }
+                    if host_flag(flags, HOST_FF) || Host.fast_forward() != 0i32 {
+                        live.emu.run_frame()
+                        live.emu.run_frame()
+                    }
+                    let audio_dma = (live.emu.bus.custom.dmacon & 0x0200u16) != 0u16 && (live.emu.bus.custom.dmacon & 0x000Fu16) != 0u16
+                    if audio_dma { audio_cooldown = 100u32 } else if audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
+                    let burst = if live.emu.bus.floppy.drive[0u64].motor && audio_cooldown == 0u32 { 8u32 } else { 1u32 }
+                    let md = bloodbench_a1200_mouse_delta(mut live, dx, dy)
+                    let pending_dx = md.0
+                    let pending_dy = md.1
+                    let emu_lmb = live.os.a1200_capture && live.os.lmb
+                    let emu_rmb = live.os.a1200_capture && live.os.rmb
+                    let step = 0u32
+                    let queued_audio = false
+                    while step < burst && !dbg_paused {
+                        let cdx = if pending_dx > 127i32 { 127i32 } else if pending_dx < -127i32 { -127i32 } else { pending_dx }
+                        let cdy = if pending_dy > 127i32 { 127i32 } else if pending_dy < -127i32 { -127i32 } else { pending_dy }
+                        live.emu.set_mouse(cdx, cdy, emu_lmb, emu_rmb)
+                        pending_dx = pending_dx - cdx
+                        pending_dy = pending_dy - cdy
+                        live.emu.cpu.break_hit = false
+                        live.emu.run_frame()
+                        if live.emu.cpu.break_hit { dbg_paused = true }
+                        live.last_audio = live.emu.mix_audio()
+                        let frame_has_audio = (live.emu.bus.custom.dmacon & 0x0200u16) != 0u16 && (live.emu.bus.custom.dmacon & 0x000Fu16) != 0u16
+                        if !live.os.muted && (burst == 1u32 || frame_has_audio) {
+                            Host.queue_audio(live.last_audio.view_of())
+                            queued_audio = true
+                        }
+                        step = step + 1u32
+                    }
+                    if !queued_audio && !live.os.muted {
+                        Host.queue_audio(live.last_audio.view_of())
+                    }
+                    sync_bloodbench_68k(mut live.os, mut live.emu)
+                    bloodbench_sync_view(mut live)
+                } else {
+                    bloodbench_tick_emu(mut live)
+                    if live.emu.cpu.break_hit { dbg_paused = true }
+                    if !live.os.muted {
+                        Host.queue_audio(live.last_audio.view_of())
+                    }
+                    audio_cooldown = 0u32
                 }
             } else if !live.emu_live {
                 live.last_audio = silent_audio_frame()
                 bloodbench_sync_view(mut live)
+                audio_cooldown = 0u32
             }
             live.os.render()
-            audio_cooldown = 0u32
             if Host.ctl_has_client() != 0i32 {
                 host_ctl_publish_pointer(mx, my, 0i32)
                 host_ctl_set_inspect_json(harness_inspect_os_json(live.os, live.os.tick))
@@ -1705,21 +1816,14 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 wait_lmb_release = lmb
                 wait_rmb_release = rmb
             }
-            Host.pace_50hz()
+            if Host.fast_forward() == 0i32 {
+                Host.pace_50hz()
+            }
         } else {
             // Live Emulated A1200 Screen (68020 + AGA + Paula)
             // Esc: flip to Bloodbench | Shift+Esc: quit app to Bloodbench | F5/F6: swap multi-disk | Tab: fast-forward
-            if (host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV)) && live.active_disks.len() > 1u64 {
-                bloodbench_flush_saves(mut live)?
-                if host_flag(flags, HOST_DISK_NEXT) {
-                    live.active_disk_idx = (live.active_disk_idx + 1u64) % live.active_disks.len()
-                } else if live.active_disk_idx == 0u64 {
-                    live.active_disk_idx = live.active_disks.len() - 1u64
-                } else {
-                    live.active_disk_idx = live.active_disk_idx - 1u64
-                }
-                let _ = load_disk_unit_persist(mut live.emu, 0u64, live.active_disks[live.active_disk_idx].clone(), live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
-                std.sys.Stdio.eprintln("swapped DF0 -> ${live.active_title} disk ${live.active_disk_idx + 1u64}/${live.active_disks.len()} (${live.active_disks[live.active_disk_idx]})")
+            if host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV) {
+                bloodbench_swap_disk(mut live, host_flag(flags, HOST_DISK_NEXT))?
             }
 
             loop {
