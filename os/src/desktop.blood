@@ -1737,8 +1737,8 @@ pub fn AmigaBos.open_named(mut os: AmigaBos, name: str) -> bool {
 
 fn AmigaBos.open_icon_target(mut os: AmigaBos, ic: DeskIcon) {
     if ic.volume.len() > 0u64 {
-        let dw = if ic.volume == "Games:" { 464i32 } else if ic.volume == "Posts:" { 440i32 } else { 390i32 }
-        let dh = if ic.volume == "Games:" { 174i32 } else if ic.volume == "Posts:" { 174i32 } else { 146i32 }
+        let dw = if ic.volume == "Games:" || ic.volume == "Demos:" { 464i32 } else if ic.volume == "Posts:" { 440i32 } else { 390i32 }
+        let dh = if ic.volume == "Games:" || ic.volume == "Demos:" { 174i32 } else if ic.volume == "Posts:" { 174i32 } else { 146i32 }
         os.open_drawer(ic.volume.clone(), 84i32, 34i32, dw, dh)
     } else if ic.app_id != APP_NONE {
         os.launch_app(ic.app_id)

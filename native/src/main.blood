@@ -638,7 +638,11 @@ fn push_catalog_disk(mut games: Vec<GameDisk>, title: str, file1: str, file2: st
 // and Demoscene drawer as sebday.dev so native & web desktops are identical.
 fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs { std.sys.Fs } fails { std.sys.IoError } {
     let games = Vec.new<GameDisk>()
-    push_catalog_disk(mut games, "OctaMED", "octamed.adf", "")?
+    push_catalog_disk(mut games, "OctaMED", "octamed.adf", "octamed-jungle.adf")?
+    let oct_d3 = freeware_disk_path("octamed-jungle-2.adf")?
+    if std.sys.Fs.exists(oct_d3.clone())? {
+        games[0u64].disks.push(oct_d3)
+    }
     push_catalog_disk(mut games, "DeluxePaint", "dpaint5-demo.adf", "")?
     push_catalog_disk(mut games, "Deluxe Galaga", "deluxe-galaga.adf", "")?
     push_catalog_disk(mut games, "Skidmarks", "skidmarks-demo.adf", "")?
@@ -648,11 +652,15 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     push_catalog_disk(mut games, "State of the Art", "state-of-the-art.adf", "")?
     push_catalog_disk(mut games, "Jesus on E's", "jesus-on-es.adf", "jesus-on-es-2.adf")?
     push_catalog_disk(mut games, "Nexus 7", "nexus-7.adf", "")?
+    push_catalog_disk(mut games, "Friday at Eight", "friday-at-eight.adf", "")?
+    push_catalog_disk(mut games, "Full Moon", "full-moon.adf", "")?
+    push_catalog_disk(mut games, "Roots", "roots.adf", "")?
+    push_catalog_disk(mut games, "Origin", "origin.adf", "origin-2.adf")?
 
     for i in 0u64..7u64 {
         os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
     }
-    for i in 7u64..10u64 {
+    for i in 7u64..games.len() {
         os.vfs.entries.push(amigabos.VfsEntry {
             volume: "Demos:",
             name: games[i].title.clone(),
