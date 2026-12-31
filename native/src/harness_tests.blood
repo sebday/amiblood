@@ -151,3 +151,89 @@ test "harness rgb and pcm pack little endian frames" {
     assert pcm[0u64] == 0x01u8
     assert pcm[1u64] == 0x02u8
 }
+
+test "bloodbench launch of Deluxe Galaga boots the live A1200" {
+    provide { std.sys.Host } {
+        let live = bloodbench_live_new()?
+        live.os.skip_boot()
+        assert live.os.open_named("Deluxe Galaga")
+        bloodbench_apply_actions(mut live)?
+        assert live.emu_live
+        assert live.screen_mode == 1u8
+        assert live.active_title == "Deluxe Galaga"
+        assert live.emu.bus.floppy.drive[0u64].inserted
+        assert live.os.vfs.find("DF0:", "GALAGA") is .Some(_)
+        let i = 0u64
+        while i < 8u64 {
+            bloodbench_tick_desktop(mut live)
+            i += 1u64
+        }
+        assert live.emu.frame > 0u64
+    }
+}
+
+test "bloodbench screen flip keeps the A1200 ticking and mixing audio" {
+    provide { std.sys.Host } {
+        let live = bloodbench_live_new()?
+        live.os.skip_boot()
+        assert live.os.open_named("Deluxe Galaga")
+        bloodbench_apply_actions(mut live)?
+        let warm = 0u64
+        while warm < 40u64 {
+            live.emu.run_frame()
+            live.last_audio = live.emu.mix_audio()
+            warm += 1u64
+        }
+        let frame_before = live.emu.frame
+        bloodbench_flip(mut live)
+        assert live.screen_mode == 0u8
+        assert live.emu_live
+        let i = 0u64
+        while i < 12u64 {
+            bloodbench_tick_desktop(mut live)
+            i += 1u64
+        }
+        assert live.emu.frame > frame_before
+        assert live.os.a1200_live
+        assert !live.os.a1200_front
+        assert live.last_audio.len() == HARNESS_SAMPLES_PER_FRAME * 2u64
+        bloodbench_stop(mut live)?
+        assert !live.emu_live
+        assert live.screen_mode == 0u8
+        assert harness_audio_peak(live.last_audio.view_of()) == 0u32
+        assert live.os.vfs.find("DF0:", "GALAGA") is .None
+    }
+}
+
+test "bloodbench inspect json reports live A1200 status after launch" {
+    provide { std.sys.Host } {
+        let live = bloodbench_live_new()?
+        live.os.skip_boot()
+        assert live.os.open_named("OctaMED")
+        bloodbench_apply_actions(mut live)?
+        bloodbench_flip(mut live)
+        live.os.render()
+        let json = harness_inspect_bloodbench_json(live)
+        assert json.contains("\"emu_live\":true")
+        assert json.contains("\"live\":true")
+        assert json.contains("OctaMED")
+    }
+}
+
+test "bloodbench headless script can launch Galaga and flip back" {
+    provide { std.sys.Host } {
+        let live = bloodbench_live_new()?
+        live.os.skip_boot()
+        let cmds = harness_parse_script("wait 2; inspect")?
+        let rc = harness_run_bloodbench(mut live, cmds.view_of())?
+        assert rc == 0u8
+        assert live.os.open_named("Deluxe Galaga")
+        bloodbench_apply_actions(mut live)?
+        assert live.screen_mode == 1u8
+        let flip = harness_parse_script("tap 0x58; wait 4; inspect")?
+        let rc2 = harness_run_bloodbench(mut live, flip.view_of())?
+        assert rc2 == 0u8
+        assert live.screen_mode == 0u8
+        assert live.emu_live
+    }
+}

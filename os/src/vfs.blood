@@ -148,7 +148,7 @@ pub fn Vfs.clear_volume(mut vfs: Vfs, volume: str) {
     vfs.entries = move kept
 }
 
-pub fn Vfs.add_df0_file(mut vfs: Vfs, name: str, hunk: bool) {
+pub fn Vfs.add_df0_file(mut vfs: Vfs, name: str, hunk: bool, content: str) {
     let slug = if hunk { "68k:DF0:${name}" } else { "" }
     vfs.entries.push(VfsEntry {
         volume: "DF0:",
@@ -157,7 +157,7 @@ pub fn Vfs.add_df0_file(mut vfs: Vfs, name: str, hunk: bool) {
         icon: ICON_DOC,
         app_id: APP_NONE,
         slug,
-        content: "",
+        content: content.clone(),
     })
 }
 
@@ -303,9 +303,23 @@ pub fn Vfs.copy_to_ram_as(mut vfs: Vfs, src_vol: str, src_name: str, dst_name: s
     }
 }
 
+fn vfs_name_eq_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let i = 0u64
+    while i < a.len() {
+        let ca = a.byte(i)
+        let cb = b.byte(i)
+        let la = if ca >= 65u8 && ca <= 90u8 { ca + 32u8 } else { ca }
+        let lb = if cb >= 65u8 && cb <= 90u8 { cb + 32u8 } else { cb }
+        if la != lb { return false }
+        i += 1u64
+    }
+    true
+}
+
 pub fn Vfs.find(vfs: Vfs, volume: str, name: str) -> Option<u64> {
     for i in 0u64..vfs.entries.len() {
-        if vfs.entries[i].volume == volume && vfs.entries[i].name == name {
+        if vfs.entries[i].volume == volume && vfs_name_eq_ci(vfs.entries[i].name, name) {
             return .Some(i)
         }
     }
