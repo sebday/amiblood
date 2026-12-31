@@ -176,14 +176,20 @@ static const char *VS_SRC =
     "    gl_Position = vec4(aPos, 0.0, 1.0);\n"
     "}\n";
 
-/* 0: Sharp integer pixels, nearest sample. Viewport is already 4:3. */
+/* 0: Sharp pixel-art scaling (anti-aliased pixel edges, fills full 4:3 viewport). */
 static const char *FS_SHARP =
     "#version 330 core\n"
     "in vec2 vUV;\n"
     "out vec4 frag;\n"
     "uniform sampler2D uTex;\n"
+    "uniform vec2 uTexSize;\n"
     "void main() {\n"
-    "    frag = texture(uTex, vUV);\n"
+    "    vec2 p = vUV * uTexSize - 0.5;\n"
+    "    vec2 f = fract(p);\n"
+    "    vec2 fw = max(fwidth(p), vec2(1e-4));\n"
+    "    vec2 w = clamp((f - 0.5) / fw + 0.5, 0.0, 1.0);\n"
+    "    vec2 uv = (floor(p) + 0.5 + w) / uTexSize;\n"
+    "    frag = texture(uTex, uv);\n"
     "}\n";
 
 /* 1: Commodore 1084S-style CRT (subtle scanlines, phosphor, and gentle curve). */
@@ -567,10 +573,9 @@ static int host_key(SDL_Scancode sc)
 
 static void apply_filter(void)
 {
-    GLint filter = (H.shader == 0) ? GL_NEAREST : GL_LINEAR;
     glBindTexture(GL_TEXTURE_2D, H.tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 }
 
 static int ensure_texture(int w, int h)
@@ -623,7 +628,7 @@ static void make_font_texture(void)
 
 static void letterbox(int ww, int wh, int *vx, int *vy, int *vw, int *vh)
 {
-    /* 4:3 output. Integer-snap the sharp shader when a whole scale fits. */
+    /* Fill maximum 4:3 viewport inside the drawable (no shrunk integer padding). */
     int w = ww, h = wh;
     if (ww * 3 > wh * 4) {
         h = wh;
@@ -637,19 +642,6 @@ static void letterbox(int ww, int wh, int *vx, int *vy, int *vw, int *vh)
         w = ww;
     if (h > wh)
         h = wh;
-    if (H.shader == 0 && H.tex_h > 0) {
-        int scale = h / H.tex_h;
-        if (scale < 1)
-            scale = 1;
-        if (scale * H.tex_h <= wh) {
-            int ih = scale * H.tex_h;
-            int iw = (ih * 4) / 3;
-            if (iw <= ww && ih <= wh) {
-                w = iw;
-                h = ih;
-            }
-        }
-    }
     *vw = w;
     *vh = h;
     *vx = (ww - w) / 2;
