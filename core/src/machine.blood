@@ -100,7 +100,7 @@ pub fn Amiga.set_joy1(mut m: Amiga, joy1_dat: u16, fire: bool) {
 }
 
 pub fn Amiga.push_key(mut m: Amiga, raw_code: u8) {
-    m.bus.cia_a.key_queue.push(raw_code)
+    m.bus.cia_a.push_key(raw_code)
 }
 
 pub fn Amiga.mix_audio(mut m: Amiga) -> Vec<i16> {
@@ -152,6 +152,7 @@ pub fn Amiga.run_line(mut m: Amiga) {
 
     if v == 0u32 {
         m.bus.custom.dma_border_lines = 0u32
+        m.bus.custom.begin_audio_frame()
         let spr = 0u64
         while spr < 8u64 {
             m.bus.custom.spr_armed[spr] = false
@@ -176,6 +177,7 @@ pub fn Amiga.run_line(mut m: Amiga) {
     let clock_div = if m.cpu.cpu020 { CPU020_SPEED_MULT } else { 1u32 }
     m.step_cpu(CPU_CYCLES_PER_LINE * clock_div, clock_div)
     if m.cpu.break_hit { return }
+    m.bus.custom.mix_scanline(m.bus.chip.view_of(), CHIP_RAM_MASK)
     let prb = cia_b_prb_levels(m.bus.cia_b)
     m.bus.floppy.tick_line(prb, mut m.bus.cia_a, mut m.bus.cia_b, mut m.bus.custom, mut m.bus.chip)
     m.bus.cia_b.tick_tod()

@@ -237,6 +237,10 @@ pub struct Custom {
     // First scanline mapped to framebuffer y=0. Normally 44, but a display
     // window that opens earlier pulls this up so the top of the picture stays on screen.
     pub fb_vstart: u32
+    // Per-scanline Paula mixing state across PAL_LINES (312 lines -> 882 stereo samples).
+    pub mix_sample: u64
+    pub mix_acc: u32
+    pub mix_live: bool
 }
 
 pub fn ocs_to_argb(raw: u16) -> u32 {
@@ -409,6 +413,9 @@ pub fn Custom.new() -> Custom {
         line_bpu: 0u32,
         dma_border_lines: 0u32,
         fb_vstart: 44u32,
+        mix_sample: 0u64,
+        mix_acc: 0u32,
+        mix_live: false,
     }
 }
 
@@ -652,7 +659,10 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
                 let now_on = (c.dmacon & (DMA_MASTER | bit)) == (DMA_MASTER | bit)
                 if !was_on && now_on {
                     c.aud_manual[ch] = false
-                    c.audleft[ch] = 0u32
+                    c.audptr[ch] = c.audlc[ch]
+                    let len = if c.audlen[ch] == 0u16 { 65536u32 } else { c.audlen[ch].to_u32() }
+                    c.audleft[ch] = len * 2u32
+                    c.audcnt[ch] = 0u32
                     c.intreq = c.intreq | (INT_AUD0 << ch.to_u16())
                 }
                 ch = ch + 1u64
