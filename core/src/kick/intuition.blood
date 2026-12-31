@@ -819,6 +819,18 @@ pub fn intuition_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             12u32
         },
         TRAP_INTUI_WINDOWTOBACK => { 12u32 },
+        TRAP_INTUI_MOVESCREEN => {
+            // MoveScreen(screen, dx, dy) in A0/D0/D1. Public autodoc deltas.
+            let screen = cpu.a[0u64]
+            if screen != 0u32 {
+                gfx_wword(mut bus, screen + SC_LEFTEDGE, gfx_rword(mut bus, screen + SC_LEFTEDGE) + gfx_d16(cpu, 0u64))
+                gfx_wword(mut bus, screen + SC_TOPEDGE, gfx_rword(mut bus, screen + SC_TOPEDGE) + gfx_d16(cpu, 1u64))
+                gfx_wword(mut bus, screen + SC_VIEWPORT + VP_DXOFFSET, gfx_rword(mut bus, screen + SC_LEFTEDGE))
+                gfx_wword(mut bus, screen + SC_VIEWPORT + VP_DYOFFSET, gfx_rword(mut bus, screen + SC_TOPEDGE))
+                if bus.bk.intui_screen == screen { intui_show_screen(mut bus, screen) }
+            }
+            16u32
+        },
         TRAP_INTUI_MOVEWINDOW => {
             let win = cpu.a[0u64]
             if win != 0u32 {

@@ -431,6 +431,22 @@ test "Bloodstart gadtools icon keymap diskfont mathieeesingbas" {
     let _ = exec_trap(TRAP_EXEC_OPENLIB, mut m.cpu, mut m.bus)
 }
 
+test "Bloodstart MoveScreen applies dx dy to LeftEdge and TopEdge" {
+    let m = m5_boot()
+    assert m.bus.read16(BK_INTUI_BASE - 162u32) == 0x4EF9u16
+    assert m.bus.read32(BK_INTUI_BASE - 162u32 + 2u32) == trap_stub_addr(TRAP_INTUI_MOVESCREEN)
+    let screen = intui_open_screen_common(mut m.bus, 0i32, 0i32, 320i32, 256i32, 2u32, 0u8, 1u8, 0u32, 0u32)
+    assert screen != 0u32
+    m.cpu.a[0u64] = screen
+    m.cpu.d[0u64] = 4u32
+    m.cpu.d[1u64] = 12u32
+    let cycles = intuition_trap(TRAP_INTUI_MOVESCREEN, mut m.cpu, mut m.bus)
+    assert cycles == 16u32
+    assert gfx_rword(mut m.bus, screen + SC_LEFTEDGE) == 4i32
+    assert gfx_rword(mut m.bus, screen + SC_TOPEDGE) == 12i32
+    assert m.bus.bk.unimpl_seen == 0u64
+}
+
 test "Bloodstart WBenchToFront fails when no Workbench screen is open" {
     let m = m5_boot()
     assert m.bus.read16(BK_INTUI_BASE - 342u32) == 0x4EF9u16
