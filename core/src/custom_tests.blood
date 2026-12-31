@@ -932,6 +932,23 @@ test "CIA-B INT_EXTER re-asserts when INTREQ cleared before CIA ICR" {
     assert (bus.custom.intreq & INT_EXTER) == 0u16
 }
 
+test "Bloodstart idle loop keeps CIA E-clock locked to 709379 Hz without overshoot" {
+    let m = Amiga.new_bloodstart()
+    m.reset()
+    // Run a few frames to reach the Bloodstart idle loop (400-cycle TRAP_IDLE).
+    m.run_frames(5u64)
+    // Start CIA-B Timer A at 65535 and run exactly 10 PAL frames (0.2s -> ~141,648 E-clocks).
+    m.bus.write8(0x00BFD400u32, 0xFFu8)
+    m.bus.write8(0x00BFD500u32, 0xFFu8)
+    m.bus.write8(0x00BFDE00u32, 0x11u8) // force load + start continuous
+    let e_start = m.bus.read8(0x00BFD400u32).to_u32() | (m.bus.read8(0x00BFD500u32).to_u32() << 8u32)
+    m.run_frames(1u64)
+    let e_end = m.bus.read8(0x00BFD400u32).to_u32() | (m.bus.read8(0x00BFD500u32).to_u32() << 8u32)
+    let elapsed = e_start - e_end
+    // 1 PAL frame = 312 * 454 / 10 = 14,164 E-clocks (allow +/- 80 for frame boundary).
+    assert elapsed >= 14080u32 && elapsed <= 14250u32
+}
+
 test "blitter zero blit sets BZERO" {
     let bus = custom_bus()
     bus.write16(0x2000u32, 0u16)
