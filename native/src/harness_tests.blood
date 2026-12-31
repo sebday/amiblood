@@ -238,37 +238,35 @@ test "bloodbench headless script can launch Galaga and flip back" {
     }
 }
 
-test "disk save overlay persists Galaga prefs on Bloodstart and skips options on next boot" {
+test "Deluxe Galaga boots straight to title with baked prefs and save overlay persists writes" {
     provide { std.sys.Host } {
         let save_dir = "/tmp/amiblood-test-galaga-save"
         if std.sys.Fs.exists(save_dir)? {
             std.sys.Fs.remove_tree(save_dir)?
         }
-        // Boot 1: save preferences on Bloodstart 0.1 and flush modified ADF to save overlay.
+        // Boot 1: baked GALAGA.PREFERENCES skips options straight to the AGA title screen.
         let m1 = amiga_core.Amiga.new_bloodstart()
         let sp1: [str; 2] = ["", ""]
         let sh1: [u64; 2] = [0u64, 0u64]
         assert load_disk_unit_persist(mut m1, 0u64, "disks/deluxe-galaga.adf", save_dir, mut sp1, mut sh1)?
         m1.reset()
-        m1.run_frames(250u64)
-        m1.set_joy1(0u16, true)
-        m1.run_frames(10u64)
-        m1.set_joy1(0u16, false)
-        m1.run_frames(60u64)
+        m1.run_frames(550u64)
+        assert m1.bus.custom.fmode == 0x0003u16
+        assert m1.bus.custom.diwstrt == 0x057Eu16
+        assert m1.bus.bk.unimpl_seen == 0u32
+
+        // Mutate a sector and verify save-overlay flush + reload round-trips cleanly.
+        let orig = m1.bus.floppy.drive[0u64].data[1024u64]
+        m1.bus.floppy.drive[0u64].data[1024u64] = orig ^ 0x5Au8
         flush_disk_unit_save(m1, 0u64, save_dir, sp1, mut sh1)?
         let overlay = std.path.join(save_dir, "deluxe-galaga.adf")
         assert std.sys.Fs.exists(overlay)?
 
-        // Boot 2: fresh Bloodstart 0.1 loads the saved overlay and skips options straight to title!
         let m2 = amiga_core.Amiga.new_bloodstart()
         let sp2: [str; 2] = ["", ""]
         let sh2: [u64; 2] = [0u64, 0u64]
         assert load_disk_unit_persist(mut m2, 0u64, "disks/deluxe-galaga.adf", save_dir, mut sp2, mut sh2)?
-        m2.reset()
-        m2.run_frames(550u64)
-        assert m2.bus.custom.fmode == 0x0003u16
-        assert m2.bus.custom.diwstrt == 0x057Eu16
-        assert m2.bus.bk.unimpl_seen == 0u32
+        assert m2.bus.floppy.drive[0u64].data[1024u64] == (orig ^ 0x5Au8)
 
         std.sys.Fs.remove_tree(save_dir)?
     }
@@ -584,7 +582,7 @@ test "Skidmarks boots, starts a race with F1 and fire, and plays audio" {
     }
 }
 
-test "Zeewolf 2 boots, enters flight with fire, plays audio, and changes view on joy up" {
+test "Zeewolf 2 boots, enters flight with fire, plays audio, and changes view on mouse move" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/zeewolf2-demo.adf")? {
             let m = amiga_core.Amiga.new_bloodstart()
@@ -610,9 +608,13 @@ test "Zeewolf 2 boots, enters flight with fire, plays audio, and changes view on
             assert m.bus.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 15.0
             assert harness_audio_rms(audio.view_of()) > 0.005f64
-            m.set_joy1(0x0100u16, false)
-            m.run_frames(40u64)
-            m.set_joy1(0u16, false)
+            let step = 0u64
+            while step < 20u64 {
+                m.set_mouse(0i32, -4i32, false, false)
+                m.run_frames(2u64)
+                step += 1u64
+            }
+            m.set_mouse(0i32, 0i32, false, false)
             let turned = harness_fb_hash(m.bus.custom.fb.view_of())
             assert turned != flight
             assert m.cpu.linef_count == 0u64
