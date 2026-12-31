@@ -1654,6 +1654,7 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
             let emu_rmb = rmb && !wait_rmb_release
             let burst = if live.emu.bus.floppy.drive[0u64].motor && audio_cooldown == 0u32 { 8u32 } else { 1u32 }
             let step = 0u32
+            let queued_audio = false
             while step < burst && !dbg_paused {
                 let cdx = if pending_dx > 127i32 { 127i32 } else if pending_dx < -127i32 { -127i32 } else { pending_dx }
                 let cdy = if pending_dy > 127i32 { 127i32 } else if pending_dy < -127i32 { -127i32 } else { pending_dy }
@@ -1663,11 +1664,16 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 live.emu.cpu.break_hit = false
                 live.emu.run_frame()
                 if live.emu.cpu.break_hit { dbg_paused = true }
+                live.last_audio = live.emu.mix_audio()
+                let frame_has_audio = (live.emu.bus.custom.dmacon & 0x0200u16) != 0u16 && (live.emu.bus.custom.dmacon & 0x000Fu16) != 0u16
+                if !live.os.muted && (burst == 1u32 || frame_has_audio) {
+                    Host.queue_audio(live.last_audio.view_of())
+                    queued_audio = true
+                }
                 step = step + 1u32
             }
-            live.last_audio = live.emu.mix_audio()
             bloodbench_sync_view(mut live)
-            if !live.os.muted {
+            if !queued_audio && !live.os.muted {
                 Host.queue_audio(live.last_audio.view_of())
             }
             if ctl_active {

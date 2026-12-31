@@ -458,11 +458,11 @@ fn default_desktop_icons(vfs: Vfs) -> Vec<DeskIcon> {
         icons.push(DeskIcon { x: 404i32, y: 28i32, kind: ICON_DISK, label: "DF0", volume: "DF0:", app_id: APP_NONE, selected: false })
     }
 
-    push_game_icon(mut icons, vfs, 152i32, 28i32, "The Settlers", ICON_GAME)
+    push_game_icon(mut icons, vfs, 152i32, 28i32, "Deluxe Galaga", ICON_GAME)
     push_game_icon(mut icons, vfs, 152i32, 70i32, "Zeewolf 2", ICON_GAME)
-    push_game_icon(mut icons, vfs, 152i32, 112i32, "Deluxe Galaga", ICON_GAME)
-    push_game_icon(mut icons, vfs, 152i32, 154i32, "Skidmarks", ICON_GAME)
-    push_game_icon(mut icons, vfs, 152i32, 196i32, "Worms", ICON_GAME)
+    push_game_icon(mut icons, vfs, 152i32, 112i32, "Skidmarks", ICON_GAME)
+    push_game_icon(mut icons, vfs, 152i32, 154i32, "Worms", ICON_GAME)
+    push_game_icon(mut icons, vfs, 152i32, 196i32, "The Settlers", ICON_GAME)
     push_game_icon(mut icons, vfs, 278i32, 28i32, "DeluxePaint", ICON_DISK)
     push_game_icon(mut icons, vfs, 278i32, 70i32, "OctaMED", ICON_DISK)
     if vfs_has_volume(vfs, "Demos:") {
@@ -1113,11 +1113,11 @@ pub fn AmigaBos.open_drawer(mut os: AmigaBos, volume: str, x: i32, y: i32, w: i3
 pub fn AmigaBos.open_text(mut os: AmigaBos, title: str, slug: str, content: str) {
     let id = os.next_win_id
     os.next_win_id += 1u32
-    let off = ((id % 4u32) * 12u32).to_i32()
-    let wx = 72i32 + off
-    let wy = 26i32 + off
-    let w = 476i32
-    let h = 188i32
+    let off = ((id % 4u32) * 10u32).to_i32()
+    let wx = 20i32 + off
+    let wy = 24i32 + off
+    let w = 576i32
+    let h = 192i32
     let cols = ((w - 28i32) / 8i32).to_u64()
     let lines = wrap_text(content.clone(), cols)
     os.windows.push(Window {
