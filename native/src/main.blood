@@ -1561,6 +1561,8 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
     let mx: i32 = (live.os.fb_w / 2u64).to_i32()
     let my: i32 = (live.os.fb_h / 2u64).to_i32()
     let my_sub: i32 = 0i32
+    let emu_dx_sub: i32 = 0i32
+    let emu_dy_sub: i32 = 0i32
     let audio_cooldown: u32 = 0u32
     let click_pcm = floppy_click_samples()
 
@@ -1738,8 +1740,22 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
             }
 
             live.emu.set_joy1(Host.joy1_dat().to_u16(), Host.joy1_fire() != 0i32)
-            let pending_dx = dx
-            let pending_dy = dy
+            let pending_dx = if host_ctl_agent_locked() {
+                dx
+            } else {
+                emu_dx_sub = emu_dx_sub + dx
+                let sx = emu_dx_sub / 3i32
+                emu_dx_sub = emu_dx_sub - sx * 3i32
+                sx
+            }
+            let pending_dy = if host_ctl_agent_locked() {
+                dy
+            } else {
+                emu_dy_sub = emu_dy_sub + dy
+                let sy = emu_dy_sub / 3i32
+                emu_dy_sub = emu_dy_sub - sy * 3i32
+                sy
+            }
             if host_flag(flags, HOST_FF) || Host.fast_forward() != 0i32 {
                 live.emu.run_frame()
                 live.emu.run_frame()
