@@ -771,6 +771,9 @@ priv fn type_machine(mut machine: amiga_core.Amiga, text: str) {
 }
 
 priv fn apply_disk(mut machine: amiga_core.Amiga, mut io: HarnessIo, spec: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if spec.ends_with(".adf") || spec.ends_with(".ADF") {
+        return load_disk(mut machine, spec)?
+    }
     if io.disks.len() == 0u64 {
         return true
     }
@@ -972,7 +975,7 @@ pub fn harness_run_os(mut os: amigabos.AmigaBos, cmds: [ScriptCmd]) -> u8 needs 
             .Disk => {},
             .Shot => {
                 os.render()
-                if !harness_write_shot(os.fb.view_of(), amigabos.OS_W, amigabos.OS_H, cmd.path)? {
+                if !harness_write_shot(os.fb.view_of(), os.fb_w, os.fb_h, cmd.path)? {
                     return 1u8
                 }
             },
@@ -986,7 +989,7 @@ pub fn harness_run_os(mut os: amigabos.AmigaBos, cmds: [ScriptCmd]) -> u8 needs 
                     for b in chunk { rgb.push(b) }
                     i = i + 1u64
                 }
-                if !harness_encode_mp4(rgb, pcm, amigabos.OS_W, amigabos.OS_H, cmd.path)? {
+                if !harness_encode_mp4(rgb, pcm, os.fb_w, os.fb_h, cmd.path)? {
                     return 1u8
                 }
             },
@@ -1040,7 +1043,7 @@ priv fn bloodbench_present_fb(live: BloodbenchLive) -> (Vec<u32>, u64, u64) {
     if live.screen_mode == 1u8 {
         (live.emu.bus.custom.fb.clone(), amiga_core.FB_W, amiga_core.FB_H)
     } else {
-        (live.os.fb.clone(), amigabos.OS_W, amigabos.OS_H)
+        (live.os.fb.clone(), live.os.fb_w, live.os.fb_h)
     }
 }
 

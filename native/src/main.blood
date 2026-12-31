@@ -143,7 +143,7 @@ priv fn run_os_harness(script_path: str, script_inline: str, frames: u64, ppm_pa
     }
     for _ in 0u64..n { os.step() }
     os.render()
-    let ppm = amiga_core.ppm_bytes(os.fb.view_of(), amigabos.OS_W, amigabos.OS_H)
+    let ppm = amiga_core.ppm_bytes(os.fb.view_of(), os.fb_w, os.fb_h)
     std.sys.Fs.write(ppm_path, ppm)?
     std.sys.Stdio.eprintln("wrote amigabos $ppm_path after $n frames")
     if inspect_end {
@@ -174,8 +174,8 @@ priv fn run_bloodbench_harness(script_path: str, script_inline: str, frames: u64
     }
     for _ in 0u64..n { bloodbench_tick_desktop(mut live) }
     let fb = if live.screen_mode == 1u8 { live.emu.bus.custom.fb.view_of() } else { live.os.fb.view_of() }
-    let w = if live.screen_mode == 1u8 { amiga_core.FB_W } else { amigabos.OS_W }
-    let h = if live.screen_mode == 1u8 { amiga_core.FB_H } else { amigabos.OS_H }
+    let w = if live.screen_mode == 1u8 { amiga_core.FB_W } else { live.os.fb_w }
+    let h = if live.screen_mode == 1u8 { amiga_core.FB_H } else { live.os.fb_h }
     let ppm = amiga_core.ppm_bytes(fb, w, h)
     std.sys.Fs.write(ppm_path, ppm)?
     std.sys.Stdio.eprintln("wrote bloodbench $ppm_path after $n frames")
@@ -1459,8 +1459,8 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
     let prev_lmb = false
     let prev_rmb = false
     let shift = false
-    let mx: i32 = 320i32
-    let my: i32 = 128i32
+    let mx: i32 = (live.os.fb_w / 2u64).to_i32()
+    let my: i32 = (live.os.fb_h / 2u64).to_i32()
     let my_sub: i32 = 0i32
     let audio_cooldown: u32 = 0u32
     let click_pcm = floppy_click_samples()
@@ -1478,13 +1478,17 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
         let rmb = (btn & HOST_MB_RIGHT) != 0u32
 
         if live.screen_mode == 0u8 {
+            let os_w = live.os.fb_w.to_i32()
+            let os_h = live.os.fb_h.to_i32()
+            if mx >= os_w { mx = os_w - 1i32 }
+            if my >= os_h { my = os_h - 1i32 }
             let jumped = host_ctl_take_goto()
             if jumped is .Some(pos) {
                 mx = pos.0
                 my = pos.1
                 my_sub = 0i32
-                if mx < 0i32 { mx = 0i32 } else if mx >= 640i32 { mx = 639i32 }
-                if my < 0i32 { my = 0i32 } else if my >= 256i32 { my = 255i32 }
+                if mx < 0i32 { mx = 0i32 } else if mx >= os_w { mx = os_w - 1i32 }
+                if my < 0i32 { my = 0i32 } else if my >= os_h { my = os_h - 1i32 }
                 live.os.on_pointer_move(mx, my)
             } else if dx != 0i32 || dy != 0i32 {
                 mx = mx + dx
@@ -1496,8 +1500,8 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                     my_sub = my_sub - step_y * 2i32
                     my = my + step_y
                 }
-                if mx < 0i32 { mx = 0i32 } else if mx >= 640i32 { mx = 639i32 }
-                if my < 0i32 { my = 0i32 } else if my >= 256i32 { my = 255i32 }
+                if mx < 0i32 { mx = 0i32 } else if mx >= os_w { mx = os_w - 1i32 }
+                if my < 0i32 { my = 0i32 } else if my >= os_h { my = os_h - 1i32 }
                 live.os.on_pointer_move(mx, my)
             }
             if lmb && !prev_lmb {
@@ -1578,11 +1582,11 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 host_ctl_publish_pointer(mx, my, 0i32)
                 host_ctl_set_inspect_json(harness_inspect_os_json(live.os, live.os.tick))
             }
-            host_present_fb(live.os.fb.view_of(), amigabos.OS_W.to_u32(), amigabos.OS_H.to_u32())
+            host_present_fb(live.os.fb.view_of(), live.os.fb_w.to_u32(), live.os.fb_h.to_u32())
             Host.pace_50hz()
         } else {
             // Live Emulated A1200 Screen (68020 + AGA + Paula)
-            // Esc: flip to Bloodbench | Shift+Esc: quit app to Bloodbench | F5/F6: swap multi-disk | F10: toggle Bloodstart/Kick3.1 | Tab: fast-forward
+            // Esc: flip to Bloodbench | Shift+Esc: quit app to Bloodbench | F5/F6: swap multi-disk | Tab: fast-forward
             if (host_flag(flags, HOST_DISK_NEXT) || host_flag(flags, HOST_DISK_PREV)) && live.active_disks.len() > 1u64 {
                 bloodbench_flush_saves(mut live)?
                 if host_flag(flags, HOST_DISK_NEXT) {
@@ -1608,20 +1612,6 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                     bloodbench_stop(mut live)?
                 } else if !up && (key == 0x45u8 || key == 0x58u8) {
                     bloodbench_flip(mut live)
-                } else if !up && key == 0x59u8 {
-                    // F10: quick A/B toggle between Bloodstart 0.1 and Kickstart 3.1
-                    bloodbench_flush_saves(mut live)?
-                    live.rom_mode = if live.rom_mode == amigabos.ROM_BLOODSTART { amigabos.ROM_KICK31 } else { amigabos.ROM_BLOODSTART }
-                    live.os.rom_id = live.rom_mode
-                    live.emu = create_emu_for_rom(live.rom_mode)?
-                    let (ds, ttl) = load_game_into_emu(mut live.emu, live.games.view_of(), live.active_game_idx, live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
-                    live.active_disks = move ds
-                    live.active_disk_idx = 0u64
-                    live.active_title = ttl
-                    if live.active_game_idx != 255u8 {
-                        live.emu_live = true
-                        mount_df0_into_os(mut live.os, mut live.emu)
-                    }
                 } else {
                     live.emu.push_key(raw)
                 }

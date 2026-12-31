@@ -631,18 +631,24 @@ static void make_font_texture(void)
     free(pix);
 }
 
-static void letterbox(int ww, int wh, int *vx, int *vy, int *vw, int *vh)
+static void letterbox(int ww, int wh, int iw, int ih, int *vx, int *vy, int *vw, int *vh)
 {
-    /* Fill maximum 4:3 viewport inside the drawable (no shrunk integer padding). */
+    /* Classic 640x256 PAL screens use 4:3; widescreen Bloodbench (960x270) uses 16:9 (1:2 pixels). */
+    int aw = (iw == 640 && ih == 256) ? 4 : iw;
+    int ah = (iw == 640 && ih == 256) ? 3 : (ih * 2);
     int w = ww, h = wh;
-    if (ww * 3 > wh * 4) {
+    if (aw <= 0 || ah <= 0) {
+        aw = 4;
+        ah = 3;
+    }
+    if ((int64_t)ww * (int64_t)ah > (int64_t)wh * (int64_t)aw) {
         h = wh;
-        w = (wh * 4) / 3;
+        w = (int)(((int64_t)wh * (int64_t)aw) / (int64_t)ah);
     } else {
         w = ww;
-        h = (ww * 3) / 4;
+        h = (int)(((int64_t)ww * (int64_t)ah) / (int64_t)aw);
     }
-    /* Keep the whole 4:3 picture inside the drawable. Never scale past the window. */
+    /* Keep the whole picture inside the drawable. Never scale past the window. */
     if (w > ww)
         w = ww;
     if (h > wh)
@@ -1035,7 +1041,7 @@ void host_present(const uint32_t *fb, size_t fb_len, uint32_t w, uint32_t h)
 
     glViewport(0, 0, ww, wh);
     glClear(GL_COLOR_BUFFER_BIT);
-    letterbox(ww, wh, &vx, &vy, &vw, &vh);
+    letterbox(ww, wh, iw, ih, &vx, &vy, &vw, &vh);
     glViewport(vx, vy, vw, vh);
 
     glUseProgram(H.prog[H.shader]);

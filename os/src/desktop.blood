@@ -95,6 +95,9 @@ pub struct Window {
 
 pub struct AmigaBos {
     pub fb: Vec<u32>,
+    pub fb_w: u64,
+    pub fb_h: u64,
+    pub widescreen_pref: bool,
     pub vfs: Vfs,
     pub icons: Vec<DeskIcon>,
     pub windows: Vec<Window>,
@@ -387,14 +390,14 @@ fn parent_volume(volume: str) -> str {
     volume[0u64..(cut + 1i32).to_u64()].clone()
 }
 
-fn clamp_icon_x(x: i32) -> i32 {
-    let max_x = OS_W.to_i32() - 40i32
+fn clamp_icon_x(x: i32, fb_w: u64) -> i32 {
+    let max_x = fb_w.to_i32() - 40i32
     if x < 4i32 { 4i32 } else if x > max_x { max_x } else { x }
 }
 
-fn clamp_icon_y(y: i32) -> i32 {
+fn clamp_icon_y(y: i32, fb_h: u64) -> i32 {
     let min_y = TOPBAR_H + 14i32
-    let max_y = OS_H.to_i32() - 36i32
+    let max_y = fb_h.to_i32() - 36i32
     if y < min_y { min_y } else if y > max_y { max_y } else { y }
 }
 
@@ -495,6 +498,9 @@ pub fn AmigaBos.new() -> AmigaBos {
     let icons = default_desktop_icons(vfs)
     AmigaBos {
         fb: Vec.filled<u32>(OS_W * OS_H, 0xFF959595u32),
+        fb_w: OS_W,
+        fb_h: OS_H,
+        widescreen_pref: false,
         vfs: move vfs,
         icons: move icons,
         windows: [],
@@ -690,6 +696,49 @@ pub fn AmigaBos.skip_boot(mut os: AmigaBos) {
     os.booted = true
 }
 
+pub fn AmigaBos.set_widescreen_pref(mut os: AmigaBos, enabled: bool) {
+    os.widescreen_pref = enabled
+    os.sync_resolution()
+}
+
+pub fn AmigaBos.sync_resolution(mut os: AmigaBos) {
+    let want_wide = os.widescreen_pref
+    let nw = if want_wide { OS_WIDE_W } else { OS_W }
+    let nh = if want_wide { OS_WIDE_H } else { OS_H }
+    if os.fb_w == nw && os.fb_h == nh && os.fb.len() == nw * nh {
+        return
+    }
+    os.fb_w = nw
+    os.fb_h = nh
+    os.fb = Vec.filled<u32>(nw * nh, 0xFF959595u32)
+    let iw = nw.to_i32()
+    let ih = nh.to_i32()
+    if os.mx >= iw { os.mx = iw - 1i32 }
+    if os.my >= ih { os.my = ih - 1i32 }
+    for i in 0u64..os.icons.len() {
+        os.icons[i].x = clamp_icon_x(os.icons[i].x, nw)
+        os.icons[i].y = clamp_icon_y(os.icons[i].y, nh)
+    }
+    for i in 0u64..os.windows.len() {
+        if os.windows[i].maximized {
+            os.windows[i].w = iw - 2i32
+            os.windows[i].h = ih - TOPBAR_H
+            os.reflow_window(i)
+        } else {
+            if os.windows[i].x > iw - 48i32 { os.windows[i].x = iw - 48i32 }
+            if os.windows[i].y > ih - WIN_TITLE_H - 2i32 { os.windows[i].y = ih - WIN_TITLE_H - 2i32 }
+            if os.windows[i].x + os.windows[i].w > iw {
+                let nw_win = iw - os.windows[i].x
+                os.windows[i].w = if nw_win < WIN_MIN_W { WIN_MIN_W } else { nw_win }
+            }
+            if os.windows[i].y + os.windows[i].h > ih {
+                let nh_win = ih - os.windows[i].y
+                os.windows[i].h = if nh_win < WIN_MIN_H { WIN_MIN_H } else { nh_win }
+            }
+        }
+    }
+}
+
 pub fn AmigaBos.cold_boot(mut os: AmigaBos) {
     os.windows.clear()
     os.active_win = 0u32
@@ -768,8 +817,8 @@ fn AmigaBos.toggle_maximize_window(mut os: AmigaBos, id: u32) {
             os.windows[i].saved_h = os.windows[i].h
             os.windows[i].x = 1i32
             os.windows[i].y = TOPBAR_H
-            os.windows[i].w = OS_W.to_i32() - 2i32
-            os.windows[i].h = OS_H.to_i32() - TOPBAR_H
+            os.windows[i].w = os.fb_w.to_i32() - 2i32
+            os.windows[i].h = os.fb_h.to_i32() - TOPBAR_H
             os.windows[i].maximized = true
         }
         os.reflow_window(i)
@@ -908,8 +957,8 @@ fn AmigaBos.apply_drawer_marquee(mut os: AmigaBos, wi: u64) {
 fn AmigaBos.cleanup_desktop(mut os: AmigaBos) {
     for i in 0u64..os.icons.len() {
         let (gx, gy) = os.default_icon_slot(i)
-        os.icons[i].x = clamp_icon_x(gx)
-        os.icons[i].y = clamp_icon_y(gy)
+        os.icons[i].x = clamp_icon_x(gx, os.fb_w)
+        os.icons[i].y = clamp_icon_y(gy, os.fb_h)
     }
 }
 
@@ -1508,19 +1557,7 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
     } else if cmd == "games" {
         os.open_drawer("Games:", 84i32, 34i32, 464i32, 174i32)
     } else if cmd == "rom" {
-        let arg = lower_str(rest)
-        if arg == "bloodstart" || arg == "bs" {
-            os.rom_id = ROM_BLOODSTART
-            os.actions.push(.SetRom(ROM_BLOODSTART))
-            os.shell_println("ROM: Bloodstart 0.1 (pure Blood)")
-        } else if arg == "kick31" || arg == "kickstart" || arg == "3.1" {
-            os.rom_id = ROM_KICK31
-            os.actions.push(.SetRom(ROM_KICK31))
-            os.shell_println("ROM: Kickstart 3.1 (kick40068.A1200)")
-        } else {
-            let cur = if os.rom_id == ROM_BLOODSTART { "Bloodstart 0.1" } else { "Kickstart 3.1" }
-            os.shell_println("Current ROM: ${cur} (rom bloodstart | rom kick31)")
-        }
+        os.shell_println("ROM: Bloodstart 0.1 (pure Blood)")
     } else if cmd == "run" || cmd == "boot" {
         let q = lower_str(rest)
         if q.len() == 0u64 {
@@ -1665,7 +1702,7 @@ fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
             1i32 => if os.shader_id == SHADER_CRT { "* 1084S CRT" } else { "  1084S CRT" },
             2i32 => if os.palette_id == PAL_DARK { "* Dark" } else { "* Light (MagicWB)" },
             3i32 => if os.ui_mode == MODE_CLASSIC { "* Mode: Classic 3.1" } else { "* Mode: Enhanced" },
-            4i32 => if os.rom_id == ROM_BLOODSTART { "* ROM: Bloodstart" } else { "* ROM: Kick 3.1" },
+            4i32 => if os.widescreen_pref { "* Screen: 16:9 Wide" } else { "* Screen: 4:3 PAL" },
             _ => if os.muted { "* Audio: Muted" } else { "* Audio: On" },
         }
     }
@@ -1903,7 +1940,7 @@ fn AmigaBos.menu_leave_out(mut os: AmigaBos) {
     let ix = 148i32 + ((slot % 4i32) * 80i32)
     let iy = 196i32
     os.icons.push(DeskIcon {
-        x: clamp_icon_x(ix), y: clamp_icon_y(iy), kind: e.icon,
+        x: clamp_icon_x(ix, os.fb_w), y: clamp_icon_y(iy, os.fb_h), kind: e.icon,
         label: ascii_truncate(e.name.clone(), 14u64),
         volume: if e.kind == ENTRY_DIR { cat2(e.volume, e.name) } else { "" },
         app_id: e.app_id, selected: true,
@@ -2127,13 +2164,13 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
         if row == 0i32 { os.shader_id = SHADER_SHARP; os.actions.push(.SetShader(SHADER_SHARP)) }
         else if row == 1i32 { os.shader_id = SHADER_CRT; os.actions.push(.SetShader(SHADER_CRT)) }
         else if row == 2i32 {
-            os.ui_mode = MODE_ENHANCED
             os.palette_id = if os.palette_id == PAL_LIGHT { PAL_DARK } else { PAL_LIGHT }
         }
-        else if row == 3i32 { os.ui_mode = if os.ui_mode == MODE_CLASSIC { MODE_ENHANCED } else { MODE_CLASSIC } }
+        else if row == 3i32 {
+            os.ui_mode = if os.ui_mode == MODE_CLASSIC { MODE_ENHANCED } else { MODE_CLASSIC }
+        }
         else if row == 4i32 {
-            os.rom_id = if os.rom_id == ROM_BLOODSTART { ROM_KICK31 } else { ROM_BLOODSTART }
-            os.actions.push(.SetRom(os.rom_id))
+            os.set_widescreen_pref(!os.widescreen_pref)
         }
         else if row == 5i32 { os.muted = !os.muted; os.actions.push(.SetMuted(os.muted)) }
     }
@@ -2184,8 +2221,8 @@ pub fn AmigaBos.hover_kick_win(mut os: AmigaBos) {
 }
 
 pub fn AmigaBos.on_pointer_move(mut os: AmigaBos, x: i32, y: i32) {
-    os.mx = if x < 0i32 { 0i32 } else if x >= OS_W.to_i32() { OS_W.to_i32() - 1i32 } else { x }
-    os.my = if y < 0i32 { 0i32 } else if y >= OS_H.to_i32() { OS_H.to_i32() - 1i32 } else { y }
+    os.mx = if x < 0i32 { 0i32 } else if x >= os.fb_w.to_i32() { os.fb_w.to_i32() - 1i32 } else { x }
+    os.my = if y < 0i32 { 0i32 } else if y >= os.fb_h.to_i32() { os.fb_h.to_i32() - 1i32 } else { y }
     os.hover_kick_win()
 
     if os.menu_open {
@@ -2214,8 +2251,8 @@ pub fn AmigaBos.on_pointer_move(mut os: AmigaBos, x: i32, y: i32) {
             let min_h = window_min_h(os.windows[i].kind)
             let nw = os.resize_w + (os.mx - os.resize_mx)
             let nh = os.resize_h + (os.my - os.resize_my)
-            let max_w = OS_W.to_i32() - os.windows[i].x - 1i32
-            let max_h = OS_H.to_i32() - os.windows[i].y - 1i32
+            let max_w = os.fb_w.to_i32() - os.windows[i].x - 1i32
+            let max_h = os.fb_h.to_i32() - os.windows[i].y - 1i32
             os.windows[i].w = if nw < min_w { min_w } else if nw > max_w { max_w } else { nw }
             os.windows[i].h = if nh < min_h { min_h } else if nh > max_h { max_h } else { nh }
             os.windows[i].maximized = false
@@ -2231,8 +2268,8 @@ pub fn AmigaBos.on_pointer_move(mut os: AmigaBos, x: i32, y: i32) {
             if os.windows[i].id == os.drag_win {
                 let nx = os.mx - os.drag_ox
                 let ny = os.my - os.drag_oy
-                let max_x = OS_W.to_i32() - 48i32
-                let max_y = OS_H.to_i32() - WIN_TITLE_H - 2i32
+                let max_x = os.fb_w.to_i32() - 48i32
+                let max_y = os.fb_h.to_i32() - WIN_TITLE_H - 2i32
                 os.windows[i].x = if nx < 2i32 { 2i32 } else if nx > max_x { max_x } else { nx }
                 os.windows[i].y = if ny < TOPBAR_H { TOPBAR_H } else if ny > max_y { max_y } else { ny }
             }
@@ -2240,15 +2277,15 @@ pub fn AmigaBos.on_pointer_move(mut os: AmigaBos, x: i32, y: i32) {
     } else if os.drag_icon >= 0i32 {
         let idx = os.drag_icon.to_u64()
         if idx < os.icons.len() {
-            let nx = clamp_icon_x(os.mx - os.drag_ox)
-            let ny = clamp_icon_y(os.my - os.drag_oy)
+            let nx = clamp_icon_x(os.mx - os.drag_ox, os.fb_w)
+            let ny = clamp_icon_y(os.my - os.drag_oy, os.fb_h)
             if os.drag_multi {
                 let dx = nx - os.icons[idx].x
                 let dy = ny - os.icons[idx].y
                 for i in 0u64..os.icons.len() {
                     if os.icons[i].selected {
-                        os.icons[i].x = clamp_icon_x(os.icons[i].x + dx)
-                        os.icons[i].y = clamp_icon_y(os.icons[i].y + dy)
+                        os.icons[i].x = clamp_icon_x(os.icons[i].x + dx, os.fb_w)
+                        os.icons[i].y = clamp_icon_y(os.icons[i].y + dy, os.fb_h)
                     }
                 }
             } else {
@@ -2279,7 +2316,7 @@ pub fn AmigaBos.on_pointer_down(mut os: AmigaBos, x: i32, y: i32, button: u8) {
     os.lmb = true
 
     // Top-right screen-depth gadget on Workbench screen bar (classic Intuition screen flip!)
-    if os.my < TOPBAR_H && os.mx >= 616i32 {
+    if os.my < TOPBAR_H && os.mx >= os.fb_w.to_i32() - 24i32 {
         if os.a1200_live {
             os.actions.push(.FlipScreen)
         } else {
@@ -2498,10 +2535,8 @@ fn AmigaBos.click_prefs(mut os: AmigaBos, win: Window) {
     // Row 2: Palette (Light / Dark)
     if os.my >= by + 41i32 && os.my < by + 57i32 {
         if os.mx >= bx && os.mx < bx + 150i32 {
-            os.ui_mode = MODE_ENHANCED
             os.palette_id = PAL_LIGHT
         } else if os.mx >= bx + 160i32 && os.mx < bx + 310i32 {
-            os.ui_mode = MODE_ENHANCED
             os.palette_id = PAL_DARK
         }
     }
@@ -2513,15 +2548,12 @@ fn AmigaBos.click_prefs(mut os: AmigaBos, win: Window) {
             os.shader_id = SHADER_CRT; os.actions.push(.SetShader(SHADER_CRT))
         }
     }
-    // Row 4: Kickstart ROM
+    // Row 4: Screen Aspect (4:3 PAL / 16:9 Wide)
     if os.my >= by + 103i32 && os.my < by + 119i32 {
-        if os.mx >= bx && os.mx < bx + 150i32 {
-            os.rom_id = ROM_BLOODSTART; os.actions.push(.SetRom(ROM_BLOODSTART))
-        } else if os.mx >= bx + 160i32 && os.mx < bx + 310i32 {
-            os.rom_id = ROM_KICK31; os.actions.push(.SetRom(ROM_KICK31))
-        }
+        if os.mx >= bx && os.mx < bx + 150i32 { os.set_widescreen_pref(false) }
+        else if os.mx >= bx + 160i32 && os.mx < bx + 310i32 { os.set_widescreen_pref(true) }
     }
-    // Row 5: Audio & Cold Boot
+    // Row 5: Audio & Restart All
     if os.my >= by + 134i32 && os.my < by + 150i32 {
         if os.mx >= bx && os.mx < bx + 150i32 {
             os.muted = !os.muted; os.actions.push(.SetMuted(os.muted))
@@ -2771,12 +2803,14 @@ fn AmigaBos.draw_a1200_badge(mut os: AmigaBos, pal: Palette) {
     let audio = if os.a1200_audio { "audio" } else { "live" }
     let title = if os.a1200_title.len() > 0u64 { ascii_truncate(os.a1200_title.clone(), 12u64) } else { "A1200" }
     let badge = "${title} ${audio}"
-    draw_text_clipped(mut os.fb, 432i32, 1i32, badge, pal.bar_ink, 612i32, TOPBAR_H)
+    let gx = os.fb_w.to_i32() - 24i32
+    draw_text_clipped(mut os.fb, gx - 184i32, 1i32, badge, pal.bar_ink, gx - 4i32, TOPBAR_H)
 }
 
 pub fn AmigaBos.render(mut os: AmigaBos) {
-    let eff_pal = if os.ui_mode == MODE_CLASSIC { PAL_CLASSIC } else { os.palette_id }
-    let pal = make_palette(eff_pal)
+    let pal = make_palette(os.palette_id)
+    let fw = os.fb_w.to_i32()
+    let fh = os.fb_h.to_i32()
 
     if !os.booted {
         draw_boot_sequence(mut os.fb, os.boot_frame, pal)
@@ -2786,10 +2820,10 @@ pub fn AmigaBos.render(mut os: AmigaBos) {
 
     // 1. Main Workbench 3.1 backdrop: borderless when Backdrop is on, window chrome when off.
     if os.backdrop {
-        fill_rect(mut os.fb, 0i32, TOPBAR_H, OS_W.to_i32(), OS_H.to_i32() - TOPBAR_H, pal.bg)
+        fill_rect(mut os.fb, 0i32, TOPBAR_H, fw, fh - TOPBAR_H, pal.bg)
     } else {
         draw_window_chrome(
-            mut os.fb, 0i32, TOPBAR_H, OS_W.to_i32(), OS_H.to_i32() - TOPBAR_H,
+            mut os.fb, 0i32, TOPBAR_H, fw, fh - TOPBAR_H,
             "Bloodbench", os.active_win == 0u32, 0i32, 0i32, pal,
         )
     }
@@ -2814,8 +2848,8 @@ pub fn AmigaBos.render(mut os: AmigaBos) {
     }
 
     // 4. Top screen bar: white + black ink in Light, charcoal + light ink in Dark
-    fill_rect(mut os.fb, 0i32, 0i32, OS_W.to_i32(), TOPBAR_H, pal.bar_bg)
-    draw_hline(mut os.fb, 0i32, TOPBAR_H - 1i32, OS_W.to_i32(), pal.shadow)
+    fill_rect(mut os.fb, 0i32, 0i32, fw, TOPBAR_H, pal.bar_bg)
+    draw_hline(mut os.fb, 0i32, TOPBAR_H - 1i32, fw, pal.shadow)
 
     if os.menu_open {
         for col in 0i32..5i32 {
@@ -2847,13 +2881,15 @@ pub fn AmigaBos.render(mut os: AmigaBos) {
             }
         }
     } else if os.status_ttl > 0i32 && os.status_msg.len() > 0u64 {
-        draw_text_clipped(mut os.fb, 4i32, 1i32, os.status_msg, pal.bar_ink, 430i32, TOPBAR_H)
+        let gx = fw - 23i32
+        draw_text_clipped(mut os.fb, 4i32, 1i32, os.status_msg, pal.bar_ink, fw - 210i32, TOPBAR_H)
         os.draw_a1200_badge(pal)
-        draw_bevel_raised(mut os.fb, 617i32, 0i32, 23i32, TOPBAR_H, pal.bg, pal)
-        draw_rect_outline(mut os.fb, 621i32, 2i32, 10i32, 5i32, pal.bar_ink)
-        fill_rect(mut os.fb, 625i32, 4i32, 10i32, 5i32, pal.hi)
-        draw_rect_outline(mut os.fb, 625i32, 4i32, 10i32, 5i32, pal.bar_ink)
+        draw_bevel_raised(mut os.fb, gx, 0i32, 23i32, TOPBAR_H, pal.bg, pal)
+        draw_rect_outline(mut os.fb, gx + 4i32, 2i32, 10i32, 5i32, pal.bar_ink)
+        fill_rect(mut os.fb, gx + 8i32, 4i32, 10i32, 5i32, pal.hi)
+        draw_rect_outline(mut os.fb, gx + 8i32, 4i32, 10i32, 5i32, pal.bar_ink)
     } else {
+        let gx = fw - 23i32
         let fast_free = 8388608u64 - os.vfs.ram_used_bytes()
         let fast_str = format_commas(fast_free)
         let rom_lbl = if os.rom_id == ROM_BLOODSTART { "Bloodstart" } else { "Kick 3.1" }
@@ -2864,12 +2900,12 @@ pub fn AmigaBos.render(mut os: AmigaBos) {
         } else {
             "Bloodbench 0.1  1,966,080 graphics ${fast_str} other mem [${rom_lbl}]"
         }
-        draw_text_clipped(mut os.fb, 4i32, 1i32, bar, pal.bar_ink, 615i32, TOPBAR_H)
+        draw_text_clipped(mut os.fb, 4i32, 1i32, bar, pal.bar_ink, gx - 2i32, TOPBAR_H)
         // Top-right Intuition screen depth gadget
-        draw_bevel_raised(mut os.fb, 617i32, 0i32, 23i32, TOPBAR_H, pal.bg, pal)
-        draw_rect_outline(mut os.fb, 621i32, 2i32, 10i32, 5i32, pal.bar_ink)
-        fill_rect(mut os.fb, 625i32, 4i32, 10i32, 5i32, pal.hi)
-        draw_rect_outline(mut os.fb, 625i32, 4i32, 10i32, 5i32, pal.bar_ink)
+        draw_bevel_raised(mut os.fb, gx, 0i32, 23i32, TOPBAR_H, pal.bg, pal)
+        draw_rect_outline(mut os.fb, gx + 4i32, 2i32, 10i32, 5i32, pal.bar_ink)
+        fill_rect(mut os.fb, gx + 8i32, 4i32, 10i32, 5i32, pal.hi)
+        draw_rect_outline(mut os.fb, gx + 8i32, 4i32, 10i32, 5i32, pal.bar_ink)
     }
 
     // 5. Iconic Amiga hardware sprite arrow mouse pointer
@@ -2895,8 +2931,8 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
                 if idx < win.kick_pixels.len() {
                     let px = cx + x
                     let py = cy + y
-                    if px >= 0i32 && py >= 0i32 && px < OS_W.to_i32() && py < OS_H.to_i32() {
-                        os.fb[py.to_u64() * OS_W + px.to_u64()] = win.kick_pixels[idx]
+                    if px >= 0i32 && py >= 0i32 && px < os.fb_w.to_i32() && py < os.fb_h.to_i32() {
+                        os.fb[py.to_u64() * os.fb_w + px.to_u64()] = win.kick_pixels[idx]
                     }
                 }
                 x += 1i32
@@ -2990,16 +3026,16 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
         draw_gadget_btn(mut os.fb, bx + 160i32, by + 10i32, 150i32, 16i32, "Enhanced", os.ui_mode == MODE_ENHANCED, pal)
 
         draw_text(mut os.fb, bx, by + 31i32, "Palette:", pal.ink)
-        draw_gadget_btn(mut os.fb, bx, by + 41i32, 150i32, 16i32, "Light", os.ui_mode == MODE_ENHANCED && os.palette_id == PAL_LIGHT, pal)
-        draw_gadget_btn(mut os.fb, bx + 160i32, by + 41i32, 150i32, 16i32, "Dark", os.ui_mode == MODE_ENHANCED && os.palette_id == PAL_DARK, pal)
+        draw_gadget_btn(mut os.fb, bx, by + 41i32, 150i32, 16i32, "Light", os.palette_id == PAL_LIGHT, pal)
+        draw_gadget_btn(mut os.fb, bx + 160i32, by + 41i32, 150i32, 16i32, "Dark", os.palette_id == PAL_DARK, pal)
 
         draw_text(mut os.fb, bx, by + 62i32, "Monitor Shader:", pal.ink)
         draw_gadget_btn(mut os.fb, bx, by + 72i32, 150i32, 16i32, "Sharp", os.shader_id == SHADER_SHARP, pal)
         draw_gadget_btn(mut os.fb, bx + 160i32, by + 72i32, 150i32, 16i32, "1084S CRT", os.shader_id == SHADER_CRT, pal)
 
-        draw_text(mut os.fb, bx, by + 93i32, "Kickstart ROM:", pal.ink)
-        draw_gadget_btn(mut os.fb, bx, by + 103i32, 150i32, 16i32, "Bloodstart 0.1", os.rom_id == ROM_BLOODSTART, pal)
-        draw_gadget_btn(mut os.fb, bx + 160i32, by + 103i32, 150i32, 16i32, "Kickstart 3.1", os.rom_id == ROM_KICK31, pal)
+        draw_text(mut os.fb, bx, by + 93i32, "Screen:", pal.ink)
+        draw_gadget_btn(mut os.fb, bx, by + 103i32, 150i32, 16i32, "4:3 (PAL)", !os.widescreen_pref, pal)
+        draw_gadget_btn(mut os.fb, bx + 160i32, by + 103i32, 150i32, 16i32, "16:9 (Wide)", os.widescreen_pref, pal)
 
         draw_text(mut os.fb, bx, by + 124i32, "System:", pal.ink)
         draw_gadget_btn(mut os.fb, bx, by + 134i32, 150i32, 16i32, if os.muted { "Audio: Muted" } else { "Audio: On" }, !os.muted, pal)
@@ -3055,14 +3091,14 @@ test "amigabos boots, renders 640x256 WB 3.1, runs shell commands, and handles R
     assert !os.menu_open
     assert os.palette_id == PAL_DARK
 
-    // Real ADF game registration + desktop refresh + Shell `run` + ROM switch
+    // Real ADF game registration + desktop refresh + Shell `run`
     os.vfs.add_adf_game("Cannon Fodder", 1u8)
     os.refresh_desktop_icons()
     os.exec_shell_cmd("run cannon")
-    os.exec_shell_cmd("rom kick31")
-    assert os.rom_id == ROM_KICK31
+    os.exec_shell_cmd("rom")
+    assert os.rom_id == ROM_BLOODSTART
     let acts = os.take_actions()
-    assert acts.len() >= 2u64
+    assert acts.len() >= 1u64
 
     os.render()
     assert os.fb[0u64] == 0xFF1E2128u32
@@ -3332,25 +3368,23 @@ test "amigabos active titlebar stripes and drawer resize reflow columns" {
     os.render()
 }
 
-test "amigabos Classic 3.1 mode restores 1993 4-color palette and disables enhanced shortcuts" {
+test "amigabos Classic 3.1 mode keeps palette independent and disables enhanced shortcuts" {
     let os = AmigaBos.new()
     os.skip_boot()
+    os.palette_id = PAL_DARK
     os.open_prefs()
     assert os.ui_mode == MODE_ENHANCED
 
-    // Click Mode -> Classic 3.1 in Prefs (Row 1, left button)
+    // Click Mode -> Classic 4:3 in Prefs (Row 1, left button) — keeps Dark palette!
     let px = os.windows[0u64].x
     let py = os.windows[0u64].y
     os.on_pointer_down(px + 24i32, py + 16i32 + 14i32, 0u8)
     os.on_pointer_up(0u8)
     assert os.ui_mode == MODE_CLASSIC
+    assert os.palette_id == PAL_DARK
 
     os.render()
-    let classic = make_palette(PAL_CLASSIC)
-    assert classic.bg == 0xFFAAAAAAu32
-    assert classic.blue == 0xFF6688BBu32
-    // Desktop background below topbar uses Classic 1993 grey (#AAAAAA)
-    assert os.fb[20u64 * OS_W + 4i32.to_u64()] == classic.bg
+    assert os.fb[20u64 * OS_W + 4i32.to_u64()] == make_palette(PAL_DARK).bg
 
     // Titlebar double-click does NOT maximize in Classic 3.1 mode
     os.open_text("ReadMe", "", default_readme_text())
@@ -3370,10 +3404,11 @@ test "amigabos Classic 3.1 mode restores 1993 4-color palette and disables enhan
     os.on_key_ascii(1u8)
     assert os.shell_input == ""
 
-    // Switch back to Enhanced -> history & MagicWB Light return
+    // Switch back to Enhanced -> history returns and palette stays as chosen
     os.ui_mode = MODE_ENHANCED
     os.on_key_ascii(1u8)
     assert os.shell_input == "echo classic"
+    os.palette_id = PAL_LIGHT
     os.render()
     assert os.fb[20u64 * OS_W + 4i32.to_u64()] == make_palette(PAL_LIGHT).bg
 }
@@ -3715,4 +3750,38 @@ test "amigabos shell lists types and runs mounted DF0 files" {
     assert actions_have_load(acts.view_of(), "DF0:GALAGA")
     os.exec_shell_cmd("info")
     assert shell_lines_contain(os, "DF0 [Mounted]")
+}
+
+test "amigabos Enhanced mode switches cleanly between 16:9 widescreen and 4:3 Classic" {
+    let os = AmigaBos.new()
+    os.skip_boot()
+    assert os.fb_w == OS_W && os.fb_h == OS_H
+    assert os.fb.len() == OS_W * OS_H
+
+    os.set_widescreen_pref(true)
+    assert os.fb_w == OS_WIDE_W && os.fb_h == OS_WIDE_H
+    assert os.fb.len() == OS_WIDE_W * OS_WIDE_H
+    os.render()
+
+    // Maximizing a window fills the full 960x270 widescreen desktop
+    os.open_text("ReadMe", "", default_readme_text())
+    let wid = os.active_win
+    os.toggle_maximize_window(wid)
+    assert os.windows[0u64].w == OS_WIDE_W.to_i32() - 2i32
+    assert os.windows[0u64].h == OS_WIDE_H.to_i32() - TOPBAR_H
+
+    // Top-right depth gadget tracks the right edge at 960 - 12
+    os.set_a1200_view(true, false, "Deluxe Galaga", true)
+    os.on_pointer_down(OS_WIDE_W.to_i32() - 12i32, 4i32, 0u8)
+    let flipped = os.take_actions()
+    assert actions_have_flip(flipped.view_of())
+
+    // Switching Screen back to 4:3 via Display menu row 4 drops cleanly back to 640x256
+    os.exec_menu_item(4i32, 4i32)
+    assert !os.widescreen_pref
+    assert os.fb_w == OS_W && os.fb_h == OS_H
+    assert os.fb.len() == OS_W * OS_H
+    assert os.windows[0u64].w == OS_W.to_i32() - 2i32
+    assert os.windows[0u64].h == OS_H.to_i32() - TOPBAR_H
+    os.render()
 }

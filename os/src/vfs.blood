@@ -93,7 +93,6 @@ pub fn default_readme_text() -> str {
     b.push_str("  - F9: Toggle Autofire (hold Ctrl/fire for rapid fire).\n")
     b.push_str("  - F2: Shader (Sharp/CRT)   F11: Fullscreen   F12: FPS HUD\n")
     b.push_str("  - F5/F6: Swap disks        F7/F8: Save/Load  Tab: Fast-fwd\n")
-    b.push_str("  - F10: Toggle Bloodstart 0.1 / Kickstart 3.1\n")
     b.push_str("  - DeluxePaint V: Right-Alt+L cycles bundled AGA demo art.\n\n")
     b.push_str("TRY THE AMIGADOS SHELL\n")
     b.push_str("--------------------------------------------------------------------\n")

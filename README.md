@@ -79,7 +79,6 @@ blood build amiga.main --release -o amiblood
 - **`F5` / `F6`**: Next / previous floppy disk (multi-disk games)
 - **`F7` / `F8`**: Save / load state
 - **`F9`**: Toggle joystick **Autofire**
-- **`F10`**: Switch between `Bloodstart 0.1` and local `Kickstart 3.1`
 - **`F11`**: Toggle fullscreen
 - **`F12`**: Toggle live FPS & hotkey HUD overlay
 - **`Tab` (hold)**: Fast-forward
