@@ -8,6 +8,7 @@ pub const OFFSET_BEGINNING: i32 = -1i32
 pub const OFFSET_CURRENT: i32 = 0i32
 pub const OFFSET_END: i32 = 1i32
 pub const DOS_TRUE: u32 = 0xFFFFFFFFu32
+pub const DOS_VOL_NIL: u32 = 4u32
 
 priv fn dos_phys_enter(mut bus: Bus) -> bool {
     let prev = bus.phys_chip
@@ -243,7 +244,31 @@ priv fn dos_copy_bytes(mut bus: Bus, dest: u32, src: [u8]) {
     }
 }
 
+priv fn dos_strip_redir(name: str) -> str {
+    if name.len() > 0u64 && (name.byte(0u64) == 60u8 || name.byte(0u64) == 62u8) {
+        return name[1u64..].clone()
+    }
+    name.clone()
+}
+
+priv fn dos_is_nil_name(name: str) -> bool {
+    let n = dos_strip_redir(name)
+    dos_str_eq_ci(n, "NIL:") || dos_str_eq_ci(n, "NIL")
+}
+
+priv fn dos_nil_fh(mut bus: Bus) -> u32 {
+    let fh = dos_fh_new(mut bus, DOS_VOL_NIL, 0u32, 0u32, 0u32)
+    if fh != 0u32 { dos_set_ioerr(mut bus, 0u32) }
+    fh
+}
+
+priv fn dos_fh_is_nil(mut bus: Bus, slot: u32) -> bool {
+    if slot == 0u32 || slot == 0xFFFFFFFEu32 { return false }
+    dos_ws_r32(mut bus, DOS_FH_BASE + (slot - 1u32) * DOS_FH_STRIDE + 8u32) == DOS_VOL_NIL
+}
+
 priv fn dos_open_path(mut bus: Bus, name: str, mode: u32) -> u32 {
+    if dos_is_nil_name(name) { return dos_nil_fh(mut bus) }
     let hit = dos_resolve(mut bus, name)
     if hit.0 && !hit.3 {
         let bytes = dos_read_object(mut bus, hit.1, hit.2)
@@ -916,7 +941,7 @@ pub fn dos_boot(mut cpu: Cpu, mut bus: Bus) -> u32 {
 
 priv fn dos_write_fh(mut bus: Bus, fh: u32, buf: u32, len: u32) -> u32 {
     let slot = dos_fh_slot(mut bus, fh << 2u32)
-    if slot == 0xFFFFFFFEu32 { return len }
+    if slot == 0xFFFFFFFEu32 || dos_fh_is_nil(mut bus, slot) { return len }
     if slot == 0u32 {
         dos_set_ioerr(mut bus, ERROR_OBJECT_NOT_FOUND)
         return 0xFFFFFFFFu32
@@ -988,7 +1013,7 @@ pub fn dos_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
                 dos_set_ioerr(mut bus, ERROR_OBJECT_NOT_FOUND)
                 return 12u32
             }
-            if slot == 0xFFFFFFFEu32 {
+            if slot == 0xFFFFFFFEu32 || dos_fh_is_nil(mut bus, slot) {
                 cpu.d[0u64] = 0u32
                 return 12u32
             }
@@ -1067,6 +1092,12 @@ pub fn dos_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
         },
         TRAP_DOS_LOCK | TRAP_DOS_LOCK2 => {
             let name = dos_cstr(mut bus, cpu.d[1u64])
+            if dos_is_nil_name(name) {
+                cpu.d[0u64] = dos_lock_new(mut bus, DOS_VOL_NIL, 0u32, cpu.d[2u64])
+                if cpu.d[0u64] == 0u32 { dos_set_ioerr(mut bus, ERROR_NO_FREE_STORE) }
+                else { dos_set_ioerr(mut bus, 0u32) }
+                return 16u32
+            }
             let hit = dos_resolve(mut bus, name)
             if !hit.0 {
                 cpu.d[0u64] = 0u32

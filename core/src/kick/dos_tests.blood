@@ -490,6 +490,56 @@ test "Bloodstart LoadSeg stores an overlay file handle at entry+8" {
     assert m.bus.read32(entry + 8u32) != 0u32
 }
 
+test "Bloodstart Input and Output return CLI handles after mount" {
+    let files: [OfsFile; 1] = [
+        OfsFile { name: "ReadMe", data: std.bytes.of_str("x") }
+    ]
+    let adf = ofs_adf("CliIo", files)
+    let m = dos_boot_machine()
+    assert m.insert_adf(0u64, move adf, true)
+    dos_mount_boot(mut m.bus)
+    dos_call(mut m, TRAP_DOS_INPUT2)
+    assert m.cpu.d[0u64] != 0u32
+    let cin = m.cpu.d[0u64]
+    dos_call(mut m, TRAP_DOS_OUTPUT2)
+    assert m.cpu.d[0u64] != 0u32
+    assert m.cpu.d[0u64] != cin
+}
+
+test "Bloodstart Open NIL: returns a handle that reads EOF and discards writes" {
+    let files: [OfsFile; 1] = [
+        OfsFile { name: "ReadMe", data: std.bytes.of_str("x") }
+    ]
+    let adf = ofs_adf("NilDos", files)
+    let m = dos_boot_machine()
+    assert m.insert_adf(0u64, move adf, true)
+    dos_mount_boot(mut m.bus)
+    let name = 0x00024000u32
+    dos_put_str(mut m, name, "NIL:")
+    m.cpu.d[1u64] = name
+    m.cpu.d[2u64] = MODE_OLDFILE
+    dos_call(mut m, TRAP_DOS_OPEN2)
+    let fh = m.cpu.d[0u64]
+    assert fh != 0u32
+    let buf = 0x00024200u32
+    m.bus.write8(buf, 65u8)
+    m.cpu.d[1u64] = fh
+    m.cpu.d[2u64] = buf
+    m.cpu.d[3u64] = 1u32
+    dos_call(mut m, TRAP_DOS_WRITE2)
+    assert m.cpu.d[0u64] == 1u32
+    m.cpu.d[1u64] = fh
+    m.cpu.d[2u64] = buf
+    m.cpu.d[3u64] = 1u32
+    dos_call(mut m, TRAP_DOS_READ2)
+    assert m.cpu.d[0u64] == 0u32
+    dos_put_str(mut m, name, ">NIL:")
+    m.cpu.d[1u64] = name
+    m.cpu.d[2u64] = 0xFFFFFFFEu32
+    dos_call(mut m, TRAP_DOS_LOCK2)
+    assert m.cpu.d[0u64] != 0u32
+}
+
 test "Bloodstart host LoadSeg runs a DF0 hunk" {
     let files: [OfsFile; 1] = [
         OfsFile { name: "Hello", data: dos_build_reloc_exe() }
