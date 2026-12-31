@@ -96,6 +96,7 @@ extern service Host {
     fn fast_forward() -> i32 = "host_fast_forward"
     fn queue_audio(samples: [i16]) = "host_queue_audio"
     fn ctl_set_inspect(json: [u8]) = "host_ctl_set_inspect"
+    fn ctl_has_client() -> i32 = "host_ctl_has_client"
     fn ctl_set_pointer(x: i32, y: i32, mode: i32) = "host_ctl_set_pointer"
     fn ctl_locked() -> i32 = "host_ctl_locked"
     fn ctl_goto_pending() -> i32 = "host_ctl_goto_pending"
@@ -177,7 +178,7 @@ pub fn host_apply_keys(mut cia_a: amiga_core.Cia) needs { Host } {
         if code < 0i32 {
             break
         }
-        cia_a.key_queue.push(code.to_u8())
+        cia_a.push_key(code.to_u8())
     }
 }
 

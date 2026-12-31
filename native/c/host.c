@@ -155,6 +155,7 @@ void host_ctl_poll(void);
 void host_ctl_keep_fb(const uint32_t *fb, int w, int h);
 void host_ctl_after_present(void);
 void host_ctl_set_inspect(const uint8_t *json, size_t n);
+int32_t host_ctl_has_client(void);
 void host_ctl_set_pointer(int x, int y, int mode);
 int host_ctl_locked(void);
 int host_ctl_goto_pending(void);
@@ -389,6 +390,8 @@ typedef struct Host {
     int hud;
     int quit;
     int ff;
+    int autofire;
+    uint32_t autofire_phase;
     uint32_t pulse; /* disk/save/load/shader this poll */
 
     int32_t mouse_dx, mouse_dy;
@@ -401,6 +404,7 @@ typedef struct Host {
     int keyq_r, keyq_w, keyq_n;
 
     uint32_t pace_next;
+    uint64_t pace_next_perf;
     uint32_t fps_last;
     int fps_frames;
     int fps_value;
@@ -567,8 +571,9 @@ static int host_key(SDL_Scancode sc)
 {
     return sc == SDL_SCANCODE_F2 || sc == SDL_SCANCODE_F5 ||
            sc == SDL_SCANCODE_F6 || sc == SDL_SCANCODE_F7 ||
-           sc == SDL_SCANCODE_F8 || sc == SDL_SCANCODE_F11 ||
-           sc == SDL_SCANCODE_F12 || sc == SDL_SCANCODE_TAB;
+           sc == SDL_SCANCODE_F8 || sc == SDL_SCANCODE_F9 ||
+           sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12 ||
+           sc == SDL_SCANCODE_TAB;
 }
 
 static void apply_filter(void)
@@ -654,17 +659,19 @@ static void refresh_title(void)
     if (!H.win)
         return;
     if (H.hud) {
-        snprintf(buf, sizeof buf, "%s  |  %s  |  %d FPS%s%s%s",
+        snprintf(buf, sizeof buf, "%s  |  %s  |  %d FPS%s%s%s%s",
                  H.title[0] ? H.title : "Amiblood",
                  SHADER_NAME[H.shader],
                  H.fps_value,
+                 H.autofire ? "  |  AUTOFIRE" : "",
                  H.ff ? "  |  FF" : "",
                  H.fullscreen ? "  |  FULL" : "",
                  C.lock ? "  |  AGENT  click to take over" : "");
     } else {
-        snprintf(buf, sizeof buf, "%s  [%s]%s",
+        snprintf(buf, sizeof buf, "%s  [%s]%s%s",
                  H.title[0] ? H.title : "Amiblood",
                  SHADER_NAME[H.shader],
+                 H.autofire ? "  [AUTOFIRE]" : "",
                  C.lock ? "  |  AGENT  click to take over" : "");
     }
     SDL_SetWindowTitle(H.win, buf);
@@ -1058,7 +1065,8 @@ void host_present(const uint32_t *fb, size_t fb_len, uint32_t w, uint32_t h)
         snprintf(line, sizeof line, "%s  %d FPS  F2 SHADER  F11 FULL  TAB FF",
                  SHADER_NAME[H.shader], H.fps_value);
         hud_draw_text(ww, wh, line, 12.f, 10.f, 2.f);
-        snprintf(line, sizeof line, "F5/F6 DISK  F7 SAVE  F8 LOAD  F12 HUD");
+        snprintf(line, sizeof line, "F5/F6 DISK  F7 SAVE  F8 LOAD  F9 AUTO%s  F12 HUD",
+                 H.autofire ? ":ON" : "");
         hud_draw_text(ww, wh, line, 12.f, 30.f, 2.f);
     }
 
@@ -1107,6 +1115,10 @@ uint32_t host_poll(void)
                     H.pulse |= HOST_SAVE;
                 } else if (sc == SDL_SCANCODE_F8) {
                     H.pulse |= HOST_LOAD;
+                } else if (sc == SDL_SCANCODE_F9) {
+                    H.autofire = !H.autofire;
+                    H.autofire_phase = 0;
+                    refresh_title();
                 } else if (sc == SDL_SCANCODE_F11) {
                     H.fullscreen = !H.fullscreen;
                     SDL_SetWindowFullscreen(H.win, H.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -1195,9 +1207,17 @@ uint32_t host_poll(void)
         if (buttons & SDL_BUTTON(SDL_BUTTON_MIDDLE))
             H.mouse_btn |= HOST_MB_MIDDLE;
         H.joy = sample_joy();
+        if (H.autofire && (H.joy & HOST_JOY_FIRE)) {
+            if ((H.autofire_phase % 6u) >= 3u)
+                H.joy &= ~HOST_JOY_FIRE;
+            H.autofire_phase++;
+        } else {
+            H.autofire_phase = 0;
+        }
     } else {
         H.mouse_btn = 0;
         H.joy = 0;
+        H.autofire_phase = 0;
     }
     if (SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB])
         H.ff = 1;
@@ -1246,21 +1266,34 @@ uint32_t host_ticks(void)
 
 void host_pace_50hz(void)
 {
-    uint32_t now;
+    uint64_t freq, step, now, max_behind, margin;
     if (!H.ready)
         return;
-    now = SDL_GetTicks();
-    if (H.pace_next == 0)
-        H.pace_next = now;
-    if (H.ff) {
-        H.pace_next = now;
+    freq = SDL_GetPerformanceFrequency();
+    if (freq == 0)
+        return;
+    step = freq / 50u;
+    now = SDL_GetPerformanceCounter();
+    if (H.pace_next_perf == 0 || H.ff) {
+        H.pace_next_perf = now;
         return;
     }
-    H.pace_next += PACE_MS;
-    if (now < H.pace_next)
-        SDL_Delay(H.pace_next - now);
-    else if (now > H.pace_next + 100)
-        H.pace_next = now;
+    H.pace_next_perf += step;
+    max_behind = freq / 10u; /* 100 ms */
+    margin = (freq * 3u) / 2000u; /* 1.5 ms */
+    if (now < H.pace_next_perf) {
+        uint64_t rem = H.pace_next_perf - now;
+        if (rem > margin) {
+            uint32_t ms = (uint32_t)(((rem - margin) * 1000u) / freq);
+            if (ms > 0)
+                SDL_Delay(ms);
+        }
+        while (SDL_GetPerformanceCounter() < H.pace_next_perf) {
+            /* Short spin tail for exact 50.000 Hz PAL cadence. */
+        }
+    } else if (now > H.pace_next_perf + max_behind) {
+        H.pace_next_perf = now;
+    }
 }
 
 void host_set_title(const char *title)
@@ -1772,6 +1805,11 @@ void host_ctl_reply_text(const uint8_t *s, size_t n)
         ctl_send_all("\n", 1);
     C.blood_pending = 0;
     C.blood_cmd[0] = 0;
+}
+
+int32_t host_ctl_has_client(void)
+{
+    return (C.client_fd >= 0) ? 1 : 0;
 }
 
 void host_ctl_set_inspect(const uint8_t *json, size_t n)
