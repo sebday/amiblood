@@ -106,6 +106,10 @@ pub fn Amiga.push_key(mut m: Amiga, raw_code: u8) {
     m.bus.cia_a.push_key(raw_code)
 }
 
+pub fn Amiga.finish_audio_frame(mut m: Amiga) {
+    m.bus.custom.finalize_audio_frame(m.bus.chip.view_of(), CHIP_RAM_MASK)
+}
+
 pub fn Amiga.mix_audio(mut m: Amiga) -> Vec<i16> {
     m.bus.custom.mix_frame(m.bus.chip.view_of(), CHIP_RAM_MASK)
 }

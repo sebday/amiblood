@@ -115,16 +115,14 @@ pub fn Custom.mix_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
     }
 }
 
-// Mix one PAL frame of Paula output as 44100 Hz stereo.
-// When run_line() already mixed scanline-by-scanline, return the completed buffer.
 @overflow(wrap)
-pub fn Custom.mix_frame(mut c: Custom, chip: [u8], chip_mask: u32) -> Vec<i16> {
+pub fn Custom.finalize_audio_frame(mut c: Custom, chip: [u8], chip_mask: u32) {
     if c.mix_live {
         while c.mix_sample < 882u64 {
             c.mix_scanline(chip, chip_mask)
         }
         c.mix_live = false
-        return c.mix_buf.clone()
+        return
     }
     c.begin_audio_frame()
     let line = 0u32
@@ -133,5 +131,12 @@ pub fn Custom.mix_frame(mut c: Custom, chip: [u8], chip_mask: u32) -> Vec<i16> {
         line = line + 1u32
     }
     c.mix_live = false
+}
+
+// Mix one PAL frame of Paula output as 44100 Hz stereo.
+// When run_line() already mixed scanline-by-scanline, return the completed buffer.
+@overflow(wrap)
+pub fn Custom.mix_frame(mut c: Custom, chip: [u8], chip_mask: u32) -> Vec<i16> {
+    c.finalize_audio_frame(chip, chip_mask)
     c.mix_buf.clone()
 }

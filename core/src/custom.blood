@@ -152,7 +152,7 @@ pub struct Custom {
     // Output framebuffer (640 x 256, 0xFFRRGGBB)
     pub fb: Vec<u32>
     // Reused Paula mix buffer. mix_frame still returns an owned Vec<i16>.
-    priv mix_buf: Vec<i16>
+    pub mix_buf: Vec<i16>
     priv lp_l: i32
     priv lp_r: i32
 
