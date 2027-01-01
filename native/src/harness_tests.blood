@@ -536,6 +536,31 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             assert m.bus.custom.bplcon0 == 0x6200u16
             assert after != before
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
+
+            // Hold RMB in the top bar -> open Pic. -> Flip -> Horiz and verify BoingBall flips.
+            m.set_mouse(-120i32, -120i32, false, false)
+            m.run_frames(2u64)
+            m.set_mouse(-120i32, -120i32, false, false)
+            m.run_frames(2u64)
+            m.set_mouse(16i32, 4i32, false, false)
+            m.run_frames(2u64)
+            m.set_mouse(0i32, 0i32, false, true)
+            m.run_frames(4u64)
+            assert m.bus.bk.menu_open
+            assert m.bus.bk.menu_sel_m == 0i32
+            m.set_mouse(0i32, 58i32, false, true)
+            m.run_frames(4u64)
+            assert m.bus.bk.menu_sel_i == 4i32
+            m.set_mouse(80i32, 0i32, false, true)
+            m.run_frames(4u64)
+            assert m.bus.bk.menu_sel_s == 0i32
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(20u64)
+            assert !m.bus.bk.menu_open
+            let flipped = harness_fb_hash(m.bus.custom.fb.view_of())
+            assert flipped != after
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
         }
     }
 }

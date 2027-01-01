@@ -388,42 +388,45 @@ pub fn intui_idcmp_vblank(mut bus: Bus) {
         }
         let lmb = bus.cia_a.fire0
         let rmb = bus.custom.potgor_rmb
-        if lmb && !bus.bk.intui_lmb {
-            let hit_w = idcmp_find_window_at(mut bus, bus.bk.intui_mouse_x, bus.bk.intui_mouse_y)
-            if hit_w != 0u32 && hit_w != win {
-                bus.write32(win + WD_FLAGS, bus.read32(win + WD_FLAGS) & (WFLG_WINDOWACTIVE ^ 0xFFFFFFFFu32))
-                idcmp_put(mut bus, win, 0x00080000u32, 0u16, win) // IDCMP_INACTIVEWINDOW
-                win = hit_w
-                bus.write32(win + WD_FLAGS, bus.read32(win + WD_FLAGS) | WFLG_WINDOWACTIVE)
-                bus.bk.intui_window = win
-                bus.write32(BK_INTUI_BASE + 60u32, win)
-                idcmp_put(mut bus, win, 0x00040000u32, 0u16, win) // IDCMP_ACTIVEWINDOW
+        let menu_owned = intui_menu_handle_rmb(mut bus, win, rmb, bus.bk.intui_rmb)
+        if !menu_owned {
+            if lmb && !bus.bk.intui_lmb {
+                let hit_w = idcmp_find_window_at(mut bus, bus.bk.intui_mouse_x, bus.bk.intui_mouse_y)
+                if hit_w != 0u32 && hit_w != win {
+                    bus.write32(win + WD_FLAGS, bus.read32(win + WD_FLAGS) & (WFLG_WINDOWACTIVE ^ 0xFFFFFFFFu32))
+                    idcmp_put(mut bus, win, 0x00080000u32, 0u16, win) // IDCMP_INACTIVEWINDOW
+                    win = hit_w
+                    bus.write32(win + WD_FLAGS, bus.read32(win + WD_FLAGS) | WFLG_WINDOWACTIVE)
+                    bus.bk.intui_window = win
+                    bus.write32(BK_INTUI_BASE + 60u32, win)
+                    idcmp_put(mut bus, win, 0x00040000u32, 0u16, win) // IDCMP_ACTIVEWINDOW
+                }
             }
-        }
-        gfx_wword(mut bus, win + WD_MOUSEX, bus.bk.intui_mouse_x - gfx_rword(mut bus, win + WD_LEFT))
-        gfx_wword(mut bus, win + WD_MOUSEY, bus.bk.intui_mouse_y - gfx_rword(mut bus, win + WD_TOP))
-        if dx != 0i32 || dy != 0i32 {
-            idcmp_put(mut bus, win, IDCMP_MOUSEMOVE, 0u16, win)
-        }
-        if lmb && !bus.bk.intui_lmb {
-            let wx = bus.bk.intui_mouse_x - gfx_rword(mut bus, win + WD_LEFT)
-            let wy = bus.bk.intui_mouse_y - gfx_rword(mut bus, win + WD_TOP)
-            let ww = bus.read16(win + WD_WIDTH).to_i32()
-            let gad = idcmp_hit_gadget(mut bus, win, wx, wy)
-            if (bus.read32(win + WD_FLAGS) & WFLG_WINDOWCLOSE) != 0u32 && wx >= ww - 18i32 && wx < ww && wy >= 0i32 && wy <= 10i32 {
-                idcmp_put(mut bus, win, IDCMP_CLOSEWINDOW, 0u16, win)
-            } else if gad != 0u32 {
-                idcmp_handle_gadget_click(mut bus, win, gad, wx, wy)
-            } else {
-                idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, SELECTDOWN, win)
+            gfx_wword(mut bus, win + WD_MOUSEX, bus.bk.intui_mouse_x - gfx_rword(mut bus, win + WD_LEFT))
+            gfx_wword(mut bus, win + WD_MOUSEY, bus.bk.intui_mouse_y - gfx_rword(mut bus, win + WD_TOP))
+            if dx != 0i32 || dy != 0i32 {
+                idcmp_put(mut bus, win, IDCMP_MOUSEMOVE, 0u16, win)
             }
-        } else if !lmb && bus.bk.intui_lmb {
-            idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, SELECTUP, win)
-        }
-        if rmb && !bus.bk.intui_rmb {
-            idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, MENUDOWN, win)
-        } else if !rmb && bus.bk.intui_rmb {
-            idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, MENUUP, win)
+            if lmb && !bus.bk.intui_lmb {
+                let wx = bus.bk.intui_mouse_x - gfx_rword(mut bus, win + WD_LEFT)
+                let wy = bus.bk.intui_mouse_y - gfx_rword(mut bus, win + WD_TOP)
+                let ww = bus.read16(win + WD_WIDTH).to_i32()
+                let gad = idcmp_hit_gadget(mut bus, win, wx, wy)
+                if (bus.read32(win + WD_FLAGS) & WFLG_WINDOWCLOSE) != 0u32 && wx >= ww - 18i32 && wx < ww && wy >= 0i32 && wy <= 10i32 {
+                    idcmp_put(mut bus, win, IDCMP_CLOSEWINDOW, 0u16, win)
+                } else if gad != 0u32 {
+                    idcmp_handle_gadget_click(mut bus, win, gad, wx, wy)
+                } else {
+                    idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, SELECTDOWN, win)
+                }
+            } else if !lmb && bus.bk.intui_lmb {
+                idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, SELECTUP, win)
+            }
+            if rmb && !bus.bk.intui_rmb {
+                idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, MENUDOWN, win)
+            } else if !rmb && bus.bk.intui_rmb {
+                idcmp_put(mut bus, win, IDCMP_MOUSEBUTTONS, MENUUP, win)
+            }
         }
         bus.bk.intui_lmb = lmb
         bus.bk.intui_rmb = rmb

@@ -726,6 +726,12 @@ pub struct BloodstartState {
     pub intui_lmb: bool
     pub intui_rmb: bool
     pub intui_qual: u16
+    pub menu_open: bool
+    pub menu_win: u32
+    pub menu_strip: u32
+    pub menu_sel_m: i32
+    pub menu_sel_i: i32
+    pub menu_sel_s: i32
     pub intui_key_seen: u64
     pub intui_msg_bump: u32
     pub auto_open_path: str
@@ -842,6 +848,12 @@ pub fn BloodstartState.new() -> BloodstartState {
         intui_lmb: false,
         intui_rmb: false,
         intui_qual: 0u16,
+        menu_open: false,
+        menu_win: 0u32,
+        menu_strip: 0u32,
+        menu_sel_m: -1i32,
+        menu_sel_i: -1i32,
+        menu_sel_s: -1i32,
         intui_key_seen: 0u64,
         intui_msg_bump: 0u32,
         auto_open_path: "",

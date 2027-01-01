@@ -203,6 +203,9 @@ pub fn Amiga.run_line(mut m: Amiga) {
         // pointer as if the screen were interlaced, which halves mouse Y.
         m.bus.custom.lof = !m.bus.custom.lof
         m.frame = m.frame + 1u64
+        if m.bus.bloodstart && m.bus.bk.menu_open {
+            intui_draw_menu_overlay(mut m.bus)
+        }
     }
 }
 
