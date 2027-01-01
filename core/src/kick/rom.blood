@@ -38,7 +38,7 @@ pub const BK_MATHIEEE_BASE: u32  = 0x0000BE00u32 // $BDA0..$BE22
 pub const BK_MATHTRANS_BASE: u32 = 0x0000BF00u32 // $BE82..$BF22
 pub const BK_SCSI_DEV: u32       = 0x0000C600u32 // $C5D6..$C622
 pub const BK_INPUT_DEV: u32      = 0x0000C700u32 // $C6D6..$C722
-pub const BK_KBD_DEV: u32        = 0x0000C800u32 // $C7D6..$C822
+pub const BK_KBD_DEV: u32        = 0x0000D000u32 // $CFD6..$D146, raw-key ring at +112
 pub const BK_GAMEPORT_DEV: u32   = 0x0000C900u32 // $C8D6..$C922
 pub const BK_CONSOLE_DEV: u32    = 0x0000CA00u32 // $C9D0..$CA22, includes RawKeyConvert at -48
 pub const BK_SERIAL_DEV: u32     = 0x0000CB00u32 // $CAD6..$CB22
@@ -54,7 +54,7 @@ pub const BK_INTUI_BASE: u32     = 0x0000AA00u32 // $A6B8..$AA50 (covers LVO -84
 pub const BK_UTIL_BASE: u32      = 0x00009600u32 // $9564..$9622
 pub const BK_TIMER_DEV: u32      = 0x00009800u32 // $97BE..$9822
 pub const BK_TD_DEV: u32         = 0x00009900u32 // $98D6..$9922
-pub const BK_CIAA_RES: u32       = 0x00009A00u32 // $99E8..$9A54
+pub const BK_CIAA_RES: u32       = 0x00009A00u32 // $99E8..$9A70, keyboard.device at +100
 pub const BK_CIAB_RES: u32       = 0x00009B00u32 // $9AE8..$9B54
 pub const BK_EXP_BASE: u32       = 0x00009C00u32 // $9BC4..$9C40
 // Boot CLI process sits above the DOS workspace and below the bootblock copy.
@@ -1499,8 +1499,12 @@ fn setup_m5_libraries(mut bus: Bus) {
 
     install_lvo(mut bus, BK_KBD_DEV, 30u32, TRAP_KBD_BEGINIO)
     install_lvo(mut bus, BK_KBD_DEV, 36u32, TRAP_SCSI_ABORTIO)
-    init_library_node(mut bus, BK_KBD_DEV, BK_M5_NAMES + 132u32, 40u16, 68u16, 42u16, 34u16)
+    init_library_node(mut bus, BK_KBD_DEV, BK_M5_NAMES + 132u32, 40u16, 68u16, 42u16, 326u16)
     bus.write8(BK_KBD_DEV + 8u32, 3u8)
+    // Private raw-key ring used by games that read keyboard.device directly.
+    // Empty when (read + 4) & 0x7F == write. Kickstart starts the write index at 4.
+    bus.write16(BK_KBD_DEV + 112u32, 0u16)
+    bus.write16(BK_KBD_DEV + 114u32, 4u16)
 
     install_lvo(mut bus, BK_GAMEPORT_DEV, 30u32, TRAP_GAMEPORT_BEGINIO)
     install_lvo(mut bus, BK_GAMEPORT_DEV, 36u32, TRAP_SCSI_ABORTIO)
@@ -1957,8 +1961,9 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_CIAA_RES, 12u32, TRAP_CIA_REMICR_A)
     install_lvo(mut bus, BK_CIAA_RES, 18u32, TRAP_CIA_ABLEICR_A)
     install_lvo(mut bus, BK_CIAA_RES, 24u32, TRAP_CIA_SETICR_A)
-    init_library_node(mut bus, BK_CIAA_RES, BK_NAME_TAB + 124u32, 40u16, 68u16, 24u16, 84u16)
+    init_library_node(mut bus, BK_CIAA_RES, BK_NAME_TAB + 124u32, 40u16, 68u16, 24u16, 112u16)
     bus.write8(BK_CIAA_RES + 8u32, 8u8) // NT_RESOURCE
+    bus.write32(BK_CIAA_RES + 100u32, BK_KBD_DEV)
 
     install_lvo(mut bus, BK_CIAB_RES, 6u32, TRAP_CIA_ADDICR_B)
     install_lvo(mut bus, BK_CIAB_RES, 12u32, TRAP_CIA_REMICR_B)

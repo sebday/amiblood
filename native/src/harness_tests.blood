@@ -714,6 +714,210 @@ test "Worms boots from both disks to the visible demo menu" {
     }
 }
 
+test "Worms enters a live match, moves a worm, and plays fire audio" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/worms-demo.adf")? && std.sys.Fs.exists("disks/worms-demo-2.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let d0 = std.sys.Fs.read("disks/worms-demo.adf")?
+            let d1 = std.sys.Fs.read("disks/worms-demo-2.adf")?
+            assert m.insert_adf(0u64, move d0, false)
+            assert m.insert_adf(1u64, move d1, false)
+            m.reset()
+            m.run_frames(1000u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bus.custom.bplcon0 == 0x6300u16
+            assert m.bus.custom.bpl1mod == -2i16
+            assert m.bus.custom.ddfstrt == 0x0030u16
+            assert m.bus.custom.ddfstop == 0x00D0u16
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
+            let i = 0u64
+            while i < 6u64 {
+                m.set_mouse(0i32, -2i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(80u64)
+            i = 0u64
+            while i < 15u64 {
+                m.set_mouse(0i32, 2i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(40u64)
+            i = 0u64
+            while i < 4u64 {
+                m.set_mouse(0i32, -2i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(40u64)
+            i = 0u64
+            while i < 4u64 {
+                m.set_mouse(0i32, 2i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(40u64)
+            i = 0u64
+            while i < 40u64 {
+                m.set_mouse(0i32, 2i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(700u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bus.custom.bplcon0 == 0x5300u16
+            assert m.bus.custom.bpl1mod == -2i16
+            assert m.bus.custom.bpl2mod == -2i16
+            assert m.bus.custom.ddfstrt == 0x0030u16
+            assert m.bus.custom.ddfstop == 0x00D0u16
+            assert m.bus.custom.diwstrt == 0xFF81u16
+            assert m.bus.custom.diwstop == 0x25C1u16
+            assert m.bus.custom.bplcon4 == 0x0011u16
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
+            let red = 0u32
+            let y = 40u64
+            while y < 190u64 {
+                let x = 0u64
+                while x < 640u64 {
+                    let px = m.bus.custom.fb[y * 640u64 + x]
+                    let r = (px >> 16u32) & 0xFFu32
+                    let g = (px >> 8u32) & 0xFFu32
+                    let b = px & 0xFFu32
+                    if r > 180u32 && g < 90u32 && b < 90u32 { red += 1u32 }
+                    x += 1u64
+                }
+                y += 1u64
+            }
+            assert red > 100u32
+            let before = harness_fb_hash(m.bus.custom.fb.view_of())
+            m.push_key(0x4Eu8)
+            m.run_frames(50u64)
+            m.push_key(0xCEu8)
+            m.run_frames(8u64)
+            let moved = harness_fb_hash(m.bus.custom.fb.view_of())
+            assert moved != before
+            m.push_key(0x4Cu8)
+            m.run_frames(20u64)
+            m.push_key(0xCCu8)
+            m.run_frames(8u64)
+            m.push_key(0x40u8)
+            m.run_frames(8u64)
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.01f64
+            assert harness_audio_peak(audio.view_of()) > 100u32
+            m.push_key(0xC0u8)
+            m.run_frames(20u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_fb_hash(m.bus.custom.fb.view_of()) != moved
+        }
+    }
+}
+
+test "The Settlers boots past the intro into the live map and follows the mouse" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/settlers-demo.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/settlers-demo.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(1200u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bus.custom.diwstrt == 0x1871u16
+            assert m.bus.custom.diwstop == 0x31D1u16
+            assert m.bus.custom.ddfstrt == 0x0030u16
+            assert m.bus.custom.ddfstop == 0x00D8u16
+            assert m.bus.custom.bpl1mod == 132i16
+            assert m.bus.custom.bpl2mod == 132i16
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 20.0
+            let cyan = 0u32
+            let pi = 0u64
+            while pi < m.bus.custom.fb.len() {
+                let px = m.bus.custom.fb[pi]
+                let r = (px >> 16u32) & 0xFFu32
+                let g = (px >> 8u32) & 0xFFu32
+                let b = px & 0xFFu32
+                let y = pi / 640u64
+                if y > 40u64 && y < 200u64 && b > 140u32 && g > 140u32 && r < 80u32 {
+                    cyan += 1u32
+                }
+                pi += 1u64
+            }
+            assert cyan < 400u32
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(220u64)
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(80u64)
+            let i = 0u64
+            while i < 12u64 {
+                m.set_mouse(6i32, 4i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            let n = 0u64
+            while n < 4u64 {
+                let k = 0u64
+                while k < 4u64 {
+                    m.set_mouse(-6i32, 0i32, false, false)
+                    m.run_frame()
+                    k += 1u64
+                }
+                n += 1u64
+            }
+            i = 0u64
+            while i < 8u64 {
+                m.set_mouse(0i32, -2i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(250u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 80.0
+            let audio = m.mix_audio()
+            assert harness_audio_peak(audio.view_of()) > 10u32
+            let before = harness_fb_hash(m.bus.custom.fb.view_of())
+            i = 0u64
+            while i < 3u64 {
+                m.set_mouse(24i32, 12i32, false, false)
+                m.run_frame()
+                i += 1u64
+            }
+            m.run_frames(4u64)
+            let after = harness_fb_hash(m.bus.custom.fb.view_of())
+            assert after != before
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+        }
+    }
+}
+
 test "Bloodbench Drop ADF icon triggers PickAdf and dropped ADF boots cleanly" {
     provide { std.sys.Host } {
         let live = bloodbench_live_new()?
@@ -745,3 +949,4 @@ test "Bloodbench Drop ADF icon triggers PickAdf and dropped ADF boots cleanly" {
         }
     }
 }
+

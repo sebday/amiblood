@@ -328,6 +328,7 @@ test "Bloodstart MakeVPort MrgCop LoadView renders rect and Topaz into framebuff
 
     gfx_park_cpu(mut m)
     m.run_frames(2u64)
+    assert m.bus.custom.bplcon4 == 0x0011u16
 
     // Lores pixels occupy two framebuffer columns. Bitmap (50,50) is inside the red rect.
     let rect_px = m.bus.custom.fb[50u64 * FB_W + 100u64]

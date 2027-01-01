@@ -273,6 +273,32 @@ priv fn gameport_execute(mut cpu: Cpu, mut bus: Bus, req: u32) {
     scsi_finish(mut bus, req)
 }
 
+// keyboard.device private ring: word read index at +112, word write index at +114,
+// 4-byte events from +116. Index advances by 4 and wraps with mask 0x7F.
+@overflow(wrap)
+pub fn kbd_enqueue_raw(mut bus: Bus, raw_code: u8) {
+    if !bus.bloodstart { return }
+    if bus.read32(BK_CIAA_RES + 100u32) != BK_KBD_DEV { return }
+    // Raw-key matrix at +310. Worms tests bit (code & 7) of byte (code >> 3).
+    let code = raw_code & 0x7Fu8
+    let addr = BK_KBD_DEV + 310u32 + (code >> 3u8).to_u32()
+    let bit = 1u8 << (code & 7u8)
+    let cur = bus.read8(addr)
+    if (raw_code & 0x80u8) != 0u8 {
+        bus.write8(addr, cur & (0xFFu8 ^ bit))
+    } else {
+        bus.write8(addr, cur | bit)
+    }
+    let write = bus.read16(BK_KBD_DEV + 114u32)
+    let next = (write + 4u16) & 0x007Fu16
+    let read = bus.read16(BK_KBD_DEV + 112u32)
+    if next == read { return }
+    let slot = BK_KBD_DEV + 116u32 + write.to_u32()
+    bus.write16(slot, raw_code.to_u16())
+    bus.write16(slot + 2u32, 0u16)
+    bus.write16(BK_KBD_DEV + 114u32, next)
+}
+
 @overflow(wrap)
 pub fn input_execute(mut cpu: Cpu, mut bus: Bus, req: u32) {
     if req == 0u32 { return }

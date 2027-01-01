@@ -256,6 +256,41 @@ test "copper midline split keeps start-of-line bitplane setup" {
     assert bus.custom.fb[row] == 0xFF00FF00u32
 }
 
+test "copper far-right BPLPT write survives scanline DMA" {
+    let bus = custom_bus()
+    // The Settlers reloads BPLxPT at HP $D0 after the 3-plane border fetch.
+    // That MOVE sits past framebuffer x=639, and the new pointer must stick
+    // instead of keeping the previous plane's high word.
+    bus.custom.vpos = 60u32
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus.custom.bplcon0 = 0x3200u16
+    bus.custom.diwstrt = 0x2C81u16
+    bus.custom.diwstop = 0x2CC1u16
+    bus.custom.ddfstrt = 0x0030u16
+    bus.custom.ddfstop = 0x00C8u16
+    bus.custom.bpl1mod = 80i16
+    bus.custom.bpl2mod = 80i16
+    bus.custom.bplpt[0u64] = 0x0005DDA4u32
+    bus.custom.bplpt[1u64] = 0x0005DDCCu32
+    bus.custom.bplpt[2u64] = 0x0005DDF4u32
+    // WAIT line 60 hp=$D0; MOVE BPL1PTH,$0001; MOVE BPL1PTL,$83E8; end
+    bus.write16(0x2000u32, 0x3CD1u16)
+    bus.write16(0x2002u32, 0xFFFEu16)
+    bus.write16(0x2004u32, 0x00E0u16)
+    bus.write16(0x2006u32, 0x0001u16)
+    bus.write16(0x2008u32, 0x00E2u16)
+    bus.write16(0x200Au32, 0x83E8u16)
+    bus.write16(0x200Cu32, 0xFFFFu16)
+    bus.write16(0x200Eu32, 0xFFFEu16)
+    bus.write16(0xDFF080u32, 0x0000u16)
+    bus.write16(0xDFF082u32, 0x2000u16)
+    bus.write16(0xDFF096u32, 0x8380u16)
+    bus.write16(0xDFF088u32, 0x0000u16)
+    bus.custom.run_copper_line(mut bus.chip, CHIP_RAM_MASK)
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    assert bus.custom.bplpt[0u64] == 0x000183E8u32
+}
+
 test "hires DDF $38/$CC fetches a 40-word line" {
     let bus = custom_bus()
     // Cannon Fodder and Syndicate program hires DDFSTRT $38 / DDFSTOP $CC

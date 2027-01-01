@@ -114,16 +114,25 @@ fn Custom.bitplane_dma_advance(mut c: Custom, chip: [u8], chip_mask: u32) {
         let _ = c.copper_apply_upto(0i32, 0u32)
     }
     if (c.dmacon & (DMA_MASTER | DMA_BPL)) != (DMA_MASTER | DMA_BPL) {
+        if c.cop_midline {
+            let _ = c.copper_apply_upto(639i32, 0u32)
+        }
         c.finish_copper_replay()
         return
     }
     let bpu = (((c.bplcon0 >> 12u16) & 0x07u16) | (((c.bplcon0 >> 4u16) & 1u16) << 3u16)).to_u64()
     if bpu == 0u64 {
+        if c.cop_midline {
+            let _ = c.copper_apply_upto(639i32, 0u32)
+        }
         c.finish_copper_replay()
         return
     }
     let v = c.vpos
     if v < c.diw_vstart() || v >= c.diw_vstop() {
+        if c.cop_midline {
+            let _ = c.copper_apply_upto(639i32, 0u32)
+        }
         c.finish_copper_replay()
         return
     }
@@ -146,6 +155,10 @@ fn Custom.bitplane_dma_advance(mut c: Custom, chip: [u8], chip_mask: u32) {
         let m = if (p & 1u64) == 0u64 { m1 } else { m2 }
         c.bplpt[p] = ((c.bplpt[p].to_i32() + m).to_u32()) & chip_mask
         p = p + 1u64
+    }
+    // Late Copper BPLPT writes belong after this line's DMA modulo.
+    if c.cop_midline {
+        let _ = c.copper_apply_upto(639i32, 0u32)
     }
     if c.vpos < c.fb_vstart || c.vpos >= c.fb_vstart + 256u32 {
         c.dma_border_lines = c.dma_border_lines + 1u32
@@ -232,6 +245,9 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
         c.line_fetch_words = 0u32
     }
     if bpu == 0u64 {
+        if c.cop_midline {
+            let _ = c.copper_apply_upto(639i32, 0u32)
+        }
         c.finish_copper_replay()
         return
     }
@@ -253,6 +269,9 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
         v_stop_raw
     }
     if v < v_start || v >= v_stop {
+        if c.cop_midline {
+            let _ = c.copper_apply_upto(639i32, 0u32)
+        }
         c.finish_copper_replay()
         return
     }
@@ -594,15 +613,16 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
         }
     }
 
-    // Apply odd/even bitplane modulos at end of scanline!
-    if c.cop_midline {
-        pix_ev = c.copper_apply_upto(639i32, pix_ev)
-    }
+    // Apply odd/even bitplane modulos at end of scanline, then any Copper
+    // BPLPT/MOD writes that landed after the last fetch.
     let m1 = c.bpl1mod.to_i32()
     let m2 = c.bpl2mod.to_i32()
     for p in 0u64..bpl_count {
         let m = if (p & 1u64) == 0u64 { m1 } else { m2 }
         c.bplpt[p] = ((c.bplpt[p].to_i32() + m).to_u32()) & chip_mask
+    }
+    if c.cop_midline {
+        pix_ev = c.copper_apply_upto(639i32, pix_ev)
     }
     c.pf_line_valid = true
     c.finish_copper_replay()

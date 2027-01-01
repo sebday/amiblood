@@ -21,7 +21,10 @@ fn copper_reached(v: u32, h: u32, wv: u32, wh: u32, vm: u32, hm: u32) -> bool {
 fn copper_fb_x(h: u32) -> i32 {
     // Copper HP is a colour clock. On the DIWSTRT scale, lores pixel ~= 2*h+4.
     let lores = (h * 2u32 + 4u32).to_i32()
-    (lores - 0x81i32) * 2i32
+    let x = (lores - 0x81i32) * 2i32
+    // Far-right MOVEs still land on this scanline. Clamping keeps them inside
+    // the replay window so a BPLPT write at HP $D0 is not dropped.
+    if x > 639i32 { 639i32 } else { x }
 }
 
 fn Custom.copper_snapshot(mut c: Custom) {
@@ -310,10 +313,14 @@ fn Custom.copper_finish_line(mut c: Custom) {
 }
 
 fn Custom.copper_apply_display(mut c: Custom, reg: u16, val: u16) {
+    c.copper_apply_display_ex(reg, val, true)
+}
+
+fn Custom.copper_apply_display_ex(mut c: Custom, reg: u16, val: u16, with_bplpt: bool) {
     let r = reg & 0x01FEu16
     let colour = r >= 0x180u16 && r <= 0x1BEu16
     let bplpt = r >= 0x0E0u16 && r <= 0x0FEu16
-    let display = colour || bplpt || r == 0x08Eu16 || r == 0x090u16 || r == 0x092u16 || r == 0x094u16
+    let display = colour || (with_bplpt && bplpt) || r == 0x08Eu16 || r == 0x090u16 || r == 0x092u16 || r == 0x094u16
         || r == 0x100u16 || r == 0x102u16 || r == 0x104u16 || r == 0x106u16 || r == 0x108u16
         || r == 0x10Au16 || r == 0x10Cu16 || r == 0x1E4u16 || r == 0x1FCu16
     if display {
@@ -323,12 +330,16 @@ fn Custom.copper_apply_display(mut c: Custom, reg: u16, val: u16) {
 
 @overflow(wrap)
 fn Custom.copper_apply_upto(mut c: Custom, x: i32, cursor: u32) -> u32 {
+    c.copper_apply_upto_ex(x, cursor, true)
+}
+
+fn Custom.copper_apply_upto_ex(mut c: Custom, x: i32, cursor: u32, with_bplpt: bool) -> u32 {
     let i = cursor
     while i < c.cop_ev_n {
         if c.cop_ev_x[i.to_u64()] > x {
             return i
         }
-        c.copper_apply_display(c.cop_ev_reg[i.to_u64()], c.cop_ev_val[i.to_u64()])
+        c.copper_apply_display_ex(c.cop_ev_reg[i.to_u64()], c.cop_ev_val[i.to_u64()], with_bplpt)
         i = i + 1u32
     }
     i
@@ -338,7 +349,10 @@ fn Custom.finish_copper_replay(mut c: Custom) {
     if !c.cop_midline {
         return
     }
-    let _ = c.copper_apply_upto(639i32, 0u32)
+    // Replay colours and mode registers, but leave BPLxPT where bitplane DMA
+    // and any late Copper pointer writes placed them. Replaying BPLPT from the
+    // start of the line would undo the scanline advance and stripe the picture.
+    let _ = c.copper_apply_upto_ex(639i32, 0u32, false)
     c.copper_restore_end()
     c.cop_midline = false
     c.cop_ev_n = 0u32
