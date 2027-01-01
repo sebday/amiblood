@@ -1316,8 +1316,8 @@ pub fn AmigaBos.open_shell(mut os: AmigaBos, x: i32, y: i32) {
         "Bloodbench 0.1 (Bloodstart 0.1) - type 'help' or 'run <game>'",
     ]
     os.windows.push(Window {
-        id, kind: WIN_SHELL, x, y, w: 468i32, h: 146i32,
-        saved_x: x, saved_y: y, saved_w: 468i32, saved_h: 146i32, maximized: false,
+        id, kind: WIN_SHELL, x, y, w: 552i32, h: 146i32,
+        saved_x: x, saved_y: y, saved_w: 552i32, saved_h: 146i32, maximized: false,
         title: "AmigaShell",
         volume: "",
         slug: "",
@@ -4048,6 +4048,8 @@ test "amigabos shell lists types and runs mounted DF0 files" {
     os.vfs.add_df0_dir("Libs")
     os.refresh_desktop_icons()
     os.open_shell(86i32, 84i32)
+    assert os.windows[os.windows.len() - 1u64].kind == WIN_SHELL
+    assert os.windows[os.windows.len() - 1u64].w == 552i32
     os.exec_shell_cmd("dir DF0:")
     assert shell_lines_contain(os, "Startup-Sequence")
     assert shell_lines_contain(os, "GALAGA")
