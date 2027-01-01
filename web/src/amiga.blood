@@ -2062,7 +2062,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                             v.link("https://sebday.dev", class: "side-meta__link") { v =>
                                 v.attr("target", "_blank")
                                 v.attr("rel", "noreferrer")
-                                v.text("by sebday.dev")
+                                v.text("by seb")
                             }
                             v.link("https://x.com/sebday_", class: "side-meta__link") { v =>
                                 v.attr("target", "_blank")
@@ -2162,28 +2162,6 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                         }
                     }
                 }
-
-                v.section(class: "try-card df0-drive") { v =>
-                    v.div(class: "df0-face__top") { v =>
-                        let df0_cls = if s.emu_live || s.loading { "df0-badge is-loaded" } else { "df0-badge" }
-                        v.span(class: df0_cls) { v => v.text(df0_status_label(s)) }
-                        v.span(class: "df0-model") { v => v.text("A1010") }
-                    }
-                    v.div(class: "try-swatches") { v =>
-                        draw_swatch(s, "sw-galaga", 2u8, "Deluxe Galaga", "/images/demos/galaga.png", mut v)
-                        draw_swatch(s, "sw-zeewolf", 6u8, "Zeewolf 2", "/images/demos/zeewolf.png", mut v)
-                        draw_swatch(s, "sw-skidmarks", 3u8, "Skidmarks", "/images/demos/skidmarks.png", mut v)
-                        draw_swatch(s, "sw-dpaint", 1u8, "DeluxePaint V", "/images/demos/dpaint.png", mut v)
-                        draw_swatch(s, "sw-octamed", 0u8, "OctaMED", "/images/demos/octamed.png", mut v)
-                        draw_swatch(s, "sw-sota", 7u8, "State of the Art", "/images/demos/sota.png", mut v)
-                        draw_swatch(s, "sw-jesus", 8u8, "Jesus on E's", "/images/demos/jesus.png", mut v)
-                        draw_swatch(s, "sw-nexus7", 9u8, "Nexus 7", "/images/demos/nexus7.png", mut v)
-                        draw_swatch(s, "sw-friday", 10u8, "Friday at Eight", "/images/demos/friday.png", mut v)
-                        draw_swatch(s, "sw-fullmoon", 11u8, "Full Moon", "/images/demos/fullmoon.png", mut v)
-                        draw_swatch(s, "sw-roots", 12u8, "Roots", "/images/demos/roots.png", mut v)
-                        draw_swatch(s, "sw-origin", 13u8, "Origin", "/images/demos/origin.png", mut v)
-                    }
-                }
             }
 
             v.main_el(class: "monitor-col") { v =>
@@ -2264,8 +2242,32 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                         }
                     }
                 }
+            }
 
-                // Classic chunky Commodore Amiga Tank Mouse (centered in right gap on wide screens)
+            v.aside(class: "amiga-disks") { v =>
+                v.section(class: "try-card df0-drive") { v =>
+                    v.div(class: "df0-face__top") { v =>
+                        let df0_cls = if s.emu_live || s.loading { "df0-badge is-loaded" } else { "df0-badge" }
+                        v.span(class: df0_cls) { v => v.text(df0_status_label(s)) }
+                        v.span(class: "df0-model") { v => v.text("A1010") }
+                    }
+                    v.div(class: "try-swatches") { v =>
+                        draw_swatch(s, "sw-galaga", 2u8, "Deluxe Galaga", "/images/demos/galaga.png", mut v)
+                        draw_swatch(s, "sw-zeewolf", 6u8, "Zeewolf 2", "/images/demos/zeewolf.png", mut v)
+                        draw_swatch(s, "sw-skidmarks", 3u8, "Skidmarks", "/images/demos/skidmarks.png", mut v)
+                        draw_swatch(s, "sw-dpaint", 1u8, "DeluxePaint V", "/images/demos/dpaint.png", mut v)
+                        draw_swatch(s, "sw-octamed", 0u8, "OctaMED", "/images/demos/octamed.png", mut v)
+                        draw_swatch(s, "sw-sota", 7u8, "State of the Art", "/images/demos/sota.png", mut v)
+                        draw_swatch(s, "sw-jesus", 8u8, "Jesus on E's", "/images/demos/jesus.png", mut v)
+                        draw_swatch(s, "sw-nexus7", 9u8, "Nexus 7", "/images/demos/nexus7.png", mut v)
+                        draw_swatch(s, "sw-friday", 10u8, "Friday at Eight", "/images/demos/friday.png", mut v)
+                        draw_swatch(s, "sw-fullmoon", 11u8, "Full Moon", "/images/demos/fullmoon.png", mut v)
+                        draw_swatch(s, "sw-roots", 12u8, "Roots", "/images/demos/roots.png", mut v)
+                        draw_swatch(s, "sw-origin", 13u8, "Origin", "/images/demos/origin.png", mut v)
+                    }
+                }
+
+                // Classic chunky Commodore Amiga Tank Mouse (tucked below floppy rack on tall wide screens)
                 v.div(class: "prop-mouse", decorative: true) { v =>
                     v.span(class: "mouse-cord") { _ => }
                     v.div(class: "mouse-shell") { v =>
@@ -2285,7 +2287,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         }
 
         v.link("https://sebday.dev", class: "amiga-mobile") { v =>
-            v.text("by sebday.dev")
+            v.text("by seb")
         }
     }
 }

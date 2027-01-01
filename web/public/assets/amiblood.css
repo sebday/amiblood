@@ -139,7 +139,7 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   --crt-btn-bg: rgba(255, 252, 246, 0.65);
   --crt-btn-border: rgba(65, 56, 46, 0.26);
   --crt-shadow: 0 28px 64px -14px rgba(11, 7, 8, 0.26), 0 10px 24px -8px rgba(11, 7, 8, 0.16);
-  --crt-v-reserve: clamp(244px, 25.5vh, 296px);
+  --crt-v-reserve: clamp(252px, 27vh, 304px);
 
   position: relative;
   width: 100%;
@@ -231,35 +231,41 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   margin: 0;
   font-family: var(--tk-display);
   font-weight: 900;
-  font-size: clamp(36px, 11.2vw, 190px);
+  font-size: clamp(36px, 9.8vw, 180px);
   line-height: 0.88;
   letter-spacing: -0.025em;
   color: var(--tk-accent);
-  text-align: left;
+  text-align: center;
   white-space: nowrap;
 }
 
-/* Asymmetric 2-column hero stage */
+/* Balanced 3-column hero stage: editorial left · centered 1084S CRT · floppy grid right */
 .amiga-layout {
   position: relative;
   z-index: 2;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: clamp(380px, 32vw, 550px) minmax(0, 1fr);
-  gap: clamp(20px, 2.4vw, 40px);
-  padding: clamp(12px, 1.6vh, 20px) clamp(16px, 2.2vw, 36px) clamp(16px, 2vh, 22px);
+  grid-template-columns: minmax(260px, 1fr) auto minmax(260px, 1fr);
+  gap: clamp(18px, 2.2vw, 38px);
+  padding: clamp(10px, 1.4vh, 18px) clamp(16px, 2.2vw, 36px) clamp(16px, 2vh, 22px);
   align-items: stretch;
 }
 
 /* Left editorial sidebar */
 .amiga-sidebar {
+  width: 100%;
+  max-width: 410px;
+  justify-self: end;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
   min-height: 0;
-  padding-top: clamp(8px, 1.4vh, 18px);
+  overflow-y: auto;
+  padding-top: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-hi) transparent;
 }
 
 .side-top {
@@ -271,7 +277,7 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
 .side-lead {
   margin: 0;
-  font-size: clamp(28px, 2.45vw, 44px);
+  font-size: clamp(22px, 1.95vw, 34px);
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: 0.005em;
@@ -433,15 +439,28 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   border-bottom-color: var(--tk-accent);
 }
 
-/* Bottom-left Commodore DF0: External 3.5" Floppy Rack */
+/* Right column: Commodore DF0: External 3.5" Floppy Disk Grid + Amiga Tank Mouse */
+.amiga-disks {
+  width: 100%;
+  max-width: 410px;
+  justify-self: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 0;
+  padding-top: 2px;
+}
+
 .try-card.df0-drive {
   background: linear-gradient(180deg, var(--crt-top) 0%, var(--crt-face) 48%, var(--crt-bot) 100%);
   border: 0;
   border-radius: 13px 13px 9px 9px;
-  padding: 12px 14px 12px;
+  padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-height: 0;
   box-shadow:
     inset 0 2px 0 var(--crt-edge-hi),
     inset 0 -3px 0 var(--crt-edge-lo),
@@ -472,21 +491,20 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   color: var(--crt-chin-ink);
 }
 
-/* Scrollable 3.5" Amiga Floppy Disk Rack (games, apps & demos) */
+/* 3.5" Amiga Floppy Disk Grid (games, apps & demos) */
 .try-swatches {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 7px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 5px 1px 5px;
-  margin: -4px 0 -2px;
-  scroll-snap-type: x proximity;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 2px 4px;
+  margin: -2px 0 -2px;
   scrollbar-width: thin;
   scrollbar-color: var(--crt-btn-border) transparent;
 }
 .try-swatches::-webkit-scrollbar {
-  height: 4px;
+  width: 4px;
 }
 .try-swatches::-webkit-scrollbar-track {
   background: transparent;
@@ -499,13 +517,12 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .try-swatch {
   appearance: none;
   position: relative;
-  flex: 0 0 calc((100% - 35px) / 6.3);
-  min-width: 52px;
-  max-width: 72px;
-  padding: 0 3px 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 4px 4px;
   margin: 0;
   aspect-ratio: 10 / 11;
-  border-radius: 3px 8px 3px 3px;
+  border-radius: 4px 9px 4px 4px;
   border: 1.5px solid rgba(0, 0, 0, 0.42);
   background: linear-gradient(180deg, #272226 0%, #171316 100%);
   display: flex;
@@ -514,7 +531,6 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   justify-content: space-between;
   overflow: hidden;
   cursor: pointer;
-  scroll-snap-align: start;
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transition: transform 0.15s ease, border-color 0.14s ease, box-shadow 0.15s ease;
 }
@@ -620,12 +636,12 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
 }
 
 /* ==========================================================================
-   Right Column: Commodore 1084S-inspired CRT Monitor
+   Center Column: Commodore 1084S-inspired CRT Monitor
    ========================================================================== */
 .monitor-col {
   display: flex;
-  flex-direction: row;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: center;
   justify-content: flex-start;
   min-width: 0;
   min-height: 0;
@@ -635,14 +651,14 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .crt-chassis {
   position: relative;
   flex: 0 0 auto;
-  width: min(100%, calc((100dvh - var(--crt-v-reserve)) * 4 / 3 + 48px));
+  width: min(100%, calc((100dvh - var(--crt-v-reserve)) * 4 / 3 + 48px), calc(100vw - 660px));
   max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 .crt-chassis.is-wide {
-  width: min(100%, calc((100dvh - var(--crt-v-reserve)) * 16 / 9 + 48px));
+  width: min(100%, calc((100dvh - var(--crt-v-reserve)) * 16 / 9 + 48px), calc(100vw - 660px));
 }
 
 .crt-bezel {
@@ -845,14 +861,13 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   opacity: 0.42;
 }
 
-/* Classic chunky Commodore Amiga Tank Mouse (touching bottom, centered in right gap on wide screens) */
+/* Classic chunky Commodore Amiga Tank Mouse (tucked below floppy rack on tall wide screens) */
 .prop-mouse {
   position: relative;
   flex: 0 0 auto;
-  margin: 0 auto calc(-1 * clamp(16px, 2vh, 22px));
-  transform: translateX(clamp(8px, 1.1vw, 18px));
-  width: 204px;
-  height: 100px;
+  margin: auto auto calc(-1 * clamp(16px, 2vh, 22px));
+  width: 190px;
+  height: 94px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -959,7 +974,7 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   border-radius: 0 0 2px 2px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.38) 100%);
 }
-@media (max-width: 2080px) {
+@media (max-width: 1520px), (max-height: 820px) {
   .prop-mouse { display: none; }
 }
 
@@ -1075,6 +1090,7 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
 }
 .amiga-shell.is-fullscreen .amiga-masthead,
 .amiga-shell.is-fullscreen .amiga-sidebar,
+.amiga-shell.is-fullscreen .amiga-disks,
 .amiga-shell.is-fullscreen .crt-chin,
 .amiga-shell.is-fullscreen .prop-mouse,
 .amiga-shell.is-fullscreen .crt-glass,
@@ -1124,20 +1140,22 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   height: min(100dvh, calc(100vw * 9 / 16));
 }
 
-/* Keep DF0: floppy rack fully visible on 900px-tall laptop displays */
-@media (max-height: 940px) and (min-width: 1025px) {
-  .amiga-sidebar { padding-top: 4px; gap: 8px; }
+/* Keep 3-column layout comfortable on 900px-tall laptop displays */
+@media (max-height: 940px) and (min-width: 1360px) {
+  .amiga-sidebar,
+  .amiga-disks { padding-top: 4px; gap: 8px; }
   .side-top { gap: 8px; }
-  .side-lead { font-size: clamp(24px, 2.05vw, 32px); }
+  .side-lead { font-size: clamp(20px, 1.75vw, 28px); }
   .side-cta { padding: 9px 18px; font-size: 14px; }
   .side-faqs { gap: 5px; }
   .ctrl-table td { padding: 2px 0; }
-  .try-card.df0-drive { padding: 10px 12px 9px; gap: 7px; }
+  .try-card.df0-drive { padding: 10px 12px 11px; gap: 7px; }
+  .try-swatches { gap: 7px; }
   .try-swatch { aspect-ratio: 11 / 10; }
 }
 
 /* Responsive stacking for tablet, portrait/squarish tiled windows & mobile */
-@media (max-width: 1280px), (max-aspect-ratio: 4 / 3) {
+@media (max-width: 1359px), (max-aspect-ratio: 4 / 3) {
   .amiga-wordmark {
     text-align: center;
   }
@@ -1150,6 +1168,9 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   .amiga-layout {
     grid-template-columns: 1fr;
     gap: 20px;
+    max-width: 1040px;
+    width: 100%;
+    margin: 0 auto;
   }
   .monitor-col {
     order: -1;
@@ -1164,42 +1185,54 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
     width: 100%;
     max-width: 980px;
   }
-  .amiga-sidebar {
+  .amiga-sidebar,
+  .amiga-disks {
     width: 100%;
     max-width: 980px;
+    justify-self: stretch;
     margin: 0 auto;
     padding-top: 4px;
-    gap: 18px;
+    gap: 16px;
+    overflow-y: visible;
   }
   .side-lead {
-    max-width: 24ch;
+    max-width: 26ch;
+    font-size: clamp(22px, 3vw, 32px);
   }
-  .try-card.df0-drive {
-    margin-top: 0;
+  .try-swatches {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
   }
 }
 
 /* Wide single-column (half-screen tiled / tablet landscape): tidy 2-col bottom under monitor */
-@media ((max-width: 1280px) or (max-aspect-ratio: 4 / 3)) and (min-width: 760px) {
-  .amiga-sidebar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 410px);
-    gap: 16px 32px;
+@media ((max-width: 1359px) or (max-aspect-ratio: 4 / 3)) and (min-width: 760px) {
+  .amiga-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 410px);
+    gap: 20px 32px;
     align-items: start;
   }
+  .monitor-col {
+    grid-column: 1 / -1;
+  }
+  .amiga-sidebar,
+  .amiga-disks {
+    max-width: none;
+    margin: 0;
+  }
   .side-lead {
-    font-size: clamp(22px, 2.6vw, 30px);
+    font-size: clamp(22px, 2.4vw, 30px);
   }
-  .try-card.df0-drive {
-    margin-top: 4px;
-  }
-  .try-swatch {
-    flex: 0 0 58px;
-    max-width: 64px;
+  .try-swatches {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 639px) {
+  .try-swatches {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
   .crt-status,
   .crt-grille,
   .crt-brand__model {
