@@ -34,7 +34,7 @@ Amiblood is a four-package Blood workspace:
 
 ## Build & Run
 
-Requires the Blood toolchain (`blood 0.0.29`), SDL2, and OpenGL (plus `ffmpeg` for MP4 capture).
+Requires the Blood toolchain (`blood 0.0.30`), SDL2, and OpenGL (plus `ffmpeg` for MP4 capture).
 
 ```bash
 # Typecheck and run the full test suite
