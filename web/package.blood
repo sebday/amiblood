@@ -1,0 +1,14 @@
+/// Pure Blood WebAssembly island for AmiBlood (Bloodbench 0.1 + Bloodstart 0.1 A1200)
+/// via web.GpuBuf (WebGL2) + web.AudioBuf (PCM WebAudio) — zero user JS.
+Package {
+    name: "amiblood_web"
+    entry: "amiblood_web.bw_call"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "web" }
+        Dep { name: "amiga_core", source: .Path { path: "../core" }, caps: [] }
+        Dep { name: "amigabos", source: .Path { path: "../os" }, caps: [] }
+    ]
+}

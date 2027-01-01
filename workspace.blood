@@ -4,5 +4,9 @@ Workspace {
         "core",
         "os",
         "native",
+        "web/vendor/blood-web/pkg/web",
+        "web/vendor/blood-web/pkg/web_build",
+        "web",
+        "web/site",
     ]
 }

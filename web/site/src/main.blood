@@ -1,0 +1,93 @@
+namespace amiblood_site
+
+const SITE_URL: str = "https://amiblood.dev"
+const SITE_TITLE: str = "AmiBlood — Amiga A1200 in Blood + WASM"
+const SITE_DESC: str = "An Amiga A1200 emulator, clean-room Kickstart ROM (Bloodstart 0.1), and Bloodbench 0.1 desktop written from scratch in Blood and compiled to WebAssembly."
+
+priv fn preload_font(href: str) -> web.Tag {
+    let t = web.Tag.link("preload", href)
+    let t = web.Tag.attr(move t, "as", "font")
+    let t = web.Tag.attr(move t, "type", "font/woff2")
+    web.Tag.attr(move t, "crossorigin", "")
+}
+
+priv fn head_tags(title: str, desc: str, canonical: str, gpu_js_url: str, audio_js_url: str) -> Vec<web.Tag> {
+    let more: Vec<web.Tag> = []
+    more.push(web.Tag.meta("color-scheme", "dark light"))
+    more.push(web.Tag.meta("author", "Sebastien Day"))
+    more.push(web.Tag.meta("og:site_name", "amiblood.dev"))
+    more.push(web.Tag.meta("og:title", title))
+    more.push(web.Tag.meta("og:description", desc))
+    more.push(web.Tag.link("canonical", canonical))
+    more.push(web.Tag.meta("og:url", canonical))
+    more.push(preload_font("/fonts/orbitron.woff2"))
+    more.push(preload_font("/fonts/space-grotesk.woff2"))
+    more.push(preload_font("/fonts/google-sans-code.woff2"))
+    more.push(web.Tag.script(gpu_js_url, true))
+    more.push(web.Tag.script(audio_js_url, true))
+    more
+}
+
+pub fn build_site(root: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let web_dir = std.path.join(root, "web")
+    let pub_dir = std.path.join(web_dir, "public")
+    let dist_dir = std.path.join(root, "dist")
+    let js_dir = std.path.join(web_dir, "vendor/blood-web/js")
+
+    let site = web_build.Site.new(dist_dir)
+    site.origin = SITE_URL
+    site.public_dir = pub_dir.clone()
+    site.tap_file = std.path.join(js_dir, "blood-tap.min.js")
+    site.runtime_file = std.path.join(js_dir, "blood-boot.min.js")
+    site.emit_cf_headers = false
+    site.emit_sitemap = true
+    site.emit_robots = true
+    site.emit_manifest = true
+
+    let css_url = site.add_asset("amiblood.css", std.path.join(pub_dir, "assets/amiblood.css"))?
+    let wasm_url = site.add_asset("amiblood-web.wasm", std.path.join(root, ".build/amiblood-web.wasm"))?
+    let gpu_js_url = site.add_asset("blood-gpu.min.js", std.path.join(js_dir, "blood-gpu.min.js"))?
+    let audio_js_url = site.add_asset("blood-audio.min.js", std.path.join(js_dir, "blood-audio.min.js"))?
+
+    let props = amiblood_web.Props { posts: [], about: "" }
+    let head = web.Head {
+        title: SITE_TITLE,
+        description: SITE_DESC,
+        canonical: site.canonical("/"),
+        icon: "/favicon.svg",
+        theme_color: "#0b0708",
+        styles: css_url,
+        preload: wasm_url,
+        more: head_tags(SITE_TITLE, SITE_DESC, site.canonical("/"), gpu_js_url, audio_js_url),
+    }
+    let html = web.page(head) { v =>
+        v.island(
+            amiblood_web.part_with(props.clone()),
+            src: wasm_url,
+            build_id: "1",
+            boot: .Eager,
+            class: "amiga-island",
+        )
+    }
+    site.add_html("/", move html)
+
+    let rep = site.build()?
+    std.sys.Stdio.write_out(rep.format_table())?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let ok = try {
+            let a = std.os.args()
+            let root = if a.len() > 0u64 { a[0u64].clone() } else { "." }
+            build_site(root)?
+            true
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("amiblood site build failed")
+                false
+            }
+        }
+        if ok { 0u8 } else { 1u8 }
+    }
+}

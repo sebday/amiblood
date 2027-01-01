@@ -1,0 +1,10 @@
+/// Static site generator for https://amiblood.dev (pure Blood + blood-web).
+Package {
+    name: "amiblood_site"
+    entry: "amiblood_site.main"
+    deps: [
+        Dep { name: "web" }
+        Dep { name: "web_build", caps: [Fs, Stdio] }
+        Dep { name: "amiblood_web" }
+    ]
+}

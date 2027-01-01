@@ -5,3 +5,6 @@
 /*.xdfmeta
 /debug/
 /promo/
+.build/
+/dist/
+/.wrangler/

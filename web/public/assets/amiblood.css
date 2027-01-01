@@ -1,0 +1,1219 @@
+/* Self-hosted variable Latin WOFF2 fonts (zero external roundtrip, zero FOUT) */
+@font-face {
+  font-family: "Orbitron";
+  font-style: normal;
+  font-weight: 700 900;
+  font-display: block;
+  src: url("/fonts/orbitron.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: block;
+  src: url("/fonts/space-grotesk.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Google Sans Code";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: block;
+  src: url("/fonts/google-sans-code.woff2") format("woff2");
+}
+
+/* ==========================================================================
+   EvoShell Blood Palette (Light reversed default, Dark auto-detected via OS)
+   evoshell/themes/blood/colors.toml:
+     bg=#0b0708 mantle=#070405 color0=#1a1114 fg=#ede4e6 color15=#f8f0f2
+     accent=#e01e3b cursor=#ff3b5c color7=#c9babd color8=#6e555b sel=#4d1220
+   ========================================================================== */
+:root {
+  --void: #fdf9fa;
+  --rail: #f4eaec;
+  --bg: #f8f0f2;
+  --raised: #ede4e6;
+  --hover: #e3d6d9;
+  --border: #dcccd0;
+  --border-hi: #c9babd;
+  --hi: #0b0708;
+  --fg: #1a1114;
+  --muted: #6e555b;
+  --faint: #8f777d;
+  --accent: #e01e3b;
+  --accent-hi: #c41630;
+  --accent-tint: rgba(224, 30, 59, 0.1);
+  --accent-hover: rgba(224, 30, 59, 0.16);
+  --green: #2c9661;
+  --amber: #c97d28;
+  --code-bg: #f1e6e9;
+  --font: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Orbitron", "Space Grotesk", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --void: #070405;
+    --rail: #0e090a;
+    --bg: #0b0708;
+    --raised: #1a1114;
+    --hover: #25171b;
+    --border: #2f1f24;
+    --border-hi: #4d1220;
+    --hi: #f8f0f2;
+    --fg: #ede4e6;
+    --muted: #c9babd;
+    --faint: #6e555b;
+    --accent: #e01e3b;
+    --accent-hi: #ff3b5c;
+    --accent-tint: #2b0f17;
+    --accent-hover: #4d1220;
+    --green: #5ec28b;
+    --amber: #e89b4a;
+    --code-bg: #140c0f;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  line-height: 1.68;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--hi);
+  text-decoration: none;
+  border-bottom: 1px solid var(--border-hi);
+  transition: color 0.14s, border-color 0.14s;
+}
+a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* Thin EvoShell Blood scrollbars */
+
+}
+.ui-btn:hover { border-color: var(--accent); color: var(--accent-hi); }
+.ui-btn.is-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+.hidden { display: none !important; }
+
+/* ==========================================================================
+   Bloodbench 0.1 homepage island (sebday-amiga) — Tokamak-inspired CRT Stage
+   ========================================================================== */
+.amiga-island {
+  width: 100%;
+  min-height: 100dvh;
+  background: #f8f0f2;
+}
+@media (prefers-color-scheme: dark) {
+  .amiga-island { background: #0b0708; }
+}
+
+.amiga-shell {
+  --tk-font: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --tk-display: "Orbitron", "Space Grotesk", system-ui, sans-serif;
+  /* Reversed EvoShell Blood theme for Light mode */
+  --tk-bg: #f8f0f2;
+  --tk-card: #ede4e6;
+  --tk-card-border: rgba(224, 30, 59, 0.14);
+  --tk-accent: #e01e3b;
+  --tk-accent-hi: #ff3b5c;
+  --tk-ink: #0b0708;
+  --tk-muted: #6e555b;
+  --tk-link: #860322;
+  --tk-seg-bg: #e2d5d8;
+  --tk-seg-active: #fdf9fa;
+  --tk-seg-ink: #0b0708;
+  --crt-top: #e8e2d5;
+  --crt-face: #dad2c2;
+  --crt-bot: #c6beb0;
+  --crt-edge-hi: rgba(255, 253, 248, 0.85);
+  --crt-edge-lo: rgba(74, 58, 44, 0.28);
+  --crt-chin-ink: #2b2723;
+  --crt-chin-muted: #5f5951;
+  --crt-btn-bg: rgba(255, 252, 246, 0.65);
+  --crt-btn-border: rgba(65, 56, 46, 0.26);
+  --crt-shadow: 0 28px 64px -14px rgba(11, 7, 8, 0.26), 0 10px 24px -8px rgba(11, 7, 8, 0.16);
+  --crt-v-reserve: clamp(244px, 25.5vh, 296px);
+
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  background: var(--tk-bg);
+  color: var(--tk-ink);
+  font-family: var(--tk-font);
+  overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  .amiga-shell {
+    /* Exact EvoShell Blood theme (evoshell/themes/blood/colors.toml) */
+    --tk-bg: #0b0708;
+    --tk-card: #1a1114;
+    --tk-card-border: rgba(224, 30, 59, 0.24);
+    --tk-accent: #e01e3b;
+    --tk-accent-hi: #ff3b5c;
+    --tk-ink: #f8f0f2;
+    --tk-muted: #c9babd;
+    --tk-link: #ff3b5c;
+    --tk-seg-bg: #25171b;
+    --tk-seg-active: #4d1220;
+    --tk-seg-ink: #f8f0f2;
+    --crt-top: #2c2125;
+    --crt-face: #1e1518;
+    --crt-bot: #130d0f;
+    --crt-edge-hi: rgba(248, 240, 242, 0.11);
+    --crt-edge-lo: rgba(7, 4, 5, 0.8);
+    --crt-chin-ink: #ede4e6;
+    --crt-chin-muted: #9e878d;
+    --crt-btn-bg: rgba(248, 240, 242, 0.06);
+    --crt-btn-border: rgba(201, 186, 189, 0.18);
+    --crt-shadow: 0 32px 72px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(224, 30, 59, 0.14);
+  }
+}
+
+.amiga-shell.is-dark {
+  /* Exact EvoShell Blood theme (evoshell/themes/blood/colors.toml) */
+  --tk-bg: #0b0708;
+  --tk-card: #1a1114;
+  --tk-card-border: rgba(224, 30, 59, 0.24);
+  --tk-accent: #e01e3b;
+  --tk-accent-hi: #ff3b5c;
+  --tk-ink: #f8f0f2;
+  --tk-muted: #c9babd;
+  --tk-link: #ff3b5c;
+  --tk-seg-bg: #25171b;
+  --tk-seg-active: #4d1220;
+  --tk-seg-ink: #f8f0f2;
+  --crt-top: #2c2125;
+  --crt-face: #1e1518;
+  --crt-bot: #130d0f;
+  --crt-edge-hi: rgba(248, 240, 242, 0.11);
+  --crt-edge-lo: rgba(7, 4, 5, 0.8);
+  --crt-chin-ink: #ede4e6;
+  --crt-chin-muted: #9e878d;
+  --crt-btn-bg: rgba(248, 240, 242, 0.06);
+  --crt-btn-border: rgba(201, 186, 189, 0.18);
+  --crt-shadow: 0 32px 72px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(224, 30, 59, 0.14);
+}
+
+.amiga-shell button:focus,
+.amiga-shell a:focus {
+  outline: none;
+}
+.amiga-shell button:focus-visible,
+.amiga-shell a:focus-visible {
+  outline: 2px solid var(--tk-accent);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+/* Monumental Tokamak-style masthead */
+.amiga-masthead {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 1;
+  padding: clamp(6px, 0.9vh, 12px) clamp(16px, 2.2vw, 36px) 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.amiga-wordmark {
+  margin: 0;
+  font-family: var(--tk-display);
+  font-weight: 900;
+  font-size: clamp(36px, 11.2vw, 190px);
+  line-height: 0.88;
+  letter-spacing: -0.025em;
+  color: var(--tk-accent);
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* Asymmetric 2-column hero stage */
+.amiga-layout {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(380px, 32vw, 550px) minmax(0, 1fr);
+  gap: clamp(20px, 2.4vw, 40px);
+  padding: clamp(12px, 1.6vh, 20px) clamp(16px, 2.2vw, 36px) clamp(16px, 2vh, 22px);
+  align-items: stretch;
+}
+
+/* Left editorial sidebar */
+.amiga-sidebar {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 0;
+  padding-top: clamp(8px, 1.4vh, 18px);
+}
+
+.side-top {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.4vh, 16px);
+  padding: 0 4px;
+}
+
+.side-lead {
+  margin: 0;
+  font-size: clamp(28px, 2.45vw, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.005em;
+  text-transform: uppercase;
+  color: var(--tk-ink);
+}
+
+.side-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.side-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 22px;
+  border-radius: 9px;
+  border: 0;
+  background: var(--tk-accent);
+  color: #ffffff;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: 0 4px 14px -4px rgba(220, 31, 58, 0.55);
+  transition: background-color 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+}
+.side-cta:hover {
+  background: var(--tk-accent-hi);
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -4px rgba(220, 31, 58, 0.65);
+}
+
+.side-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 14.5px;
+  color: var(--tk-muted);
+}
+.side-meta__spec {
+  font-weight: 600;
+}
+.side-meta__link {
+  color: var(--tk-ink);
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 1px;
+  font-weight: 500;
+  opacity: 0.88;
+  transition: color 0.12s ease, opacity 0.12s ease;
+}
+.side-meta__link:hover {
+  color: var(--tk-accent);
+  border-bottom-color: var(--tk-accent);
+  opacity: 1;
+}
+
+/* Collapsible FAQs */
+.side-faqs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 0;
+}
+
+.faq-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.faq-trigger {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--tk-font);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--tk-ink);
+  cursor: pointer;
+  text-align: left;
+}
+.faq-trigger:hover .faq-q {
+  color: var(--tk-accent);
+}
+.faq-chev {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--tk-muted);
+  transform: translateY(-1px);
+}
+
+.faq-a {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.56;
+  color: var(--tk-muted);
+}
+.faq-stat {
+  margin-top: 2px;
+  font-family: var(--font);
+  font-size: 12.5px;
+  color: var(--tk-ink);
+  opacity: 0.78;
+}
+
+.ctrl-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1px;
+  font-size: 13px;
+}
+.ctrl-table tr {
+  border-bottom: 1px solid var(--tk-card-border);
+}
+.ctrl-table tr:last-child {
+  border-bottom: 0;
+}
+.ctrl-table td {
+  padding: 3px 0;
+  vertical-align: middle;
+}
+.ctrl-table__k {
+  width: 50%;
+  padding-right: 10px;
+}
+.ctrl-table__v {
+  color: var(--tk-muted);
+}
+.ctrl-kbd {
+  display: inline-block;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1.5px 5.5px;
+  border-radius: 4px;
+  background: var(--tk-card);
+  border: 1px solid var(--tk-card-border);
+  color: var(--tk-ink);
+  white-space: nowrap;
+}
+.faq-link {
+  color: var(--tk-ink);
+  border-bottom: 1px solid var(--tk-muted);
+  font-weight: 500;
+}
+.faq-link:hover {
+  color: var(--tk-accent);
+  border-bottom-color: var(--tk-accent);
+}
+
+/* Bottom-left Commodore DF0: External 3.5" Floppy Rack */
+.try-card.df0-drive {
+  background: linear-gradient(180deg, var(--crt-top) 0%, var(--crt-face) 48%, var(--crt-bot) 100%);
+  border: 0;
+  border-radius: 13px 13px 9px 9px;
+  padding: 12px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow:
+    inset 0 2px 0 var(--crt-edge-hi),
+    inset 0 -3px 0 var(--crt-edge-lo),
+    inset 1px 0 0 rgba(255, 255, 255, 0.18),
+    0 12px 24px -6px rgba(10, 5, 4, 0.48),
+    0 4px 6px -2px rgba(10, 5, 4, 0.35);
+}
+
+.df0-face__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.df0-badge {
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--crt-chin-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.df0-badge.is-loaded {
+  color: var(--crt-chin-ink);
+}
+
+/* Scrollable 3.5" Amiga Floppy Disk Rack (games, apps & demos) */
+.try-swatches {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 7px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 5px 1px 5px;
+  margin: -4px 0 -2px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--crt-btn-border) transparent;
+}
+.try-swatches::-webkit-scrollbar {
+  height: 4px;
+}
+.try-swatches::-webkit-scrollbar-track {
+  background: transparent;
+}
+.try-swatches::-webkit-scrollbar-thumb {
+  background: var(--crt-btn-border);
+  border-radius: 999px;
+}
+
+.try-swatch {
+  appearance: none;
+  position: relative;
+  flex: 0 0 calc((100% - 35px) / 6.3);
+  min-width: 52px;
+  max-width: 72px;
+  padding: 0 3px 3px;
+  margin: 0;
+  aspect-ratio: 10 / 11;
+  border-radius: 3px 8px 3px 3px;
+  border: 1.5px solid rgba(0, 0, 0, 0.42);
+  background: linear-gradient(180deg, #272226 0%, #171316 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  cursor: pointer;
+  scroll-snap-align: start;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform 0.15s ease, border-color 0.14s ease, box-shadow 0.15s ease;
+}
+.try-swatch:hover {
+  transform: translateY(-4px);
+  border-color: rgba(224, 30, 59, 0.78);
+  box-shadow: 0 8px 14px rgba(0, 0, 0, 0.34);
+}
+.try-swatch.is-active {
+  transform: translateY(-3px);
+  border-color: var(--tk-accent);
+  box-shadow: 0 0 0 2px rgba(224, 30, 59, 0.35), 0 6px 12px rgba(0, 0, 0, 0.34);
+}
+
+.floppy-shutter {
+  width: 62%;
+  height: 26%;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(90deg, #9c9a9e 0%, #d8d5db 48%, #8f8c92 100%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 4px;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+.floppy-shutter__win {
+  display: block;
+  width: 28%;
+  height: 62%;
+  border-radius: 1px;
+  background: #171316;
+}
+
+.floppy-label {
+  display: block;
+  width: 100%;
+  height: 66%;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #000;
+}
+
+.try-swatch__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: auto;
+}
+
+.try-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.try-seg-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.try-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.try-seg__btn {
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--crt-chin-muted);
+  font-family: var(--tk-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+.try-seg__btn:hover {
+  color: var(--crt-chin-ink);
+}
+.try-seg__btn.is-active {
+  background: var(--tk-seg-active);
+  color: var(--tk-seg-ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.df0-model {
+  font-family: var(--font);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--crt-chin-muted);
+  opacity: 0.85;
+}
+
+/* ==========================================================================
+   Right Column: Commodore 1084S-inspired CRT Monitor
+   ========================================================================== */
+.monitor-col {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 0;
+  margin-top: 0;
+}
+
+.crt-chassis {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(100%, calc((100dvh - var(--crt-v-reserve)) * 4 / 3 + 48px));
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.crt-chassis.is-wide {
+  width: min(100%, calc((100dvh - var(--crt-v-reserve)) * 16 / 9 + 48px));
+}
+
+.crt-bezel {
+  width: 100%;
+  padding: clamp(11px, 1.25vw, 18px) clamp(12px, 1.4vw, 20px) clamp(10px, 1.1vw, 15px);
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--crt-top) 0%, var(--crt-face) 42%, var(--crt-bot) 100%);
+  box-shadow:
+    inset 0 2px 0 var(--crt-edge-hi),
+    inset 0 -3px 0 var(--crt-edge-lo),
+    inset 1px 0 0 rgba(255, 255, 255, 0.25),
+    inset -1px 0 0 rgba(0, 0, 0, 0.14),
+    var(--crt-shadow);
+  transition: background 0.22s ease, box-shadow 0.22s ease;
+}
+
+.crt-recess {
+  position: relative;
+  width: 100%;
+  padding: clamp(6px, 0.7vw, 10px);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #100f13 0%, #19181d 100%);
+  box-shadow:
+    inset 0 4px 12px rgba(0, 0, 0, 0.88),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 1px 0 var(--crt-edge-hi);
+}
+
+.amiga-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 7px;
+  background: #000;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.amiga-stage.is-wide {
+  aspect-ratio: 16 / 9;
+}
+
+.crt-glass {
+  position: absolute;
+  inset: clamp(6px, 0.7vw, 10px);
+  border-radius: 7px;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    linear-gradient(132deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.015) 22%, transparent 44%),
+    radial-gradient(ellipse at 50% 50%, transparent 68%, rgba(0, 0, 0, 0.22) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+/* Monitor lower chin (1084S badge, live status, audio toggle, LED, grille) */
+.crt-chin {
+  margin-top: clamp(8px, 1vh, 12px);
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 24px;
+}
+
+.crt-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.crt-stripes {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+.crt-stripe {
+  display: block;
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  transform: skewX(-14deg);
+}
+.crt-stripe.s1 { background: #e01e3b; }
+.crt-stripe.s2 { background: #e89b4a; }
+.crt-stripe.s3 { background: #5ec28b; }
+
+.crt-brand__name {
+  font-family: var(--tk-display);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--crt-chin-ink);
+}
+.crt-brand__model {
+  appearance: none;
+  font-family: var(--font);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--crt-chin-ink);
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--crt-btn-border);
+  background: var(--crt-btn-bg);
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+.crt-brand__model:hover {
+  border-color: var(--tk-accent);
+  color: var(--tk-accent);
+}
+
+.crt-hw {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.crt-hw__btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--crt-btn-border);
+  background: var(--crt-btn-bg);
+  color: var(--crt-chin-ink);
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+.crt-hw__btn:hover {
+  border-color: var(--tk-accent);
+  color: var(--tk-accent);
+}
+.crt-hw__btn.is-muted {
+  opacity: 0.65;
+}
+.crt-key {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: rgba(128, 115, 110, 0.22);
+  color: var(--crt-chin-muted);
+  letter-spacing: 0.02em;
+}
+.crt-hw__btn:hover .crt-key {
+  color: var(--tk-accent);
+}
+
+.crt-power {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.crt-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #33d16a;
+  box-shadow: 0 0 7px rgba(51, 209, 106, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.6);
+}
+.crt-led.is-loading {
+  background: #f5a623;
+  box-shadow: 0 0 8px rgba(245, 166, 35, 0.9);
+  animation: crt-pulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes crt-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+.crt-power__lbl {
+  font-family: var(--font);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--crt-chin-muted);
+}
+
+.crt-grille {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 22px;
+  padding-left: 2px;
+}
+.crt-grille span {
+  display: block;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--crt-chin-muted);
+  opacity: 0.42;
+}
+
+/* Classic chunky Commodore Amiga Tank Mouse (touching bottom, centered in right gap on wide screens) */
+.prop-mouse {
+  position: relative;
+  flex: 0 0 auto;
+  margin: 0 auto calc(-1 * clamp(16px, 2vh, 22px));
+  transform: translateX(clamp(8px, 1.1vw, 18px));
+  width: 204px;
+  height: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.mouse-cord {
+  position: absolute;
+  left: -48px;
+  top: 4px;
+  width: 152px;
+  height: 28px;
+  border-top: 5px solid var(--crt-chin-muted);
+  border-left: 5px solid var(--crt-chin-muted);
+  border-radius: 30px 0 0 0;
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 32%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 32%, #000 100%);
+}
+/* Ribbed Commodore strain-relief grommet at top-center of mouse */
+.mouse-cord::after {
+  content: "";
+  position: absolute;
+  right: -10px;
+  top: 0;
+  width: 24px;
+  height: 16px;
+  border-radius: 4px 4px 0 0;
+  background: repeating-linear-gradient(
+    180deg,
+    var(--crt-chin-muted) 0px,
+    var(--crt-chin-muted) 2.5px,
+    rgba(0, 0, 0, 0.58) 2.5px,
+    rgba(0, 0, 0, 0.58) 5px
+  );
+  clip-path: polygon(22% 0%, 78% 0%, 100% 100%, 0% 100%);
+}
+.mouse-shell {
+  position: relative;
+  width: 204px;
+  height: 80px;
+  border-radius: 18px 18px 2px 2px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0) 42%, rgba(0, 0, 0, 0.2) 100%),
+    linear-gradient(
+      90deg,
+      var(--crt-bot) 0%,
+      var(--crt-face) 15%,
+      var(--crt-top) 21%,
+      var(--crt-top) 79%,
+      var(--crt-face) 85%,
+      var(--crt-bot) 100%
+    );
+  padding: 9px 26px 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow:
+    inset 0 3px 0 var(--crt-edge-hi),
+    inset 3px 0 0 rgba(255, 255, 255, 0.14),
+    inset -3px 0 0 rgba(0, 0, 0, 0.18),
+    inset 0 -3px 0 var(--crt-edge-lo),
+    0 14px 26px -4px rgba(10, 5, 4, 0.65);
+}
+.mouse-shell::before {
+  content: "";
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: 39px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, var(--crt-edge-hi) 18%, var(--crt-edge-hi) 82%, transparent 100%);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.mouse-brow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  height: 22px;
+  padding: 0 5px;
+}
+.mouse-btn {
+  display: block;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(180deg, var(--crt-face) 0%, var(--crt-bot) 100%);
+  border: 1.5px solid rgba(0, 0, 0, 0.38);
+  box-shadow:
+    inset 0 2px 0 var(--crt-edge-hi),
+    inset 0 -2px 0 var(--crt-edge-lo),
+    0 1px 0 var(--crt-edge-hi);
+}
+.mouse-seam {
+  display: block;
+  height: 3px;
+  margin: 0 -26px;
+  background: rgba(0, 0, 0, 0.44);
+  box-shadow: 0 1px 0 var(--crt-edge-hi);
+}
+.mouse-skirt {
+  display: block;
+  height: 17px;
+  margin: 0 -26px;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.38) 100%);
+}
+@media (max-width: 2080px) {
+  .prop-mouse { display: none; }
+}
+
+.amiga-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: none;
+  image-rendering: pixelated;
+  background: #000;
+}
+.amiga-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+}
+.amiga-depth {
+  appearance: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #000;
+  background: linear-gradient(#d0d0d0, #8a8a8a);
+  box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #555;
+  cursor: pointer;
+  z-index: 5;
+}
+.amiga-depth::after {
+  content: "";
+  display: block;
+  width: 12px;
+  height: 8px;
+  margin: 6px auto 0;
+  border: 1px solid #222;
+  background: #f4f0e4;
+  box-shadow: 3px 2px 0 #888;
+}
+.amiga-flip-hint {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  z-index: 5;
+  font: 11px/1.3 var(--font);
+  color: #f2f2f5;
+  background: rgba(0, 0, 0, 0.62);
+  border-radius: 3px;
+  padding: 3px 7px;
+  pointer-events: none;
+}
+.amiga-load {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: calc(100% - 24px);
+  font: 12px/1.35 var(--font);
+  color: #111;
+  background: #f4f0e4;
+  border: 1px solid #000;
+  box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #888, 2px 2px 0 rgba(0, 0, 0, 0.45);
+  padding: 5px 10px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.amiga-load.is-error {
+  color: #5a0000;
+  background: #f0d0c8;
+}
+.amiga-mobile {
+  display: none;
+  margin: 4px auto 16px;
+  font: 12px/1.2 var(--font);
+  color: var(--tk-muted);
+  border-bottom-color: var(--tk-muted);
+}
+
+/* Fullscreen theater mode (F10 / Alt+Enter / Full button) */
+.amiga-fs-exit {
+  appearance: none;
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 20;
+  padding: 5px 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 10, 12, 0.72);
+  color: #edece7;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.amiga-fs-exit:hover {
+  opacity: 1;
+  border-color: var(--tk-accent);
+  background: rgba(10, 10, 12, 0.9);
+}
+
+.amiga-shell.is-fullscreen {
+  background: #000;
+  height: 100dvh;
+  overflow: hidden;
+}
+.amiga-shell.is-fullscreen .amiga-masthead,
+.amiga-shell.is-fullscreen .amiga-sidebar,
+.amiga-shell.is-fullscreen .crt-chin,
+.amiga-shell.is-fullscreen .prop-mouse,
+.amiga-shell.is-fullscreen .crt-glass,
+.amiga-shell.is-fullscreen .amiga-mobile {
+  display: none;
+}
+.amiga-shell.is-fullscreen .amiga-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  height: 100%;
+}
+.amiga-shell.is-fullscreen .monitor-col {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  justify-content: center;
+}
+.amiga-shell.is-fullscreen .crt-chassis,
+.amiga-shell.is-fullscreen .crt-chassis.is-wide {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  justify-content: center;
+}
+.amiga-shell.is-fullscreen .crt-bezel,
+.amiga-shell.is-fullscreen .crt-recess {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  background: #000;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.amiga-shell.is-fullscreen .amiga-stage {
+  width: min(100vw, calc(100dvh * 4 / 3));
+  height: min(100dvh, calc(100vw * 3 / 4));
+  border-radius: 0;
+}
+.amiga-shell.is-fullscreen .amiga-stage.is-wide {
+  width: min(100vw, calc(100dvh * 16 / 9));
+  height: min(100dvh, calc(100vw * 9 / 16));
+}
+
+/* Keep DF0: floppy rack fully visible on 900px-tall laptop displays */
+@media (max-height: 940px) and (min-width: 1025px) {
+  .amiga-sidebar { padding-top: 4px; gap: 8px; }
+  .side-top { gap: 8px; }
+  .side-lead { font-size: clamp(24px, 2.05vw, 32px); }
+  .side-cta { padding: 9px 18px; font-size: 14px; }
+  .side-faqs { gap: 5px; }
+  .ctrl-table td { padding: 2px 0; }
+  .try-card.df0-drive { padding: 10px 12px 9px; gap: 7px; }
+  .try-swatch { aspect-ratio: 11 / 10; }
+}
+
+/* Responsive stacking for tablet, portrait/squarish tiled windows & mobile */
+@media (max-width: 1280px), (max-aspect-ratio: 4 / 3) {
+  .amiga-wordmark {
+    text-align: center;
+  }
+  .amiga-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .amiga-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .monitor-col {
+    order: -1;
+    justify-content: center;
+    margin-top: 0;
+  }
+  .prop-mouse {
+    display: none;
+  }
+  .crt-chassis,
+  .crt-chassis.is-wide {
+    width: 100%;
+    max-width: 980px;
+  }
+  .amiga-sidebar {
+    width: 100%;
+    max-width: 980px;
+    margin: 0 auto;
+    padding-top: 4px;
+    gap: 18px;
+  }
+  .side-lead {
+    max-width: 24ch;
+  }
+  .try-card.df0-drive {
+    margin-top: 0;
+  }
+}
+
+/* Wide single-column (half-screen tiled / tablet landscape): tidy 2-col bottom under monitor */
+@media ((max-width: 1280px) or (max-aspect-ratio: 4 / 3)) and (min-width: 760px) {
+  .amiga-sidebar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 410px);
+    gap: 16px 32px;
+    align-items: start;
+  }
+  .side-lead {
+    font-size: clamp(22px, 2.6vw, 30px);
+  }
+  .try-card.df0-drive {
+    margin-top: 4px;
+  }
+  .try-swatch {
+    flex: 0 0 58px;
+    max-width: 64px;
+  }
+}
+
+@media (max-width: 639px) {
+  .crt-status,
+  .crt-grille,
+  .crt-brand__model {
+    display: none;
+  }
+  .crt-bezel {
+    padding: 9px 9px 8px;
+    border-radius: 13px;
+  }
+  .crt-recess {
+    padding: 5px;
+    border-radius: 9px;
+  }
+  .amiga-mobile {
+    display: inline-block;
+  }
+}
