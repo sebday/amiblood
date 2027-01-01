@@ -1,20 +1,24 @@
-# Amiblood 0.1
+# AMIBLOOD
 
-[![Watch the Amiblood 0.1 promo video](promo-poster.png)](promo.mp4)
+**An Amiga A1200 emulator (`Amiblood 0.1`), clean-room Kickstart ROM (`Bloodstart 0.1`), and desktop OS (`Bloodbench 0.1`) written from scratch in [Blood](https://blood-lang.org).**
 
-> **▶ [Watch the Amiblood 0.1 promo video (`promo.mp4`)](promo.mp4)** — Bloodbench 0.1, Deluxe Galaga AGA, Zeewolf 2, DeluxePaint V, OctaMED SoundStudio, and Spaceballs' *State of the Art* running on pure-Blood Amiga hardware emulation.
+Try it live in your browser at **[amiblood.dev](https://amiblood.dev)**, or run it natively on Linux (`SDL2` + `OpenGL 3.3`).
 
-**An Amiga A1200 emulator (`Amiblood 0.1`), clean-room OS 3.1-compatible Kickstart ROM (`Bloodstart 0.1`), and Amiga desktop OS (`Bloodbench 0.1`) written from scratch in [Blood](https://github.com/anomalyco/blood).**
+### What is running here?
 
-Runs natively on Linux (`amiblood`, SDL2 + OpenGL 3.3) and compiles cleanly to WebAssembly (WASM) powering [sebday.dev](https://sebday.dev).
+A real Motorola 68020 & AGA chipset emulator (Amiblood), clean-room Kickstart ROM (Bloodstart 0.1), and Bloodbench 0.1 desktop — written from scratch in [Blood](https://blood-lang.org) and compiled natively or straight to WebAssembly with zero user JavaScript.
 
-![Bloodbench 0.1 desktop](desktop.png)
+### How was Kickstart rebuilt from scratch?
+
+Zero Commodore ROM bytes were copied or disassembled. Bloodstart 0.1 is a clean-room reimplementation of the AmigaOS 3.1 (v40) library jump tables and A1200 custom-chip behavior written purely from the public NDK 3.1 and Hardware Reference Manual, then verified against real games and demos using headless 68020 traces.
+
+*~46k lines of pure Blood · roughly ~1B+ combined tokens (mostly cached context) across Grok and Gemini.*
 
 ---
 
 ## Architecture
 
-Amiblood is a three-package Blood workspace:
+Amiblood is a four-package Blood workspace:
 
 - **`core/` (`amiga_core`)** — 100% pure Blood hardware emulation & ROM (zero FFI, zero `Fs`/`Stdio`, native + `wasm32`):
   - **CPU**: Motorola 68EC020 instruction core + gated 32-entry PC trace ring.
@@ -24,6 +28,7 @@ Amiblood is a three-package Blood workspace:
 - **`os/` (`amigabos` — Bloodbench 0.1)** — 100% pure Blood 640×256 PAL HiRes desktop OS:
   - Authentic Intuition chrome, Topaz 8 bitmap font, strict right-click-hold menu bar, double-click titlebar maximize, word-wrapped MultiView reader, live AmigaShell, writable `RAM Disk`, and `Prefs` (**MagicWB Light** & **Dark** palettes, **Sharp** / **1084S CRT** / **Smooth HD** shaders, ROM toggle).
 - **`native/` (`amiga` -> `amiblood`)** — SDL2 + OpenGL 3.3 Core host with subtle 1084S CRT / Sharp / Smooth HD shaders, live audio, multi-disk swapping, and an autonomous headless testbench.
+- **`web/` (`amiblood_web` -> `amiblood-web.wasm`)** — Pure Blood `blood-web` WebAssembly island (WebGL2 + WebAudio PCM, zero user JS) with the Commodore 1084S CRT monitor layout, quick-launch swatches, fullscreen mode, and drag-and-drop `.adf` support.
 
 ---
 
@@ -39,8 +44,11 @@ blood test --release
 # Fast (~11s) regression gate for OctaMED, DeluxePaint V, Deluxe Galaga, and all 3 demos
 ./tools/test-apps.sh
 
-# Build the release binary
+# Build the release native binary
 blood build amiga.main --release -o amiblood
+
+# Build the WebAssembly island (.build/amiblood-web.wasm)
+./tools/build-wasm.sh
 ```
 
 ### Modes
