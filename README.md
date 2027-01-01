@@ -1,5 +1,9 @@
 # Amiblood 0.1
 
+[![Watch the Amiblood 0.1 promo video](promo-poster.png)](promo.mp4)
+
+> **▶ [Watch the Amiblood 0.1 promo video (`promo.mp4`)](promo.mp4)** — Bloodbench 0.1, Deluxe Galaga AGA, Zeewolf 2, DeluxePaint V, OctaMED SoundStudio, and Spaceballs' *State of the Art* running on pure-Blood Amiga hardware emulation.
+
 **An Amiga A1200 emulator (`Amiblood 0.1`), clean-room OS 3.1-compatible Kickstart ROM (`Bloodstart 0.1`), and Amiga desktop OS (`Bloodbench 0.1`) written from scratch in [Blood](https://github.com/anomalyco/blood).**
 
 Runs natively on Linux (`amiblood`, SDL2 + OpenGL 3.3) and compiles cleanly to WebAssembly (WASM) powering [sebday.dev](https://sebday.dev).
