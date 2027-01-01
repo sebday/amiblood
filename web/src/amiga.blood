@@ -1626,9 +1626,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             }
         },
         .ClearJoy => {
+            let had_btn = s.lmb || s.rmb
+            s.lmb = false
+            s.rmb = false
+            s.wait_lmb_release = false
+            s.wait_rmb_release = false
             clear_joy(mut s)
             sync_joy(mut s)
-            cmds.skip_draw()
+            if !had_btn {
+                cmds.skip_draw()
+            }
         },
         .FlipBack => {
             if overlay_mode(s.mode) {
@@ -2272,8 +2279,10 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                     v.span(class: "mouse-cord") { _ => }
                     v.div(class: "mouse-shell") { v =>
                         v.div(class: "mouse-brow") { v =>
-                            v.span(class: "mouse-btn") { _ => }
-                            v.span(class: "mouse-btn") { _ => }
+                            let lmb_cls = if s.lmb { "mouse-btn is-left is-pressed" } else { "mouse-btn is-left" }
+                            let rmb_cls = if s.rmb { "mouse-btn is-right is-pressed" } else { "mouse-btn is-right" }
+                            v.span(class: lmb_cls) { _ => }
+                            v.span(class: rmb_cls) { _ => }
                         }
                         v.span(class: "mouse-seam") { _ => }
                         v.span(class: "mouse-skirt") { _ => }
