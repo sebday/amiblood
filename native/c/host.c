@@ -579,11 +579,11 @@ static int host_key(SDL_Scancode sc, int alt)
         return 1;
     if (!alt)
         return 0;
-    return sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_C ||
+    return sc == SDL_SCANCODE_F || sc == SDL_SCANCODE_C ||
            sc == SDL_SCANCODE_A || sc == SDL_SCANCODE_M ||
            sc == SDL_SCANCODE_LEFTBRACKET || sc == SDL_SCANCODE_RIGHTBRACKET ||
            sc == SDL_SCANCODE_S || sc == SDL_SCANCODE_L ||
-           sc == SDL_SCANCODE_H || sc == SDL_SCANCODE_F;
+           sc == SDL_SCANCODE_H || sc == SDL_SCANCODE_W;
 }
 
 static void apply_filter(void)
@@ -1142,18 +1142,18 @@ uint32_t host_poll(void)
                     if (H.muted && H.audio)
                         SDL_ClearQueuedAudio(H.audio);
                     refresh_title();
-                } else if ((alt && sc == SDL_SCANCODE_RETURN) || sc == SDL_SCANCODE_F11) {
+                } else if ((alt && sc == SDL_SCANCODE_F) || sc == SDL_SCANCODE_F11) {
                     H.fullscreen = !H.fullscreen;
                     SDL_SetWindowFullscreen(H.win, H.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                     refresh_title();
                 } else if ((alt && sc == SDL_SCANCODE_H) || sc == SDL_SCANCODE_F12) {
                     H.hud = !H.hud;
                     refresh_title();
-                } else if (alt && sc == SDL_SCANCODE_F) {
+                } else if (alt && sc == SDL_SCANCODE_W) {
                     H.ff = 1;
                 }
             }
-            if (!down && (sc == SDL_SCANCODE_F || sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT))
+            if (!down && (sc == SDL_SCANCODE_W || sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT))
                 H.ff = 0;
             if (!C.lock && !repeat && !host_key(sc, alt)) {
                 uint8_t raw = 0xFF;

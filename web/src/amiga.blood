@@ -1815,7 +1815,7 @@ priv fn bind_game_key(id: str, key: str, keyup: bool, mut v: web.View<Msg>) {
 fn bind_amiga_keys(mut v: web.View<Msg>) {
     // Host shortcuts use Alt+... and MUST be registered before `ka-` game keys
     // so blood-net intercepts them first and leaves F1-F10 100% pure Amiga.
-    v.on_shortcut("k-alt-enter", "Enter", web.ShortcutOptions { alt: true, prevent: true, ignore_inputs: true, repeat: false, keyup: false }) { move _ =>
+    v.on_shortcut("k-alt-f", "f", web.ShortcutOptions { alt: true, prevent: true, ignore_inputs: true, repeat: false, keyup: false }) { move _ =>
         .ToggleFullscreen
     }
     v.on_shortcut("k-alt-m", "m", web.ShortcutOptions { alt: true, prevent: true, ignore_inputs: true, repeat: false, keyup: false }) { move _ =>
@@ -2136,7 +2136,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                                         draw_ctrl_row("F1 – F10", "Amiga function keys", mut v)
                                         draw_ctrl_row("Alt+[ / Alt+]", "Swap floppy disk", mut v)
                                         draw_ctrl_row("Alt+A / Alt+M", "Autofire · Mute", mut v)
-                                        draw_ctrl_row("Alt+C / Alt+↵", "1084S CRT · Fullscreen", mut v)
+                                        draw_ctrl_row("Alt+C / Alt+F", "1084S CRT · Fullscreen", mut v)
                                         draw_ctrl_row("Esc / Shift+Esc", "Desk · Quit", mut v)
                                     }
                                 }
@@ -2222,11 +2222,11 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                             }
 
                             v.div(class: "crt-hw") { v =>
-                                v.el("button", key: "crt-full", class: "crt-hw__btn", title: "Toggle fullscreen (Alt+Enter)") { v =>
+                                v.el("button", key: "crt-full", class: "crt-hw__btn", title: "Toggle fullscreen (Alt+F)") { v =>
                                     v.attr("type", "button")
                                     v.on_click(.ToggleFullscreen)
                                     v.text("Full")
-                                    v.span(class: "crt-key") { v => v.text("Alt+↵") }
+                                    v.span(class: "crt-key") { v => v.text("Alt+F") }
                                 }
                                 v.el("button", key: "crt-mute", class: if s.muted { "crt-hw__btn is-muted" } else { "crt-hw__btn" }, title: "Toggle Paula audio (Alt+M)") { v =>
                                     v.attr("type", "button")
@@ -2283,7 +2283,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
         }
 
         if s.fullscreen {
-            v.button("fs-exit", "Exit Full · Alt+↵", .ToggleFullscreen, class: "amiga-fs-exit", title: "Exit fullscreen (Alt+Enter)")
+            v.button("fs-exit", "Exit Full · Alt+F", .ToggleFullscreen, class: "amiga-fs-exit", title: "Exit fullscreen (Alt+F)")
         }
 
         v.link("https://sebday.dev", class: "amiga-mobile") { v =>

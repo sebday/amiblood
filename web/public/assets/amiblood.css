@@ -1057,7 +1057,7 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
   border-bottom-color: var(--tk-muted);
 }
 
-/* Fullscreen theater mode (F10 / Alt+Enter / Full button) */
+/* Fullscreen theater mode (Alt+F / Full button) */
 .amiga-fs-exit {
   appearance: none;
   position: fixed;

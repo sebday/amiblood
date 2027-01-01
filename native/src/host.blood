@@ -11,9 +11,9 @@ namespace amiga
 //   Alt+S / L   save / load-state pulse (`HOST_SAVE` / `HOST_LOAD`)
 //   Alt+A       toggle autofire
 //   Alt+M       toggle audio mute
-//   Alt+Enter / F11  toggle fullscreen
+//   Alt+F / F11      toggle fullscreen
 //   Alt+H / F12      toggle HUD
-//   Alt+F hold  fast-forward (`HOST_FF`)
+//   Alt+W hold  fast-forward (`HOST_FF`)
 //
 // Keyboard mapping (SDL scancode -> Amiga raw code). Key-up is `code | 0x80`.
 // Letters and digits are positional (USB scancode), matching an Amiga QWERTY layout.
