@@ -704,6 +704,7 @@ pub struct BloodstartState {
     pub dos_handles: Vec<u32>
     pub dos_data: Vec<u8>
     pub dos_pos: Vec<u32>
+    pub dos_fh_bufs: Vec<Vec<u8>>
     pub dos_script: Vec<u8>
     pub dos_script_at: u64
     pub td_changenum: Vec<u32>
@@ -819,6 +820,7 @@ pub fn BloodstartState.new() -> BloodstartState {
         dos_handles: [],
         dos_data: [],
         dos_pos: [],
+        dos_fh_bufs: [],
         dos_script: [],
         dos_script_at: 0u64,
         td_changenum: [],
