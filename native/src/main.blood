@@ -649,6 +649,7 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     push_catalog_disk(mut games, "Worms", "worms-demo.adf", "worms-demo-2.adf")?
     push_catalog_disk(mut games, "The Settlers", "settlers-demo.adf", "")?
     push_catalog_disk(mut games, "Zeewolf 2", "zeewolf2-demo.adf", "")?
+    let desktop_count = games.len()
     push_catalog_disk(mut games, "State of the Art", "state-of-the-art.adf", "")?
     push_catalog_disk(mut games, "Jesus on E's", "jesus-on-es.adf", "jesus-on-es-2.adf")?
     push_catalog_disk(mut games, "Nexus 7", "nexus-7.adf", "")?
@@ -657,10 +658,10 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     push_catalog_disk(mut games, "Roots", "roots.adf", "")?
     push_catalog_disk(mut games, "Origin", "origin.adf", "origin-2.adf")?
 
-    for i in 0u64..7u64 {
+    for i in 0u64..desktop_count {
         os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
     }
-    for i in 7u64..games.len() {
+    for i in desktop_count..games.len() {
         os.vfs.entries.push(amigabos.VfsEntry {
             volume: "Demos:",
             name: games[i].title.clone(),
@@ -1702,10 +1703,10 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 if key == 0x60u8 || key == 0x61u8 {
                     shift = !up
                     if a1200_key_focus { live.emu.push_key(raw) }
-                } else if !up && (key == 0x45u8 || key == 0x58u8) && shift {
+                } else if !up && key == 0x45u8 && shift {
                     bloodbench_stop(mut live)?
                     a1200_key_focus = false
-                } else if !up && key == 0x58u8 {
+                } else if !up && key == 0x45u8 {
                     bloodbench_flip(mut live)
                 } else if a1200_key_focus {
                     live.emu.push_key(raw)
@@ -1834,9 +1835,9 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 let key = raw & 0x7Fu8
                 if key == 0x60u8 || key == 0x61u8 {
                     shift = !up
-                } else if !up && (key == 0x45u8 || key == 0x58u8) && shift {
+                } else if !up && key == 0x45u8 && shift {
                     bloodbench_stop(mut live)?
-                } else if !up && (key == 0x45u8 || key == 0x58u8) {
+                } else if !up && key == 0x45u8 {
                     bloodbench_flip(mut live)
                 } else {
                     live.emu.push_key(raw)

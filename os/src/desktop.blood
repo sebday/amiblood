@@ -505,8 +505,14 @@ fn default_desktop_icons(vfs: Vfs, fb_w: u64) -> Vec<DeskIcon> {
     push_game_icon(mut icons, vfs, 152i32, 154i32, "Worms", ICON_GAME)
     push_game_icon(mut icons, vfs, 152i32, 196i32, "The Settlers", ICON_GAME)
 
-    push_game_icon(mut icons, vfs, 278i32, 28i32, "DeluxePaint", ICON_DISK)
-    push_game_icon(mut icons, vfs, 278i32, 70i32, "OctaMED", ICON_DISK)
+    let app_y = if fb_w > OS_W { 246i32 } else { 28i32 }
+    if fb_w > OS_W {
+        push_game_icon(mut icons, vfs, 26i32, app_y, "DeluxePaint", ICON_DISK)
+        push_game_icon(mut icons, vfs, 152i32, app_y, "OctaMED", ICON_DISK)
+    } else {
+        push_game_icon(mut icons, vfs, 278i32, 28i32, "DeluxePaint", ICON_DISK)
+        push_game_icon(mut icons, vfs, 278i32, 70i32, "OctaMED", ICON_DISK)
+    }
     if vfs_has_volume(vfs, "DF0:") {
         icons.push(DeskIcon { x: 278i32, y: 112i32, kind: ICON_DISK, label: "DF0", volume: "DF0:", app_id: APP_NONE, selected: false })
     }
@@ -1273,6 +1279,30 @@ pub fn AmigaBos.open_drawer(mut os: AmigaBos, volume: str, x: i32, y: i32, w: i3
         open: true,
     })
     os.active_win = id
+}
+
+pub fn AmigaBos.open_drawer_list(mut os: AmigaBos, volume: str, select_name: str, x: i32, y: i32, w: i32, h: i32) {
+    os.open_drawer(volume.clone(), x, y, w, h)
+    let sel: i32 = -1i32
+    if select_name.len() > 0u64 {
+        for i in 0u64..os.vfs.entries.len() {
+            if os.vfs.entries[i].volume == volume && os.vfs.entries[i].name == select_name {
+                sel = i.to_i32()
+                break
+            }
+        }
+    }
+    for i in 0u64..os.windows.len() {
+        if os.windows[i].kind == WIN_DRAWER && os.windows[i].volume == volume {
+            os.windows[i].view_by_name = true
+            os.windows[i].selected_item = sel
+            os.windows[i].selected_items.clear()
+            if sel >= 0i32 {
+                os.windows[i].selected_items.push(sel)
+            }
+            return
+        }
+    }
 }
 
 pub fn AmigaBos.open_text(mut os: AmigaBos, title: str, slug: str, content: str) {

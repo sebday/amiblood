@@ -5,15 +5,15 @@ namespace amiga
 // Call `Host.poll` once per frame, then read mouse / joystick / keys.
 // `Host.present` uploads a packed `0xAARRGGBB` framebuffer (`640x256`, or `640x512` later).
 //
-// Host keys are consumed in C and never queued as Amiga keys:
-//   F2  cycle shaders (Sharp, 1084S CRT)
-//   F5  disk next pulse (`HOST_DISK_NEXT`)
-//   F6  disk prev pulse (`HOST_DISK_PREV`)
-//   F7  save-state pulse (`HOST_SAVE`)
-//   F8  load-state pulse (`HOST_LOAD`)
-//   F11 toggle fullscreen
-//   F12 toggle HUD
-//   Tab hold = fast-forward (`HOST_FF`)
+// Host keys use Alt+... (plus F11/F12) so F1-F10 and Tab remain 100% pure Amiga:
+//   Alt+C       cycle shaders (Sharp, 1084S CRT)
+//   Alt+] / [   disk next / prev pulse (`HOST_DISK_NEXT` / `HOST_DISK_PREV`)
+//   Alt+S / L   save / load-state pulse (`HOST_SAVE` / `HOST_LOAD`)
+//   Alt+A       toggle autofire
+//   Alt+M       toggle audio mute
+//   Alt+Enter / F11  toggle fullscreen
+//   Alt+H / F12      toggle HUD
+//   Alt+F hold  fast-forward (`HOST_FF`)
 //
 // Keyboard mapping (SDL scancode -> Amiga raw code). Key-up is `code | 0x80`.
 // Letters and digits are positional (USB scancode), matching an Amiga QWERTY layout.
@@ -23,14 +23,13 @@ namespace amiga
 //   QWERTY row     0x10..0x1B ([ 0x1A, ] 0x1B)
 //   ASDF row       0x20..0x2A (; 0x29, ' 0x2A, ISO # 0x2B)
 //   ZXCV row       0x31..0x3A (, 0x38, . 0x39, / 0x3A, ISO < 0x30)
-//   Space 0x40  Backspace 0x41  Return 0x44  Esc 0x45  Del 0x46
+//   Space 0x40  Backspace 0x41  Tab 0x42  Return 0x44  Esc 0x45  Del 0x46
 //   Cursors Up/Down/Right/Left  0x4C 0x4D 0x4E 0x4F
-//   F1 0x50  F3 0x52  F4 0x53  F9 0x58  F10 0x59
+//   F1..F10 0x50..0x59
 //   Keypad 0..9 . Enter - ( ) / * + as Amiga keypad codes
 //   LShift 0x60  RShift 0x61  Caps 0x62  Ctrl 0x63
 //   LAlt 0x64  RAlt 0x65  LAmiga (LGUI) 0x66  RAmiga (RGUI/Menu) 0x67
 //   Insert -> Help 0x5F
-//   Tab is host fast-forward and is not sent to the Amiga.
 //
 // Agent control: the host listens on `/tmp/amiblood.sock` (or `AMIBLOOD_CTL`).
 // `/tmp/amiblood.ctl` is also bound when the default socket path is used.

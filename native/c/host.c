@@ -280,15 +280,16 @@ static const uint8_t amiga_from_sdl[SDL_NUM_SCANCODES] = {
     [SDL_SCANCODE_KP_PERIOD] = 0x3C,
     [SDL_SCANCODE_KP_7] = 0x3D, [SDL_SCANCODE_KP_8] = 0x3E, [SDL_SCANCODE_KP_9] = 0x3F,
     [SDL_SCANCODE_SPACE] = 0x40, [SDL_SCANCODE_BACKSPACE] = 0x41,
+    [SDL_SCANCODE_TAB] = 0x42,
     [SDL_SCANCODE_KP_ENTER] = 0x43, [SDL_SCANCODE_RETURN] = 0x44,
     [SDL_SCANCODE_ESCAPE] = 0x45, [SDL_SCANCODE_DELETE] = 0x46,
     [SDL_SCANCODE_KP_MINUS] = 0x4A,
     [SDL_SCANCODE_UP] = 0x4C, [SDL_SCANCODE_DOWN] = 0x4D,
     [SDL_SCANCODE_RIGHT] = 0x4E, [SDL_SCANCODE_LEFT] = 0x4F,
-    [SDL_SCANCODE_F1] = 0x50,
-    /* F2 host shader */
+    [SDL_SCANCODE_F1] = 0x50, [SDL_SCANCODE_F2] = 0x51,
     [SDL_SCANCODE_F3] = 0x52, [SDL_SCANCODE_F4] = 0x53,
-    /* F5-F8 host disk/save */
+    [SDL_SCANCODE_F5] = 0x54, [SDL_SCANCODE_F6] = 0x55,
+    [SDL_SCANCODE_F7] = 0x56, [SDL_SCANCODE_F8] = 0x57,
     [SDL_SCANCODE_F9] = 0x58, [SDL_SCANCODE_F10] = 0x59,
     [SDL_SCANCODE_KP_LEFTPAREN] = 0x5A, [SDL_SCANCODE_KP_RIGHTPAREN] = 0x5B,
     [SDL_SCANCODE_KP_DIVIDE] = 0x5C, [SDL_SCANCODE_KP_MULTIPLY] = 0x5D,
@@ -391,6 +392,7 @@ typedef struct Host {
     int hud;
     int quit;
     int ff;
+    int muted;
     int autofire;
     uint32_t autofire_phase;
     uint32_t pulse; /* disk/save/load/shader this poll */
@@ -571,13 +573,17 @@ static void keyq_push(uint8_t code)
     H.keyq_n++;
 }
 
-static int host_key(SDL_Scancode sc)
+static int host_key(SDL_Scancode sc, int alt)
 {
-    return sc == SDL_SCANCODE_F2 || sc == SDL_SCANCODE_F5 ||
-           sc == SDL_SCANCODE_F6 || sc == SDL_SCANCODE_F7 ||
-           sc == SDL_SCANCODE_F8 || sc == SDL_SCANCODE_F9 ||
-           sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12 ||
-           sc == SDL_SCANCODE_TAB;
+    if (sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12)
+        return 1;
+    if (!alt)
+        return 0;
+    return sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_C ||
+           sc == SDL_SCANCODE_A || sc == SDL_SCANCODE_M ||
+           sc == SDL_SCANCODE_LEFTBRACKET || sc == SDL_SCANCODE_RIGHTBRACKET ||
+           sc == SDL_SCANCODE_S || sc == SDL_SCANCODE_L ||
+           sc == SDL_SCANCODE_H || sc == SDL_SCANCODE_F;
 }
 
 static void apply_filter(void)
@@ -1110,40 +1116,46 @@ uint32_t host_poll(void)
             SDL_Scancode sc = e.key.keysym.scancode;
             int down = (e.type == SDL_KEYDOWN);
             int repeat = e.key.repeat;
+            int alt = (e.key.keysym.mod & KMOD_ALT) != 0;
             if (sc < 0 || sc >= SDL_NUM_SCANCODES)
                 break;
             if (down && !repeat) {
-                if (sc == SDL_SCANCODE_F2) {
+                if (alt && sc == SDL_SCANCODE_C) {
                     H.shader = (H.shader + 1) % 2;
                     apply_filter();
                     H.pulse |= HOST_SHADER;
                     refresh_title();
-                } else if (sc == SDL_SCANCODE_F5) {
+                } else if (alt && sc == SDL_SCANCODE_RIGHTBRACKET) {
                     H.pulse |= HOST_DISK_NEXT;
-                } else if (sc == SDL_SCANCODE_F6) {
+                } else if (alt && sc == SDL_SCANCODE_LEFTBRACKET) {
                     H.pulse |= HOST_DISK_PREV;
-                } else if (sc == SDL_SCANCODE_F7) {
+                } else if (alt && sc == SDL_SCANCODE_S) {
                     H.pulse |= HOST_SAVE;
-                } else if (sc == SDL_SCANCODE_F8) {
+                } else if (alt && sc == SDL_SCANCODE_L) {
                     H.pulse |= HOST_LOAD;
-                } else if (sc == SDL_SCANCODE_F9) {
+                } else if (alt && sc == SDL_SCANCODE_A) {
                     H.autofire = !H.autofire;
                     H.autofire_phase = 0;
                     refresh_title();
-                } else if (sc == SDL_SCANCODE_F11) {
+                } else if (alt && sc == SDL_SCANCODE_M) {
+                    H.muted = !H.muted;
+                    if (H.muted && H.audio)
+                        SDL_ClearQueuedAudio(H.audio);
+                    refresh_title();
+                } else if ((alt && sc == SDL_SCANCODE_RETURN) || sc == SDL_SCANCODE_F11) {
                     H.fullscreen = !H.fullscreen;
                     SDL_SetWindowFullscreen(H.win, H.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                     refresh_title();
-                } else if (sc == SDL_SCANCODE_F12) {
+                } else if ((alt && sc == SDL_SCANCODE_H) || sc == SDL_SCANCODE_F12) {
                     H.hud = !H.hud;
                     refresh_title();
-                } else if (sc == SDL_SCANCODE_TAB) {
+                } else if (alt && sc == SDL_SCANCODE_F) {
                     H.ff = 1;
                 }
             }
-            if (!down && sc == SDL_SCANCODE_TAB)
+            if (!down && (sc == SDL_SCANCODE_F || sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT))
                 H.ff = 0;
-            if (!C.lock && !repeat && !host_key(sc)) {
+            if (!C.lock && !repeat && !host_key(sc, alt)) {
                 uint8_t raw = 0xFF;
                 if (sc == SDL_SCANCODE_GRAVE)
                     raw = 0x00;
@@ -1421,7 +1433,7 @@ static void ctl_capture_audio(const int16_t *samples, size_t n)
 void host_queue_audio(const int16_t *samples, size_t n)
 {
     ctl_capture_audio(samples, n);
-    if (!H.audio || !samples || n == 0)
+    if (H.muted || !H.audio || !samples || n == 0)
         return;
     /* Keep the queue from growing without bound (~200 ms). */
     if (SDL_GetQueuedAudioSize(H.audio) > 44100u * 2u * sizeof(int16_t) / 5u)
