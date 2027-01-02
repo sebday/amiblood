@@ -67,14 +67,14 @@ fn Custom.diw_vstop(c: Custom) -> u32 {
 }
 
 // Bitplane DMA runs in discrete fetch blocks of `unit` colour clocks starting
-// at DDFSTRT. A block whose start h >= DDFSTOP is the final fetch cycle, up to
-// the $D8 hardware hard-stop. When DDFSTOP exceeds (0xE0 - unit) (e.g. OCS
-// $28/$E0 or OCS-style $38/$D0 with FMODE=3), Agnus/Alice stops before any
-// block that would overrun the $E0 end-of-line boundary (h > 0xE0 - unit):
+// at DDFSTRT (clamped >= $18). A block whose start h >= DDFSTOP is the final
+// fetch cycle, up to the $D8 Agnus/Alice hardware hard-stop (the last fetch
+// block can start at h = $D8 and completes within $D8..$DF before line end):
 //   - FMODE=0 (unit=8):  $38/$D0 -> 20w, $38/$CC hires -> 40w, $38/$D8 hires -> 42w,
 //                        $28/$E0 lores -> 23w (hard-stopped at $D8)
-//   - FMODE=1/2 (16/8):  $30/$D8 hires -> 44w, $38/$C8 lores -> 20w
-//   - FMODE=3 (32/16):   $38/$A0 & $38/$D0 lores -> 20w, $18/$C0 lores -> 28w
+//   - FMODE=1/2 (16/8):  $30/$D8 hires -> 44w, $30/$C8 lores -> 22w, $38/$C8 lores -> 20w
+//   - FMODE=3 (32/16):   $38/$A0 & $38/$B8 lores -> 20w, $38/$C8 lores -> 24w,
+//                        $18/$C0 & $18/$D8 lores -> 28w, $38/$D0 & $38/$D8 hires -> 44w
 fn Custom.bpl_fetch_words(c: Custom) -> u32 {
     let hires = (c.bplcon0 & 0x8000u16) != 0u16
     let ddf_s_raw = c.ddfstrt.to_u32()
@@ -98,7 +98,7 @@ fn Custom.bpl_fetch_words(c: Custom) -> u32 {
         1u32
     }
     let words: u32 = if ddf_e >= ddf_s {
-        let hard_stop = if ddf_e <= 0xE0u32 - unit { 0xD8u32 } else { 0xE0u32 - unit }
+        let hard_stop = 0xD8u32
         let h = ddf_s
         let blocks = 0u32
         while h <= hard_stop {

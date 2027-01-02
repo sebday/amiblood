@@ -953,20 +953,32 @@ test "blitter line mode with USED=0 (0x0A4A) still plots pixels via BLTCPT" {
     assert bus.read16(0x3058u32) == 0x8000u16
 }
 
-test "AGA FMODE=3 LoRes DDF $38/$A0 and $38/$D0 both fetch 20 words (320px)" {
+test "AGA FMODE=3 and FMODE=1 bitplane fetches obey Alice $D8 hard-stop" {
     let bus = custom_bus()
     bus.write16(0xDFF1FCu32, 0x0003u16) // FMODE = 64-bit bitplane fetch
     bus.write16(0xDFF100u32, 0x4200u16) // LoRes 4 planes
     bus.write16(0xDFF092u32, 0x0038u16) // DDFSTRT
-    bus.write16(0xDFF094u32, 0x00A0u16) // Nexus 7 Part 2 DDFSTOP
+    bus.write16(0xDFF094u32, 0x00A0u16) // Nexus 7 Part 2 DDFSTOP ($38..$B8 = 5 blocks)
     assert bus.custom.bpl_fetch_words() == 20u32
-    bus.write16(0xDFF094u32, 0x00D0u16) // Deluxe Galaga AGA DDFSTOP (hard-stopped before $D8)
-    assert bus.custom.bpl_fetch_words() == 20u32
-    // Nexus 7 Archmage: FMODE=3 LoRes overscan scroll $18/$C0 -> 28 words (56 bytes).
+    bus.write16(0xDFF094u32, 0x00C8u16) // Deluxe Galaga AGA Wave 1 ($38..$D8 = 6 blocks = 24w)
+    assert bus.custom.bpl_fetch_words() == 24u32
+    // Nexus 7 Archmage & Deluxe Galaga AGA Title: FMODE=3 LoRes $18/$C0 and $18/$D8 -> 28 words (56 bytes).
     bus.write16(0xDFF100u32, 0x0211u16) // 8 planes LoRes
     bus.write16(0xDFF092u32, 0x0018u16)
     bus.write16(0xDFF094u32, 0x00C0u16)
     assert bus.custom.bpl_fetch_words() == 28u32
+    bus.write16(0xDFF094u32, 0x00D8u16)
+    assert bus.custom.bpl_fetch_words() == 28u32
+    // Workbench 3.1 AGA: FMODE=3 HiRes $38/$D8 -> 11 blocks = 44 words (88 bytes).
+    bus.write16(0xDFF100u32, 0xA200u16) // HiRes 2 planes
+    bus.write16(0xDFF092u32, 0x0038u16)
+    bus.write16(0xDFF094u32, 0x00D8u16)
+    assert bus.custom.bpl_fetch_words() == 44u32
+    // Banshee AGA: FMODE=3 LoRes $48/$B0 -> 5 blocks = 20 words.
+    bus.write16(0xDFF100u32, 0x6201u16)
+    bus.write16(0xDFF092u32, 0x0048u16)
+    bus.write16(0xDFF094u32, 0x00B0u16)
+    assert bus.custom.bpl_fetch_words() == 20u32
     // Nexus 7 Part 1: FMODE=1 HiRes $30/$D8 -> 44 words (88 bytes).
     bus.write16(0xDFF1FCu32, 0x0001u16)
     bus.write16(0xDFF100u32, 0xE201u16)
