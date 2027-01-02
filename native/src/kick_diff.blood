@@ -298,7 +298,7 @@ fn find_local_kickstart() -> str needs { std.sys.Fs } fails { std.sys.IoError } 
     ""
 }
 
-fn run_probe_machine(mut m: amiga_core.Amiga, adf: Vec<u8>, max_frames: u64, nslots: u64) -> (bool, Vec<u32>) {
+fn run_probe_machine(mut m: bloodstart.Amiga, adf: Vec<u8>, max_frames: u64, nslots: u64) -> (bool, Vec<u32>) {
     assert m.insert_adf(0u64, adf.clone(), false)
     m.reset()
     let f = 0u64
@@ -323,20 +323,20 @@ fn assert_kick_diff(suite: str, adf: Vec<u8>, labels: Vec<str>) needs { std.sys.
     let ks_path = find_local_kickstart()?
     if ks_path.len() == 0u64 {
         // Still verify the probe executes cleanly on Bloodstart even without a local Kickstart ROM.
-        let m_bs = amiga_core.Amiga.new_bloodstart()
+        let m_bs = bloodstart.Amiga.new_bloodstart()
         let (ok_bs, _) = run_probe_machine(mut m_bs, adf, 120u64, labels.len())
         assert ok_bs
         return
     }
     let rom = std.sys.Fs.read(ks_path)?
-    let m_ks = amiga_core.Amiga.new(move rom)
+    let m_ks = bloodstart.Amiga.new(move rom)
     let (ok_ks, res_ks) = run_probe_machine(mut m_ks, adf.clone(), 400u64, labels.len())
     if !ok_ks {
         std.sys.Stdio.eprintln("diff[$suite]: Kickstart did not finish (pc=${m_ks.cpu.pc}, d7=${m_ks.cpu.d[7u64]})")
     }
     assert ok_ks
 
-    let m_bs = amiga_core.Amiga.new_bloodstart()
+    let m_bs = bloodstart.Amiga.new_bloodstart()
     let (ok_bs, res_bs) = run_probe_machine(mut m_bs, adf, 120u64, labels.len())
     if !ok_bs {
         std.sys.Stdio.eprintln("diff[$suite]: Bloodstart did not finish (pc=${m_bs.cpu.pc}, d7=${m_bs.cpu.d[7u64]})")

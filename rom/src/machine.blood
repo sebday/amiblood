@@ -1,0 +1,409 @@
+namespace bloodstart
+
+// Pure top-level Amiga machine: 68000/68020 CPU + A1200 bus + Bloodstart ROM + PAL beam loop.
+// Zero FFI, zero Fs, zero Stdio — compiles cleanly to native and wasm32.
+
+// Chipset clock is 7.09379 MHz -> 454 cycles per PAL line.
+// A1200 14.18 MHz 32-bit 68EC020 + Fast RAM runs ~4x faster than a 7 MHz 68000.
+pub const CPU_CYCLES_PER_LINE: u32 = 454u32
+pub const CPU020_SPEED_MULT: u32 = 4u32
+
+pub struct Amiga {
+    pub cpu: amiga_hw.Cpu
+    pub bus: amiga_hw.Bus
+    pub bk: BloodstartState
+    pub frame: u64
+    pub trace_every: u64
+    pub chip_clk_rem: u32
+    pub cpu_cyc_debt: u32
+}
+
+pub fn Amiga.new(move rom: Vec<u8>) -> Amiga {
+    Amiga {
+        cpu: amiga_hw.Cpu.new(),
+        bus: amiga_hw.Bus.new(move rom),
+        bk: BloodstartState.new(),
+        frame: 0u64,
+        trace_every: 0u64,
+        chip_clk_rem: 0u32,
+        cpu_cyc_debt: 0u32,
+    }
+}
+
+/// Creates a 100% pure-Blood A1200 machine booted with our built-in Bloodstart 40.68 ROM.
+pub fn Amiga.new_bloodstart() -> Amiga {
+    let m = Amiga.new(build_bloodstart_rom())
+    m.reset()
+    m
+}
+
+/// Boots a WHDLoad .zip archive directly on this Bloodstart machine using our
+/// clean-room WHDLoad runner (optional Kickstart ROM + .RTB bytes for KickEmu).
+pub fn Amiga.boot_whdload_zip(mut m: Amiga, zip: [u8], kick_rom: [u8], kick_rtb: [u8]) -> bool {
+    if !m.bus.bloodstart {
+        m.bus = amiga_hw.Bus.new(build_bloodstart_rom())
+    }
+    m.bk = BloodstartState.new()
+    m.frame = 0u64
+    m.chip_clk_rem = 0u32
+    m.cpu_cyc_debt = 0u32
+    whd_boot_zip(mut m.cpu, mut m.bus, mut m.bk, zip, kick_rom, kick_rtb)
+}
+
+pub fn Amiga.reset(mut m: Amiga) {
+    m.cpu.reset(mut m.bus)
+    // A1200 Kickstart 3.1 reset PC is $F800D2. Kickstart 1.3 uses $FC00D2.
+    m.cpu.cpu020 = m.cpu.pc == 0x00F800D2u32
+    m.frame = 0u64
+    m.chip_clk_rem = 0u32
+    m.cpu_cyc_debt = 0u32
+}
+
+// Cold reset that keeps inserted floppies and attached IDE hard disk.
+// Overlay comes back so Kickstart runs from $F80000.
+pub fn Amiga.hard_reset(mut m: Amiga) {
+    let rom = m.bus.rom.clone()
+    let df0 = m.bus.floppy.drive[0u64].data.clone()
+    let df0_in = m.bus.floppy.drive[0u64].inserted
+    let df1 = m.bus.floppy.drive[1u64].data.clone()
+    let df1_in = m.bus.floppy.drive[1u64].inserted
+    let df2 = if m.bus.floppy.drive.len() > 2u64 { m.bus.floppy.drive[2u64].data.clone() } else { Vec.new<u8>() }
+    let df2_in = m.bus.floppy.drive.len() > 2u64 && m.bus.floppy.drive[2u64].inserted
+    let ide_image = m.bus.ide.image.clone()
+    let ide_present = m.bus.ide.present
+    let ide_path = m.bus.ide.path.clone()
+    let ide_dirty = m.bus.ide.dirty
+    m.bus = amiga_hw.Bus.new(move rom)
+    m.bk = BloodstartState.new()
+    // Bus.new clears autoconfig, so Kickstart can add the trapdoor Fast RAM again.
+    if ide_present {
+        let _ = m.bus.ide.attach(move ide_image)
+        m.bus.ide.path = ide_path
+        m.bus.ide.dirty = ide_dirty
+    }
+    if df0_in {
+        let _ = m.bus.floppy.insert_adf(0u64, move df0)
+        m.bus.floppy.set_write_protect(0u64, false)
+    }
+    if df1_in {
+        let _ = m.bus.floppy.insert_adf(1u64, move df1)
+        m.bus.floppy.set_write_protect(1u64, false)
+    }
+    if df2_in {
+        let _ = m.bus.floppy.insert_adf(2u64, move df2)
+        m.bus.floppy.set_write_protect(2u64, false)
+    }
+    m.cpu = amiga_hw.Cpu.new()
+    m.reset()
+}
+
+pub fn Amiga.attach_hdf(mut m: Amiga, move image: Vec<u8>) -> bool {
+    m.bus.ide.attach(move image)
+}
+
+pub fn Amiga.insert_adf(mut m: Amiga, unit: u64, move adf: Vec<u8>, write_protect: bool) -> bool {
+    let ok = m.bus.floppy.insert_adf(unit, move adf)
+    if ok {
+        m.bus.floppy.set_write_protect(unit, write_protect)
+    }
+    ok
+}
+
+@overflow(wrap)
+pub fn Amiga.set_mouse(mut m: Amiga, dx: i32, dy: i32, lmb: bool, rmb: bool) {
+    let cdx = if dx > 127i32 { 127i32 } else if dx < -127i32 { -127i32 } else { dx }
+    let cdy = if dy > 127i32 { 127i32 } else if dy < -127i32 { -127i32 } else { dy }
+    m.bus.custom.mouse_x = ((m.bus.custom.mouse_x.to_i32() + cdx) & 0xFFi32).to_u8()
+    m.bus.custom.mouse_y = ((m.bus.custom.mouse_y.to_i32() + cdy) & 0xFFi32).to_u8()
+    m.bus.cia_a.fire0 = lmb
+    m.bus.custom.potgor_rmb = rmb
+}
+
+pub fn Amiga.set_joy1(mut m: Amiga, joy1_dat: u16, fire: bool) {
+    m.bus.custom.joy1_state = joy1_dat
+    m.bus.cia_a.fire1 = fire
+}
+
+pub fn Amiga.push_key(mut m: Amiga, raw_code: u8) {
+    m.bus.cia_a.push_key(raw_code)
+    kbd_enqueue_raw(mut m.bus, raw_code)
+}
+
+pub fn Amiga.finish_audio_frame(mut m: Amiga) {
+    m.bus.custom.finalize_audio_frame(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+}
+
+pub fn Amiga.mix_audio(mut m: Amiga) -> Vec<i16> {
+    m.bus.custom.mix_frame(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+}
+
+// True when the last rendered frame produced audible Paula output (not silent DMA).
+pub fn Amiga.audio_audible(m: Amiga) -> bool {
+    let buf = m.bus.custom.mix_buf.view_of()
+    let i = 0u64
+    while i < buf.len() {
+        let s = buf[i].to_i32()
+        if s > 16i32 || s < -16i32 {
+            return true
+        }
+        i = i + 4u64
+    }
+    false
+}
+
+// True when a disk-booted Bloodstart program has cleanly returned to the
+// Bloodstart idle loop with no remaining peer tasks or active View.
+pub fn Amiga.bloodstart_program_exited(m: Amiga) -> bool {
+    m.bus.bloodstart && m.bk.program_exited
+}
+
+// True when burst-stepping is safe for loading/decrunching: a floppy drive motor
+// is spinning, Bloodstart is actively streaming DOS files or sitting on its own
+// idle/safe copperlist after booting a disk, OR bitplanes are off and the
+// framebuffer is uniformly blank.
+pub fn Amiga.loading_warp_eligible(m: Amiga) -> bool {
+    if m.bloodstart_program_exited() {
+        return false
+    }
+    let u = 0u64
+    while u < m.bus.floppy.drive.len() {
+        if m.bus.floppy.drive[u].motor {
+            return true
+        }
+        u = u + 1u64
+    }
+    if m.bus.bloodstart && m.bk.booted_disk {
+        if m.bk.dos_io_frames > 0u32 {
+            return true
+        }
+        if m.bus.custom.cop1lc == BK_IDLE_COPPER || m.bus.custom.cop1lc == BK_SAFE_COPPER {
+            return true
+        }
+    }
+    let bpl_dma = (m.bus.custom.dmacon & (amiga_hw.DMA_MASTER | amiga_hw.DMA_BPL)) == (amiga_hw.DMA_MASTER | amiga_hw.DMA_BPL)
+    let bpu = ((m.bus.custom.bplcon0 >> 12u16) & 0x07u16) | (((m.bus.custom.bplcon0 >> 4u16) & 1u16) << 3u16)
+    if bpl_dma && bpu != 0u16 {
+        return false
+    }
+    let fb = m.bus.custom.fb.view_of()
+    if fb.len() == 0u64 {
+        return false
+    }
+    let first = fb[0u64] & 0x00FFFFFFu32
+    let i = 0u64
+    let step = 1024u64
+    while i < fb.len() {
+        if (fb[i] & 0x00FFFFFFu32) != first {
+            return false
+        }
+        i = i + step
+    }
+    true
+}
+
+@overflow(wrap)
+fn Amiga.step_cpu(mut m: Amiga, budget: u32, clock_div: u32) {
+    if m.cpu_cyc_debt >= budget {
+        m.cpu_cyc_debt = m.cpu_cyc_debt - budget
+        return
+    }
+    let left = budget - m.cpu_cyc_debt
+    m.cpu_cyc_debt = 0u32
+    let line_chip_cyc = 0u32
+    while left > 0u32 {
+        if m.cpu.break_armed && !m.cpu.break_skip && m.cpu.pc == m.cpu.break_pc {
+            m.cpu.break_hit = true
+            return
+        }
+        let ipl = m.bus.custom.pending_ipl()
+        let _ = m.cpu.check_interrupt(mut m.bus, ipl)
+        if m.cpu.break_armed && !m.cpu.break_skip && m.cpu.pc == m.cpu.break_pc {
+            m.cpu.break_hit = true
+            return
+        }
+        let cyc = m.cpu.step(mut m.bus)
+        if m.cpu.rom_trap_hit {
+            m.cpu.rom_trap_hit = false
+            cyc = bloodstart_trap(m.cpu.rom_trap_id, mut m.cpu, mut m.bus, mut m.bk)
+            m.cpu.cycles = m.cpu.cycles + cyc.to_u64()
+        }
+        if m.bus.watch_hit {
+            m.cpu.break_hit = true
+        }
+        if m.cpu.break_hit { return }
+        let chip_total = m.chip_clk_rem + cyc
+        let chip_cyc = chip_total / clock_div
+        m.chip_clk_rem = chip_total % clock_div
+        if chip_cyc > 0u32 {
+            m.bus.tick_cycles(chip_cyc)
+            line_chip_cyc = line_chip_cyc + chip_cyc
+            // VHPOSR bits 7..0 are H8..H1, one count per two 7.09 MHz chipset cycles.
+            let hp = line_chip_cyc / 2u32
+            m.bus.custom.hpos = if hp > 226u32 { 226u32 } else { hp }
+        }
+        if cyc >= left {
+            m.cpu_cyc_debt = cyc - left
+            left = 0u32
+        } else {
+            left = left - cyc
+        }
+    }
+}
+
+@overflow(wrap)
+pub fn Amiga.run_line(mut m: Amiga) {
+    let v = m.bus.custom.vpos
+    m.bus.custom.hpos = 0u32
+
+    if v == 0u32 {
+        if m.bus.bloodstart && m.bk.dos_io_frames > 0u32 {
+            m.bk.dos_io_frames = m.bk.dos_io_frames - 1u32
+        }
+        m.bus.custom.dma_border_lines = 0u32
+        m.bus.custom.begin_audio_frame()
+        let spr = 0u64
+        while spr < 8u64 {
+            m.bus.custom.spr_armed[spr] = false
+            m.bus.custom.spr_dma_active[spr] = false
+            m.bus.custom.spr_ctl_loaded[spr] = false
+            m.bus.custom.spr_dma_done[spr] = false
+            spr = spr + 1u64
+        }
+        m.bus.custom.intreq = m.bus.custom.intreq | amiga_hw.INT_VERTB
+        m.bus.cia_a.tick_tod()
+        if (m.bus.custom.dmacon & (amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER)) == (amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER) {
+            m.bus.custom.cop_pc = m.bus.custom.cop1lc
+            m.bus.custom.cop_waiting = false
+            m.bus.custom.cop_stopped = false
+        }
+    }
+
+    m.bus.custom.tick_audio_manual()
+    m.bus.custom.run_copper_line(mut m.bus.chip, amiga_hw.CHIP_RAM_MASK)
+    m.bus.custom.render_scanline(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+    // Sprite DMA runs on every line, including the vertical blank.
+    m.bus.custom.draw_sprites(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+    let clock_div = if m.cpu.cpu020 { CPU020_SPEED_MULT } else { 1u32 }
+    m.step_cpu(CPU_CYCLES_PER_LINE * clock_div, clock_div)
+    if m.cpu.break_hit { return }
+    m.bus.custom.mix_scanline(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+    let prb = amiga_hw.cia_b_prb_levels(m.bus.cia_b)
+    m.bus.floppy.tick_line(prb, mut m.bus.cia_a, mut m.bus.cia_b, mut m.bus.custom, mut m.bus.chip)
+    m.bus.cia_b.tick_tod()
+    m.bus.sync_cia_irqs()
+
+    m.bus.custom.vpos = m.bus.custom.vpos + 1u32
+    if m.bus.custom.vpos >= amiga_hw.PAL_LINES {
+        m.bus.custom.vpos = 0u32
+        // LOF toggles every field. A stuck LOF makes graphics.library treat the
+        // pointer as if the screen were interlaced, which halves mouse Y.
+        m.bus.custom.lof = !m.bus.custom.lof
+        m.frame = m.frame + 1u64
+        if m.bus.bloodstart && m.bk.menu_open {
+            intui_draw_menu_overlay(mut m.bus, mut m.bk)
+        }
+    }
+}
+
+pub fn Amiga.run_frame(mut m: Amiga) {
+    let start = m.frame
+    while m.frame == start {
+        m.run_line()
+        if m.cpu.break_hit { return }
+    }
+}
+
+// One instruction plus the matching chipset ticks, used by the live debugger.
+pub fn Amiga.debug_step(mut m: Amiga) {
+    m.cpu.break_hit = false
+    m.cpu.break_skip = true
+    m.bus.watch_hit = false
+    let ipl = m.bus.custom.pending_ipl()
+    let _ = m.cpu.check_interrupt(mut m.bus, ipl)
+    let cyc = m.cpu.step(mut m.bus)
+    if m.cpu.rom_trap_hit {
+        m.cpu.rom_trap_hit = false
+        cyc = bloodstart_trap(m.cpu.rom_trap_id, mut m.cpu, mut m.bus, mut m.bk)
+        m.cpu.cycles = m.cpu.cycles + cyc.to_u64()
+    }
+    if m.bus.watch_hit {
+        m.cpu.break_hit = true
+    }
+    m.bus.tick_cycles(if cyc == 0u32 { 4u32 } else { cyc })
+}
+
+pub fn Amiga.run_frames(mut m: Amiga, n: u64) {
+    for _ in 0u64..n {
+        m.run_frame()
+    }
+}
+
+pub fn ppm_bytes(fb: [u32], w: u64, h: u64) -> Vec<u8> {
+    let header = "P6\n${w} ${h}\n255\n"
+    let out = std.bytes.of_str(header)
+    for px in fb {
+        out.push((px >> 16u32).to_u8())
+        out.push((px >> 8u32).to_u8())
+        out.push(px.to_u8())
+    }
+    out
+}
+
+test "bloodstart machine runs pure frames with synthetic ROM" {
+    // Minimal 64 KB ROM: SSP=$00010000, PC=$00F80008 -> BRA.S -2 (tight loop)
+    let rom = Vec.filled<u8>(65536u64, 0u8)
+    // SSP = 0x00010000
+    rom[1u64] = 0x01u8
+    // PC = 0x00F80008
+    rom[5u64] = 0xF8u8
+    rom[7u64] = 0x08u8
+    // $F80008: 60 FE (BRA.S -2)
+    rom[8u64] = 0x60u8
+    rom[9u64] = 0xFEu8
+    let m = Amiga.new(move rom)
+    m.reset()
+    m.run_frames(2u64)
+    assert m.frame == 2u64
+    assert m.cpu.insn_count > 1000u64
+    assert m.bus.custom.fb.len() == amiga_hw.FB_W * amiga_hw.FB_H
+}
+
+test "bloodstart machine set_mouse wraps negative and overflowing deltas" {
+    let rom = Vec.filled<u8>(65536u64, 0u8)
+    let m = Amiga.new(move rom)
+    m.set_mouse(-5i32, -1i32, true, false)
+    assert m.bus.custom.mouse_x == 251u8
+    assert m.bus.custom.mouse_y == 255u8
+    m.set_mouse(10i32, 3i32, false, true)
+    assert m.bus.custom.mouse_x == 5u8
+    assert m.bus.custom.mouse_y == 2u8
+}
+
+test "loading_warp_eligible detects motor and blank screens without warping visible frames" {
+    let rom = Vec.filled<u8>(65536u64, 0u8)
+    let m = Amiga.new(move rom)
+    // Initially blank (DMA off, uniform black fb) -> eligible for decrunch warp.
+    assert m.loading_warp_eligible()
+    // Turning on bitplanes with non-uniform display disables warp.
+    m.bus.custom.dmacon = amiga_hw.DMA_MASTER | amiga_hw.DMA_BPL
+    m.bus.custom.bplcon0 = 0x4200u16
+    assert !m.loading_warp_eligible()
+    // Spinning DF1 motor enables warp even with visible display.
+    m.bus.floppy.drive[1u64].motor = true
+    assert m.loading_warp_eligible()
+    m.bus.floppy.drive[1u64].motor = false
+    assert !m.loading_warp_eligible()
+    // Copper-bar screen with BPU=0 but non-uniform framebuffer must NOT warp.
+    m.bus.custom.bplcon0 = 0x0200u16
+    m.bus.custom.fb[1024u64] = 0xFFFF0000u32
+    assert !m.loading_warp_eligible()
+}
+
+test "audio_audible ignores silent DMA and triggers on real audio samples" {
+    let rom = Vec.filled<u8>(65536u64, 0u8)
+    let m = Amiga.new(move rom)
+    m.bus.custom.begin_audio_frame()
+    assert !m.audio_audible()
+    m.bus.custom.mix_buf[16u64] = 400i16
+    assert m.audio_audible()
+}

@@ -156,7 +156,7 @@ pub fn host_set_default_title() needs { Host } {
 
 // Apply this frame's mouse delta to Denise counters and CIA / POTGOR buttons.
 @overflow(wrap)
-pub fn host_apply_mouse(mut custom: amiga_core.Custom, mut cia_a: amiga_core.Cia) needs { Host } {
+pub fn host_apply_mouse(mut custom: amiga_hw.Custom, mut cia_a: amiga_hw.Cia) needs { Host } {
     let dx = Host.mouse_dx()
     let dy = Host.mouse_dy()
     // Intuition reads JOY0DAT as signed 8-bit deltas, so keep each sample inside -127..127.
@@ -170,13 +170,13 @@ pub fn host_apply_mouse(mut custom: amiga_core.Custom, mut cia_a: amiga_core.Cia
 }
 
 // Apply port-2 joystick / arrow+Ctrl / gamepad to JOY1DAT and CIA-A `/FIR1`.
-pub fn host_apply_joy1(mut custom: amiga_core.Custom, mut cia_a: amiga_core.Cia) needs { Host } {
+pub fn host_apply_joy1(mut custom: amiga_hw.Custom, mut cia_a: amiga_hw.Cia) needs { Host } {
     custom.joy1_state = Host.joy1_dat().to_u16()
     cia_a.fire1 = Host.joy1_fire() != 0i32
 }
 
 // Push queued Amiga raw keys into CIA-A `key_queue`.
-pub fn host_apply_keys(mut cia_a: amiga_core.Cia) needs { Host } {
+pub fn host_apply_keys(mut cia_a: amiga_hw.Cia) needs { Host } {
     loop {
         let code = Host.key_pop()
         if code < 0i32 {

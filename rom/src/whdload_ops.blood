@@ -1,0 +1,1491 @@
+namespace bloodstart
+
+// WHDLoad resload_Patch / resload_PatchSeg, resload_Relocate, KickEmu .RTB
+// relocation, and clean-room resload_Decrunch (RNC1, RNC2, PP20, TPWM, IMP!).
+
+// =========================================================================
+// resload_Patch & resload_PatchSeg (public whdload.i PL_* interpreter)
+// =========================================================================
+
+@overflow(wrap)
+priv fn whd_seg_collect(mut bus: amiga_hw.Bus, seg_bptr: u32) -> (Vec<u32>, Vec<u32>) {
+    let bases = Vec.new<u32>()
+    let lens = Vec.new<u32>()
+    let cur = seg_bptr
+    let guard = 0u32
+    while cur != 0u32 && guard < 128u32 {
+        let seg_addr = cur << 2u32
+        let alloc_sz = bus.read32(seg_addr - 4u32)
+        let payload_len = if alloc_sz > 8u32 { alloc_sz - 8u32 } else { 0u32 }
+        bases.push(seg_addr + 4u32)
+        lens.push(payload_len)
+        cur = bus.read32(seg_addr)
+        guard += 1u32
+    }
+    (bases, lens)
+}
+
+@overflow(wrap)
+priv fn whd_patch_resolve_addr(dest: u32, off: u32, is_seg: bool, seg_bases: [u32], seg_lens: [u32]) -> u32 {
+    if !is_seg {
+        return dest + off
+    }
+    let rem = off
+    let i = 0u64
+    while i < seg_bases.len() {
+        if rem < seg_lens[i] {
+            return seg_bases[i] + rem
+        }
+        rem -= seg_lens[i]
+        i += 1u64
+    }
+    if seg_bases.len() > 0u64 {
+        return seg_bases[0u64] + off
+    }
+    dest + off
+}
+
+@overflow(wrap)
+priv fn whd_sext16(v: u16) -> u32 {
+    if (v & 0x8000u16) != 0u16 {
+        0xFFFF0000u32 | v.to_u32()
+    } else {
+        v.to_u32()
+    }
+}
+
+@overflow(wrap)
+pub fn whd_resload_patch(mut bus: amiga_hw.Bus, pl_addr: u32, dest: u32, is_seg: bool) {
+    let (seg_bases, seg_lens) = if is_seg {
+        whd_seg_collect(mut bus, dest)
+    } else {
+        (Vec.new<u32>(), Vec.new<u32>())
+    }
+    let pl_base = pl_addr
+    let pos = pl_addr
+    let active = true
+    let cond_depth = 0u32
+    let skip_depth = 0u32
+    let guard = 0u32
+
+    while guard < 16384u32 {
+        guard += 1u32
+        let raw = bus.read16(pos)
+        pos += 2u32
+        if raw == 0u16 {
+            // PL_END
+            break
+        }
+        let w16 = (raw & 0x8000u16) != 0u16
+        let cmd = raw & 0x7FFFu16
+
+        // Control-flow / conditional commands (no target offset)
+        if cmd == 0x11u16 { // PL_NEXT
+            let rel = whd_sext16(bus.read16(pos))
+            pos += 2u32
+            if active {
+                pl_base = pl_base + rel
+                pos = pl_base
+            }
+            continue
+        }
+        if cmd == 0x1Bu16 || (cmd >= 0x1Cu16 && cmd <= 0x20u16) {
+            // PL_IFBW, PL_IFC1..PL_IFC5 (all default false)
+            cond_depth += 1u32
+            if active {
+                active = false
+                skip_depth = cond_depth
+            }
+            continue
+        }
+        if cmd >= 0x21u16 && cmd <= 0x25u16 {
+            // PL_IFC1X..PL_IFC5X (u16 bit arg, all default false)
+            pos += 2u32
+            cond_depth += 1u32
+            if active {
+                active = false
+                skip_depth = cond_depth
+            }
+            continue
+        }
+        if cmd == 0x26u16 { // PL_ELSE
+            if cond_depth > 0u32 {
+                if active {
+                    active = false
+                    skip_depth = cond_depth
+                } else if skip_depth == cond_depth {
+                    active = true
+                    skip_depth = 0u32
+                }
+            }
+            continue
+        }
+        if cmd == 0x27u16 { // PL_ENDIF
+            if cond_depth > 0u32 {
+                if skip_depth == cond_depth {
+                    active = true
+                    skip_depth = 0u32
+                }
+                cond_depth -= 1u32
+            }
+            continue
+        }
+
+        // Read target offset (16-bit when bit 15 set, else 32-bit)
+        let off: u32 = if w16 {
+            let v = bus.read16(pos).to_u32()
+            pos += 2u32
+            v
+        } else {
+            let v = bus.read32(pos)
+            pos += 4u32
+            v
+        }
+        let target = whd_patch_resolve_addr(dest, off, is_seg, seg_bases.view_of(), seg_lens.view_of())
+
+        match cmd {
+            0x01u16 => { // PL_R: RTS ($4E75)
+                if active { bus.write16(target, 0x4E75u16) }
+            },
+            0x02u16 => { // PL_P: JMP (pl_base + s16)
+                let rel = whd_sext16(bus.read16(pos))
+                pos += 2u32
+                if active {
+                    bus.write16(target, 0x4EF9u16)
+                    bus.write32(target + 2u32, pl_base + rel)
+                }
+            },
+            0x03u16 => { // PL_PS: JSR (pl_base + s16)
+                let rel = whd_sext16(bus.read16(pos))
+                pos += 2u32
+                if active {
+                    bus.write16(target, 0x4EB9u16)
+                    bus.write32(target + 2u32, pl_base + rel)
+                }
+            },
+            0x04u16 => { // PL_S: BRA.S / BRA.W skip
+                let skip = bus.read16(pos)
+                pos += 2u32
+                if active {
+                    if skip > 0u16 && skip < 128u16 {
+                        bus.write16(target, 0x6000u16 | (skip & 0x00FFu16))
+                    } else {
+                        bus.write16(target, 0x6000u16)
+                        bus.write16(target + 2u32, skip)
+                    }
+                }
+            },
+            0x05u16 => { // PL_I: ILLEGAL ($4AFC)
+                if active { bus.write16(target, 0x4AFCu16) }
+            },
+            0x06u16 => { // PL_B: write byte (stored as word)
+                let v = bus.read16(pos)
+                pos += 2u32
+                if active { bus.write8(target, (v & 0xFFu16).to_u8()) }
+            },
+            0x07u16 => { // PL_W: write word
+                let v = bus.read16(pos)
+                pos += 2u32
+                if active { bus.write16(target, v) }
+            },
+            0x08u16 => { // PL_L: write long
+                let v = bus.read32(pos)
+                pos += 4u32
+                if active { bus.write32(target, v) }
+            },
+            0x09u16 => { // PL_A: write dest + off2
+                let rel = whd_sext16(bus.read16(pos))
+                pos += 2u32
+                if active {
+                    let t2 = whd_patch_resolve_addr(dest, rel, is_seg, seg_bases.view_of(), seg_lens.view_of())
+                    bus.write32(target, t2)
+                }
+            },
+            0x0Au16 => { // PL_PA: write 32-bit address (pl_base + rel)
+                let rel = whd_sext16(bus.read16(pos))
+                pos += 2u32
+                if active { bus.write32(target, pl_base + rel) }
+            },
+            0x0Bu16 => { // PL_NOP: fill len bytes with $4E71 (NOP)
+                let nbytes = bus.read16(pos).to_u32()
+                pos += 2u32
+                if active {
+                    let k = 0u32
+                    while k + 2u32 <= nbytes {
+                        bus.write16(target + k, 0x4E71u16)
+                        k += 2u32
+                    }
+                }
+            },
+            0x0Cu16 => { // PL_C: clear len bytes
+                let nbytes = bus.read16(pos).to_u32()
+                pos += 2u32
+                if active {
+                    let k = 0u32
+                    while k < nbytes {
+                        bus.write8(target + k, 0u8)
+                        k += 1u32
+                    }
+                }
+            },
+            0x0Du16 => { // PL_CB: clear byte
+                if active { bus.write8(target, 0u8) }
+            },
+            0x0Eu16 => { // PL_CW: clear word
+                if active { bus.write16(target, 0u16) }
+            },
+            0x0Fu16 => { // PL_CL: clear long
+                if active { bus.write32(target, 0u32) }
+            },
+            0x10u16 => { // PL_PSS: JSR (pl_base + rel) + extra_bytes of NOP
+                let rel = whd_sext16(bus.read16(pos))
+                let extra = bus.read16(pos + 2u32).to_u32()
+                pos += 4u32
+                if active {
+                    bus.write16(target, 0x4EB9u16)
+                    bus.write32(target + 2u32, pl_base + rel)
+                    let k = 0u32
+                    while k + 2u32 <= extra {
+                        bus.write16(target + 6u32 + k, 0x4E71u16)
+                        k += 2u32
+                    }
+                }
+            },
+            0x12u16 => { // PL_AB: add byte
+                let v = (bus.read16(pos) & 0xFFu16).to_u8()
+                pos += 2u32
+                if active { bus.write8(target, bus.read8(target) + v) }
+            },
+            0x13u16 => { // PL_AW: add word
+                let v = bus.read16(pos)
+                pos += 2u32
+                if active { bus.write16(target, bus.read16(target) + v) }
+            },
+            0x14u16 => { // PL_AL: add long
+                let v = bus.read32(pos)
+                pos += 4u32
+                if active { bus.write32(target, bus.read32(target) + v) }
+            },
+            0x15u16 => { // PL_DATA: copy len bytes (padded to even)
+                let ln = bus.read16(pos).to_u32()
+                pos += 2u32
+                if active {
+                    let k = 0u32
+                    while k < ln {
+                        bus.write8(target + k, bus.read8(pos + k))
+                        k += 1u32
+                    }
+                }
+                pos += (ln + 1u32) & 0xFFFFFFFEu32
+            },
+            0x16u16 => { // PL_BKPT: no-op
+            },
+            0x17u16 => { // PL_ORB
+                let v = (bus.read16(pos) & 0xFFu16).to_u8()
+                pos += 2u32
+                if active { bus.write8(target, bus.read8(target) | v) }
+            },
+            0x18u16 => { // PL_ORW
+                let v = bus.read16(pos)
+                pos += 2u32
+                if active { bus.write16(target, bus.read16(target) | v) }
+            },
+            0x19u16 => { // PL_ORL
+                let v = bus.read32(pos)
+                pos += 4u32
+                if active { bus.write32(target, bus.read32(target) | v) }
+            },
+            0x1Au16 => { // PL_GA: store target address into (pl_base + rel)
+                let rel = whd_sext16(bus.read16(pos))
+                pos += 2u32
+                if active { bus.write32(pl_base + rel, target) }
+            },
+            0x28u16 => { // PL_STR: copy string bytes (padded to even)
+                let ln = bus.read16(pos).to_u32()
+                pos += 2u32
+                if active {
+                    let k = 0u32
+                    while k < ln {
+                        bus.write8(target + k, bus.read8(pos + k))
+                        k += 1u32
+                    }
+                }
+                pos += (ln + 1u32) & 0xFFFFFFFEu32
+            },
+            0x29u16 => { // PL_ANDB
+                let v = (bus.read16(pos) & 0xFFu16).to_u8()
+                pos += 2u32
+                if active { bus.write8(target, bus.read8(target) & v) }
+            },
+            0x2Au16 => { // PL_ANDW
+                let v = bus.read16(pos)
+                pos += 2u32
+                if active { bus.write16(target, bus.read16(target) & v) }
+            },
+            0x2Bu16 => { // PL_ANDL
+                let v = bus.read32(pos)
+                pos += 4u32
+                if active { bus.write32(target, bus.read32(target) & v) }
+            },
+            _ => {
+                // Unknown PL command — stop cleanly rather than desyncing
+                break
+            },
+        }
+    }
+}
+
+// =========================================================================
+// resload_Relocate (in-place Amiga HUNK relocator)
+// =========================================================================
+
+@overflow(wrap)
+pub fn whd_resload_relocate(mut bus: amiga_hw.Bus, addr: u32, taglist: u32) -> u32 {
+    if bus.read32(addr) != HUNK_HEADER {
+        return 0u32
+    }
+    let chip_ptr = 0u32
+    let fast_ptr = 0u32
+    let align = 8u32
+    let loadseg_mode = false
+    let tp = taglist
+    let tguard = 0u32
+    while tp != 0u32 && tguard < 64u32 {
+        let tag = bus.read32(tp)
+        let data = bus.read32(tp + 4u32)
+        tguard += 1u32
+        if tag == 0u32 { break }
+        if tag == 2u32 { tp = data; continue }
+        if tag == WHDLTAG_CHIPPTR { chip_ptr = data }
+        else if tag == WHDLTAG_FASTPTR { fast_ptr = data }
+        else if tag == WHDLTAG_ALIGN && data > 0u32 { align = data }
+        else if tag == WHDLTAG_LOADSEG { loadseg_mode = data != 0u32 }
+        tp += 8u32
+    }
+
+    // Snapshot raw HUNK image from bus into a scratch Vec so in-place relocation cannot clobber unread hunks
+    let at = addr + 4u32
+    let guard = 0u32
+    while guard < 64u32 {
+        let n = bus.read32(at)
+        at += 4u32
+        if n == 0u32 { break }
+        at += n * 4u32
+        guard += 1u32
+    }
+    let table = bus.read32(at)
+    let first = bus.read32(at + 4u32)
+    let last = bus.read32(at + 8u32)
+    at += 12u32
+    if last < first || table == 0u32 || table > 64u32 { return 0u32 }
+    let count = last - first + 1u32
+
+    let h_sizes = Vec.new<u32>()
+    let h_flags = Vec.new<u32>()
+    let i = 0u32
+    while i < count {
+        let raw = bus.read32(at)
+        at += 4u32
+        if (raw & (HUNK_MEMF_CHIP | HUNK_MEMF_FAST)) == (HUNK_MEMF_CHIP | HUNK_MEMF_FAST) {
+            at += 4u32
+        }
+        h_sizes.push((raw & 0x3FFFFFFFu32) * 4u32)
+        h_flags.push(raw & 0xC0000000u32)
+        i += 1u32
+    }
+
+    // Parse all hunk payloads and reloc records before overwriting `addr`
+    let payloads = Vec.new<Vec<u8>>()
+    let rel_src = Vec.new<u32>()
+    let rel_tgt = Vec.new<u32>()
+    let rel_off = Vec.new<u32>()
+    let hi = 0u32
+    while hi < count {
+        payloads.push(Vec.filled<u8>(h_sizes[hi.to_u64()].to_u64(), 0u8))
+        hi += 1u32
+    }
+
+    let hunk = first
+    let filled = false
+    guard = 0u32
+    while hunk <= last && guard < 8192u32 {
+        let kind = bus.read32(at) & 0x3FFFFFFFu32
+        at += 4u32
+        guard += 1u32
+        if kind == HUNK_END {
+            hunk += 1u32
+            filled = false
+        } else if kind == HUNK_CODE || kind == HUNK_DATA {
+            if filled { hunk += 1u32; filled = false }
+            let longs = bus.read32(at) & 0x3FFFFFFFu32
+            at += 4u32
+            let bytes = longs * 4u32
+            let idx = (hunk - first).to_u64()
+            if idx < payloads.len() {
+                let k = 0u32
+                while k < bytes && k.to_u64() < payloads[idx].len() {
+                    payloads[idx][k.to_u64()] = bus.read8(at + k)
+                    k += 1u32
+                }
+            }
+            at += bytes
+            filled = true
+        } else if kind == HUNK_BSS {
+            if filled { hunk += 1u32; filled = false }
+            at += 4u32
+            filled = true
+        } else if kind == HUNK_RELOC32 {
+            loop {
+                let nrel = bus.read32(at)
+                at += 4u32
+                if nrel == 0u32 { break }
+                let tgt = bus.read32(at)
+                at += 4u32
+                let r = 0u32
+                while r < nrel {
+                    let off = bus.read32(at)
+                    at += 4u32
+                    rel_src.push(hunk - first)
+                    rel_tgt.push(tgt - first)
+                    rel_off.push(off)
+                    r += 1u32
+                }
+            }
+        } else if kind == HUNK_RELOC32SHORT {
+            let words = 0u32
+            loop {
+                let nrel = bus.read16(at).to_u32()
+                at += 2u32
+                words += 1u32
+                if nrel == 0u32 { break }
+                let tgt = bus.read16(at).to_u32()
+                at += 2u32
+                words += 1u32
+                let r = 0u32
+                while r < nrel {
+                    let off = bus.read16(at).to_u32()
+                    at += 2u32
+                    words += 1u32
+                    rel_src.push(hunk - first)
+                    rel_tgt.push(tgt - first)
+                    rel_off.push(off)
+                    r += 1u32
+                }
+            }
+            if (words & 1u32) != 0u32 { at += 2u32 }
+        } else if kind == HUNK_DEBUG {
+            let longs = bus.read32(at)
+            at += 4u32 + longs * 4u32
+        } else if kind == HUNK_SYMBOL {
+            loop {
+                let sl = bus.read32(at)
+                at += 4u32
+                if sl == 0u32 { break }
+                at += sl * 4u32 + 4u32
+            }
+        } else {
+            break
+        }
+    }
+
+    // Place hunks at their final destinations
+    let h_addrs = Vec.new<u32>()
+    let cur_main = addr
+    let cur_chip = chip_ptr
+    let cur_fast = fast_ptr
+    let seg_hdr = if loadseg_mode { 8u32 } else { 0u32 }
+    let align_mask = if align > 1u32 { align - 1u32 } else { 0u32 }
+
+    i = 0u32
+    while i < count {
+        let sz = h_sizes[i.to_u64()]
+        let fl = h_flags[i.to_u64()]
+        let dst = cur_main
+        if fl == HUNK_MEMF_CHIP && cur_chip != 0u32 {
+            dst = cur_chip
+            cur_chip = (cur_chip + seg_hdr + sz + align_mask) & (0xFFFFFFFFu32 ^ align_mask)
+        } else if fl == HUNK_MEMF_FAST && cur_fast != 0u32 {
+            dst = cur_fast
+            cur_fast = (cur_fast + seg_hdr + sz + align_mask) & (0xFFFFFFFFu32 ^ align_mask)
+        } else {
+            cur_main = (cur_main + seg_hdr + sz + align_mask) & (0xFFFFFFFFu32 ^ align_mask)
+        }
+        if loadseg_mode {
+            bus.write32(dst, sz + 8u32)
+            bus.write32(dst + 4u32, 0u32)
+            h_addrs.push(dst + 8u32)
+        } else {
+            h_addrs.push(dst)
+        }
+        i += 1u32
+    }
+
+    // Link SegList BPTRs if WHDLTAG_LOADSEG is set
+    if loadseg_mode {
+        i = 0u32
+        while i + 1u32 < count {
+            let cur_seg = h_addrs[i.to_u64()] - 4u32
+            let nxt_seg = h_addrs[(i + 1u32).to_u64()] - 4u32
+            bus.write32(cur_seg, nxt_seg >> 2u32)
+            i += 1u32
+        }
+    }
+
+    // Copy hunk payloads
+    i = 0u32
+    while i < count {
+        let dst = h_addrs[i.to_u64()]
+        let pl = payloads[i.to_u64()].view_of()
+        let k = 0u64
+        while k < pl.len() {
+            bus.write8(dst + k.to_u32(), pl[k])
+            k += 1u64
+        }
+        i += 1u32
+    }
+
+    // Apply relocations
+    let r = 0u64
+    while r < rel_src.len() {
+        let s = rel_src[r].to_u64()
+        let t = rel_tgt[r].to_u64()
+        let off = rel_off[r]
+        if s < h_addrs.len() && t < h_addrs.len() {
+            let a = h_addrs[s] + off
+            let cur = bus.read32(a)
+            bus.write32(a, cur + h_addrs[t])
+        }
+        r += 1u64
+    }
+
+    cur_main - addr
+}
+
+// =========================================================================
+// KickEmu Kickstart ROM relocation (.RTB exact + Kickstart 3.1 fallback)
+// =========================================================================
+
+@overflow(wrap)
+pub fn whd_install_kickstart(mut bus: amiga_hw.Bus, target_base: u32, kick_rom: [u8], kick_rtb: [u8]) {
+    let rom_len = kick_rom.len()
+    let orig_base: u32 = if rom_len == 262144u64 { 0x00FC0000u32 } else { 0x00F80000u32 }
+    let delta: u32 = target_base - orig_base
+
+    // Copy ROM bytes to target_base in Fast RAM
+    let i = 0u64
+    while i < rom_len {
+        bus.write8(target_base + i.to_u32(), kick_rom[i])
+        i += 1u64
+    }
+
+    // 1. Exact skick/WHDLoad .RTB relocation table
+    if kick_rtb.len() >= 12u64 {
+        let pos = 4u64
+        let cur = 0u32
+        while pos < kick_rtb.len() {
+            let b = kick_rtb[pos]
+            pos += 1u64
+            if b != 0u8 {
+                cur += b.to_u32()
+            } else {
+                if (pos & 1u64) != 0u64 { pos += 1u64 }
+                if pos + 2u64 > kick_rtb.len() { break }
+                let w = whd_be16(kick_rtb, pos)
+                pos += 2u64
+                if w == 0u16 { break }
+                cur += w.to_u32()
+            }
+            if cur.to_u64() + 4u64 <= rom_len {
+                let v = bus.read32(target_base + cur)
+                bus.write32(target_base + cur, v + delta)
+            }
+        }
+        // Check for optional secondary BCPL pointer table (marked by 0xFFFFFFFF)
+        if pos + 4u64 <= kick_rtb.len() && whd_be32(kick_rtb, pos) == 0xFFFFFFFFu32 {
+            pos += 4u64
+            let bcpl_delta = (delta.to_i32() >> 2i32).to_u32()
+            while pos + 4u64 <= kick_rtb.len() {
+                let off = whd_be32(kick_rtb, pos)
+                pos += 4u64
+                if off == 0u32 { break }
+                if off.to_u64() + 4u64 <= rom_len {
+                    let v = bus.read32(target_base + off)
+                    bus.write32(target_base + off, v + bcpl_delta)
+                }
+            }
+        }
+        return
+    }
+
+    // 2. Fallback heuristic relocator when .RTB is absent (for 512 KB Kickstart 3.1):
+    //    Relocate even-aligned 32-bit ROM pointers in [orig_base, orig_base + rom_len),
+    //    plus the exclusive rom_end (0x01000000) immediately following orig_base (0x00F80000)
+    //    in Exec's Resident scan range table, while skipping 68k byte/word immediate & Bcc.W
+    //    instructions whose operand happens to start with 0x00F8..0x00FF!
+    let rom_end = orig_base + rom_len.to_u32()
+    let off = 4u32
+    while off.to_u64() + 4u64 <= rom_len {
+        let off64 = off.to_u64()
+        let v = whd_be32(kick_rom, off64)
+        if v == orig_base && off64 + 8u64 <= rom_len && whd_be32(kick_rom, off64 + 4u64) == rom_end {
+            bus.write32(target_base + off, v + delta)
+            bus.write32(target_base + off + 4u32, rom_end + delta)
+            off += 8u32
+            continue
+        }
+        if v >= orig_base && v < rom_end {
+            let prev = whd_be16(kick_rom, off64 - 2u64)
+            let prev2 = if off64 >= 4u64 { whd_be16(kick_rom, off64 - 4u64) } else { 0u16 }
+            let prev_v = (prev2.to_u32() << 16u32) | prev.to_u32()
+            let next_v = if off64 + 8u64 <= rom_len { whd_be32(kick_rom, off64 + 4u64) } else { 0u32 }
+            let hi16 = v >> 16u32
+            let in_ptr_tab = (prev_v >= orig_base && prev_v < rom_end) || (next_v >= orig_base && next_v < rom_end)
+            let is_imm32_lo = prev == 0u16 && hi16 >= 0x00FAu32 && (
+                ((prev2 & 0xF03Fu16) == 0x203Cu16)
+                || ((prev2 & 0xF1FFu16) == 0xC0BCu16)
+                || ((prev2 & 0xFFC0u16) == 0x0C80u16)
+                || ((prev2 & 0xFF00u16) == 0x0800u16)
+                || ((v & 0xFFFFu32) == 0u32)
+                || ((v & 0xFFF8u32) == 0x4E50u32)
+            )
+            let is_movem = (((prev & 0xFB80u16) == 0x4880u16) && hi16 >= 0x00F8u32)
+                || (((prev2 & 0xFBF8u16) == 0x48E8u16) && hi16 >= 0x00F8u32) // MOVEM d16(An) disp
+            let is_bcc_w = (prev & 0xF0FFu16) == 0x6000u16
+            let is_pcrel = prev == 0x4EBAu16 || prev == 0x4EFAu16 || ((prev & 0xF1FFu16) == 0x41FAu16)
+            let is_imm_op = !in_ptr_tab && (is_imm32_lo
+                || is_movem
+                || is_bcc_w
+                || is_pcrel
+                || ((prev & 0xF1BFu16) == 0xC03Cu16)          // AND.B/W #imm, Dn
+                || ((prev & 0xF1BFu16) == 0xB03Cu16)          // CMP.B/W #imm, Dn
+                || (((prev & 0xF1FFu16) == 0x103Cu16 || (prev & 0xF1FFu16) == 0x117Cu16 || (prev & 0xF1FFu16) == 0x10BCu16 || (prev & 0xF1FFu16) == 0x11FCu16) && hi16 >= 0x00FAu32)
+                || (((prev & 0xF1FFu16) == 0x303Cu16 || (prev & 0xF1FFu16) == 0x317Cu16) && hi16 >= 0x00FEu32) // MOVE.W #imm, Dn / d16(An)
+                || (((prev & 0xFFC0u16) == 0x0200u16 || (prev & 0xFFC0u16) == 0x0C00u16) && hi16 >= 0x00FAu32) // ANDI.B/CMPI.B #imm
+                || (((prev & 0xFF80u16) == 0x0200u16 || (prev & 0xFF80u16) == 0x0C00u16) && hi16 >= 0x00FEu32) // ANDI.W/CMPI.W #imm ($FE/$FF)
+                || (hi16 == 0x00FCu32 && (((prev & 0xF1FFu16) == 0x41EDu16) || ((prev & 0xF1FFu16) == 0x41EEu16) || prev == 0x202Du16 || prev == 0x262Du16 || prev == 0x2A6Eu16 || prev == 0x2141u16 || prev == 0x2945u16)))
+            let skip = is_imm_op
+                || (v != orig_base && (v & 0xFFFFu32) == 0u32)
+                || (v == orig_base && prev_v == 0x00F00000u32)
+                || (v == 0x00FFFFFFu32)
+                || (v == 0x00FFC000u32)
+            if !skip {
+                bus.write32(target_base + off, v + delta)
+                off += 4u32
+                continue
+            }
+        }
+        off += 2u32
+    }
+}
+
+// =========================================================================
+// Clean-room resload_Decrunch (RNC1, RNC2, PP20, TPWM, IMP!/ATN!)
+// =========================================================================
+
+@overflow(wrap)
+pub fn whd_decrunched_size(data: [u8]) -> u32 {
+    if data.len() < 12u64 { return 0u32 }
+    let sig = whd_be32(data, 0u64)
+    if sig == 0x524E4301u32 || sig == 0x524E4302u32 { // "RNC\x01" / "RNC\x02"
+        return whd_be32(data, 4u64)
+    }
+    if sig == 0x494D5021u32 || sig == 0x41544E21u32 { // "IMP!" / "ATN!"
+        return whd_be32(data, 4u64)
+    }
+    if sig == 0x5450574Du32 { // "TPWM"
+        return whd_be32(data, 4u64)
+    }
+    if sig == 0x50503230u32 && data.len() >= 12u64 { // "PP20"
+        let tail = whd_be32(data, data.len() - 4u64)
+        return tail >> 8u32
+    }
+    if (sig == 0x43724D32u32 || sig == 0x43726D32u32 || sig == 0x43724D21u32 || sig == 0x43726D21u32) && data.len() >= 14u64 {
+        // Crunch-Mania ("CrM2" / "Crm2" / "CrM!" / "Crm!")
+        return whd_be32(data, 6u64)
+    }
+    if sig == 0x43724D21u32 || sig == 0x43724D32u32 { // "CrM!" / "CrM2"
+        if data.len() >= 14u64 {
+            return whd_be32(data, 6u64)
+        }
+    }
+    0u32
+}
+
+// ---- RNC Method 1 ("RNC\x01") ----
+
+struct Rnc1Bits {
+    bitbuf: u32
+    bitcnt: u32
+    pos: u64
+}
+
+@overflow(wrap)
+priv fn rnc1_peek(b: Rnc1Bits, n: u32) -> u32 {
+    b.bitbuf & ((1u32 << n) - 1u32)
+}
+
+@overflow(wrap)
+priv fn rnc1_drop(mut b: Rnc1Bits, data: [u8], n: u32) {
+    b.bitbuf = b.bitbuf >> n
+    b.bitcnt -= n
+    if b.bitcnt < 16u32 {
+        let lo = if b.pos < data.len() { data[b.pos].to_u32() } else { 0u32 }
+        let hi = if b.pos + 1u64 < data.len() { data[b.pos + 1u64].to_u32() } else { 0u32 }
+        let w = lo | (hi << 8u32)
+        b.bitbuf = b.bitbuf | (w << b.bitcnt)
+        b.bitcnt += 16u32
+        b.pos += 2u64
+    }
+}
+
+@overflow(wrap)
+priv fn rnc1_read(mut b: Rnc1Bits, data: [u8], n: u32) -> u32 {
+    if n == 0u32 { return 0u32 }
+    let v = rnc1_peek(b, n)
+    rnc1_drop(mut b, data, n)
+    v
+}
+
+@overflow(wrap)
+priv fn rnc1_rev_bits(val: u32, n: u32) -> u32 {
+    let out = 0u32
+    let v = val
+    let i = 0u32
+    while i < n {
+        out = (out << 1u32) | (v & 1u32)
+        v = v >> 1u32
+        i += 1u32
+    }
+    out
+}
+
+struct RncHuf {
+    num: u32
+    code: [u32; 16]
+    len: [u32; 16]
+}
+
+@overflow(wrap)
+priv fn rnc1_build_huf(mut b: Rnc1Bits, data: [u8]) -> RncHuf {
+    let h = RncHuf { num: 0u32, code: [0u32; 16], len: [0u32; 16] }
+    let num = rnc1_read(mut b, data, 5u32)
+    if num > 16u32 { num = 16u32 }
+    h.num = num
+    let i = 0u32
+    while i < num {
+        h.len[i.to_u64()] = rnc1_read(mut b, data, 4u32)
+        i += 1u32
+    }
+    let cur_code = 0u32
+    let bit_len = 1u32
+    while bit_len <= 16u32 {
+        let j = 0u32
+        while j < num {
+            if h.len[j.to_u64()] == bit_len {
+                h.code[j.to_u64()] = rnc1_rev_bits(cur_code, bit_len)
+                cur_code += 1u32
+            }
+            j += 1u32
+        }
+        cur_code = cur_code << 1u32
+        bit_len += 1u32
+    }
+    h
+}
+
+@overflow(wrap)
+priv fn rnc1_dec_huf(mut b: Rnc1Bits, data: [u8], h: RncHuf) -> u32 {
+    let i = 0u32
+    while i < h.num {
+        let ln = h.len[i.to_u64()]
+        if ln > 0u32 {
+            let mask = (1u32 << ln) - 1u32
+            if (b.bitbuf & mask) == h.code[i.to_u64()] {
+                rnc1_drop(mut b, data, ln)
+                if i < 2u32 { return i }
+                let extra = rnc1_read(mut b, data, i - 1u32)
+                return (1u32 << (i - 1u32)) | extra
+            }
+        }
+        i += 1u32
+    }
+    0u32
+}
+
+@overflow(wrap)
+priv fn whd_decrunch_rnc1(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 20u64 { return Option.None }
+    let unp_len = whd_be32(data, 4u64).to_u64()
+    if unp_len == 0u64 || unp_len > 8388608u64 { return Option.None }
+    let chunks = data[17u64].to_u32()
+    let out = Vec.filled<u8>(unp_len, 0u8)
+    let out_pos = 0u64
+
+    let b = Rnc1Bits {
+        bitbuf: data[18u64].to_u32() | (data[19u64].to_u32() << 8u32),
+        bitcnt: 16u32,
+        pos: 20u64,
+    }
+    let _ = rnc1_read(mut b, data, 2u32) // lock & key bits
+
+    let c = 0u32
+    while c < chunks && out_pos < unp_len {
+        let raw_h = rnc1_build_huf(mut b, data)
+        let dist_h = rnc1_build_huf(mut b, data)
+        let len_h = rnc1_build_huf(mut b, data)
+        let subchunks = rnc1_read(mut b, data, 16u32)
+        let sc = 0u32
+        while sc < subchunks && out_pos < unp_len {
+            let raw_len = rnc1_dec_huf(mut b, data, raw_h)
+            if raw_len > 0u32 {
+                // RNC1 interleaves raw bytes directly from the byte stream at (b.pos - 2)
+                // when bitcnt >= 16! Because we buffered 2 bytes ahead into bitbuf, the
+                // unconsumed byte stream starts right at the byte boundary.
+                let raw_src = if b.bitcnt >= 16u32 { b.pos - 2u64 } else { b.pos }
+                let k = 0u32
+                while k < raw_len && out_pos < unp_len && raw_src + k.to_u64() < data.len() {
+                    out[out_pos] = data[raw_src + k.to_u64()]
+                    out_pos += 1u64
+                    k += 1u32
+                }
+                let next_src = raw_src + raw_len.to_u64()
+                if b.bitcnt >= 16u32 {
+                    let keep_bits = b.bitcnt - 16u32
+                    let mask = (1u32 << keep_bits) - 1u32
+                    let lo = if next_src < data.len() { data[next_src].to_u32() } else { 0u32 }
+                    let hi = if next_src + 1u64 < data.len() { data[next_src + 1u64].to_u32() } else { 0u32 }
+                    b.bitbuf = (b.bitbuf & mask) | ((lo | (hi << 8u32)) << keep_bits)
+                    b.pos = next_src + 2u64
+                } else {
+                    b.pos = next_src
+                }
+            }
+            sc += 1u32
+            if sc < subchunks && out_pos < unp_len {
+                let dist = rnc1_dec_huf(mut b, data, dist_h).to_u64() + 1u64
+                let mlen = rnc1_dec_huf(mut b, data, len_h).to_u64() + 2u64
+                let k = 0u64
+                while k < mlen && out_pos < unp_len {
+                    let v = if out_pos >= dist { out[out_pos - dist] } else { 0u8 }
+                    out[out_pos] = v
+                    out_pos += 1u64
+                    k += 1u64
+                }
+            }
+        }
+        c += 1u32
+    }
+    Option.Some(move out)
+}
+
+// ---- RNC Method 2 ("RNC\x02") ----
+
+struct Rnc2Bits {
+    bitbuf: u8
+    bitcnt: u32
+    pos: u64
+}
+
+@overflow(wrap)
+priv fn rnc2_bit(mut b: Rnc2Bits, data: [u8]) -> u32 {
+    if b.bitcnt == 0u32 {
+        b.bitbuf = if b.pos < data.len() { data[b.pos] } else { 0u8 }
+        b.pos += 1u64
+        b.bitcnt = 8u32
+    }
+    let bit = ((b.bitbuf & 0x80u8) != 0u8)
+    b.bitbuf = b.bitbuf << 1u8
+    b.bitcnt -= 1u32
+    if bit { 1u32 } else { 0u32 }
+}
+
+@overflow(wrap)
+priv fn rnc2_byte(mut b: Rnc2Bits, data: [u8]) -> u8 {
+    if b.pos >= data.len() { return 0u8 }
+    let v = data[b.pos]
+    b.pos += 1u64
+    v
+}
+
+@overflow(wrap)
+priv fn rnc2_dist(mut b: Rnc2Bits, data: [u8]) -> u64 {
+    let hi = 0u32
+    if rnc2_bit(mut b, data) != 0u32 {
+        let b1 = rnc2_bit(mut b, data)
+        let b2 = rnc2_bit(mut b, data)
+        if b1 == 0u32 {
+            hi = if b2 == 0u32 { 1u32 } else { 2u32 }
+        } else if b2 == 0u32 {
+            let b3 = rnc2_bit(mut b, data)
+            hi = 3u32 + b3
+        } else {
+            let b3 = rnc2_bit(mut b, data)
+            let b4 = rnc2_bit(mut b, data)
+            hi = 5u32 + (b3 << 1u32) + b4
+            if hi >= 8u32 {
+                let b5 = rnc2_bit(mut b, data)
+                hi = ((hi - 8u32) << 1u32) + b5 + 8u32
+            }
+        }
+    }
+    let lo = rnc2_byte(mut b, data).to_u32()
+    ((hi << 8u32) | lo).to_u64() + 1u64
+}
+
+@overflow(wrap)
+priv fn whd_decrunch_rnc2(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 19u64 { return Option.None }
+    let unp_len = whd_be32(data, 4u64).to_u64()
+    if unp_len == 0u64 || unp_len > 8388608u64 { return Option.None }
+    let out = Vec.filled<u8>(unp_len, 0u8)
+    let out_pos = 0u64
+    let b = Rnc2Bits { bitbuf: 0u8, bitcnt: 0u32, pos: 18u64 }
+    let _ = rnc2_bit(mut b, data)
+    let _ = rnc2_bit(mut b, data)
+
+    let guard = 0u64
+    while out_pos < unp_len && guard < unp_len * 2u64 + 1024u64 {
+        guard += 1u64
+        if rnc2_bit(mut b, data) == 0u32 {
+            out[out_pos] = rnc2_byte(mut b, data)
+            out_pos += 1u64
+            continue
+        }
+        let mlen = 0u64
+        let dist = 0u64
+        if rnc2_bit(mut b, data) == 0u32 {
+            // 10x -> len 4 or 5
+            mlen = 4u64 + rnc2_bit(mut b, data).to_u64()
+            dist = rnc2_dist(mut b, data)
+        } else if rnc2_bit(mut b, data) == 0u32 {
+            // 110 -> len 2, 1-byte dist
+            mlen = 2u64
+            dist = rnc2_byte(mut b, data).to_u64() + 1u64
+        } else if rnc2_bit(mut b, data) == 0u32 {
+            // 1110 -> len 6..8 or raw block
+            let v = (rnc2_bit(mut b, data) << 1u32) | rnc2_bit(mut b, data)
+            if v == 0u32 {
+                // raw block of 12..72 bytes
+                let cnt = ((rnc2_bit(mut b, data) << 3u32) | (rnc2_bit(mut b, data) << 2u32)
+                    | (rnc2_bit(mut b, data) << 1u32) | rnc2_bit(mut b, data)) * 4u32 + 12u32
+                let k = 0u32
+                while k < cnt && out_pos < unp_len {
+                    out[out_pos] = rnc2_byte(mut b, data)
+                    out_pos += 1u64
+                    k += 1u32
+                }
+                continue
+            }
+            mlen = (v + 5u32).to_u64()
+            dist = rnc2_dist(mut b, data)
+        } else {
+            // 1111 -> long match (byte + 8) or chunk boundary if byte == 0
+            let extra = rnc2_byte(mut b, data).to_u64()
+            if extra == 0u64 {
+                if rnc2_bit(mut b, data) == 0u32 { break }
+                continue
+            }
+            mlen = extra + 8u64
+            dist = rnc2_dist(mut b, data)
+        }
+        let k = 0u64
+        while k < mlen && out_pos < unp_len {
+            let v = if out_pos >= dist { out[out_pos - dist] } else { 0u8 }
+            out[out_pos] = v
+            out_pos += 1u64
+            k += 1u64
+        }
+    }
+    Option.Some(move out)
+}
+
+// ---- TPWM ("TPWM") ----
+
+@overflow(wrap)
+priv fn whd_decrunch_tpwm(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 10u64 { return Option.None }
+    let unp_len = whd_be32(data, 4u64).to_u64()
+    if unp_len == 0u64 || unp_len > 8388608u64 { return Option.None }
+    let out = Vec.filled<u8>(unp_len, 0u8)
+    let out_pos = 0u64
+    let pos = 8u64
+    while out_pos < unp_len && pos < data.len() {
+        let flags = data[pos]
+        pos += 1u64
+        let bit = 0u32
+        while bit < 8u32 && out_pos < unp_len && pos < data.len() {
+            if (flags & (0x80u8 >> bit.to_u8())) == 0u8 {
+                out[out_pos] = data[pos]
+                pos += 1u64
+                out_pos += 1u64
+            } else {
+                if pos + 1u64 >= data.len() { break }
+                let b1 = data[pos].to_u64()
+                let b2 = data[pos + 1u64].to_u64()
+                pos += 2u64
+                let mlen = (b1 & 0x0Fu64) + 3u64
+                let dist = ((b1 & 0xF0u64) << 4u64) | b2
+                let k = 0u64
+                while k < mlen && out_pos < unp_len {
+                    let v = if dist > 0u64 && out_pos >= dist { out[out_pos - dist] } else { 0u8 }
+                    out[out_pos] = v
+                    out_pos += 1u64
+                    k += 1u64
+                }
+            }
+            bit += 1u32
+        }
+    }
+    Option.Some(move out)
+}
+
+// ---- PowerPacker ("PP20") ----
+
+struct Pp20Bits {
+    bitbuf: u32
+    bitcnt: u32
+    pos: u64
+}
+
+@overflow(wrap)
+priv fn pp20_read(mut b: Pp20Bits, data: [u8], n: u32) -> u32 {
+    let out = 0u32
+    let i = 0u32
+    while i < n {
+        if b.bitcnt == 0u32 {
+            if b.pos >= 4u64 {
+                b.pos -= 4u64
+                b.bitbuf = whd_be32(data, b.pos)
+            } else {
+                b.bitbuf = 0u32
+            }
+            b.bitcnt = 32u32
+        }
+        out = (out << 1u32) | (b.bitbuf & 1u32)
+        b.bitbuf = b.bitbuf >> 1u32
+        b.bitcnt -= 1u32
+        i += 1u32
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn whd_decrunch_pp20(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 16u64 { return Option.None }
+    let tail = whd_be32(data, data.len() - 4u64)
+    let unp_len = (tail >> 8u32).to_u64()
+    let skip_bits = tail & 0xFFu32
+    if unp_len == 0u64 || unp_len > 8388608u64 { return Option.None }
+    let eff: [u32; 4] = [data[4u64].to_u32(), data[5u64].to_u32(), data[6u64].to_u32(), data[7u64].to_u32()]
+    let out = Vec.filled<u8>(unp_len, 0u8)
+    let out_pos = unp_len
+    let b = Pp20Bits { bitbuf: 0u32, bitcnt: 0u32, pos: data.len() - 4u64 }
+    let _ = pp20_read(mut b, data, skip_bits)
+
+    while out_pos > 0u64 {
+        if pp20_read(mut b, data, 1u32) == 0u32 {
+            let n = 1u32
+            loop {
+                let x = pp20_read(mut b, data, 2u32)
+                n += x
+                if x != 3u32 { break }
+            }
+            let k = 0u32
+            while k < n && out_pos > 0u64 {
+                out_pos -= 1u64
+                out[out_pos] = pp20_read(mut b, data, 8u32).to_u8()
+                k += 1u32
+            }
+            if out_pos == 0u64 { break }
+        }
+        let mode = pp20_read(mut b, data, 2u32)
+        let mlen = mode + 2u32
+        let obits = eff[mode.to_u64()]
+        let dist = 0u32
+        if mode == 3u32 {
+            let ob = if pp20_read(mut b, data, 1u32) == 0u32 { 7u32 } else { obits }
+            dist = pp20_read(mut b, data, ob) + 1u32
+            loop {
+                let x = pp20_read(mut b, data, 3u32)
+                mlen += x
+                if x != 7u32 { break }
+            }
+        } else {
+            dist = pp20_read(mut b, data, obits) + 1u32
+        }
+        let k = 0u32
+        while k < mlen && out_pos > 0u64 {
+            out_pos -= 1u64
+            let src_i = out_pos + dist.to_u64()
+            out[out_pos] = if src_i < unp_len { out[src_i] } else { 0u8 }
+            k += 1u32
+        }
+    }
+    Option.Some(move out)
+}
+
+// ---- Imploder ("IMP!" / "ATN!") ----
+
+struct ImpBits {
+    bitbuf: u8
+    src: u64
+}
+
+@overflow(wrap)
+priv fn imp_bit(mut b: ImpBits, data: [u8]) -> u32 {
+    let carry = (b.bitbuf & 0x80u8) != 0u8
+    b.bitbuf = b.bitbuf << 1u8
+    if b.bitbuf == 0u8 {
+        if b.src > 0u64 {
+            b.src -= 1u64
+            let next = data[b.src]
+            carry = (next & 0x80u8) != 0u8
+            b.bitbuf = (next << 1u8) | 1u8
+        }
+    }
+    if carry { 1u32 } else { 0u32 }
+}
+
+@overflow(wrap)
+priv fn imp_bits(mut b: ImpBits, data: [u8], n: u32) -> u32 {
+    let v = 0u32
+    let i = 0u32
+    while i < n {
+        v = (v << 1u32) | imp_bit(mut b, data)
+        i += 1u32
+    }
+    v
+}
+
+@overflow(wrap)
+priv fn whd_decrunch_imp(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 50u64 { return Option.None }
+    let unp_len = whd_be32(data, 4u64).to_u64()
+    let end_off = whd_be32(data, 8u64).to_u64()
+    if unp_len == 0u64 || unp_len > 8388608u64 || end_off + 50u64 > data.len() {
+        return Option.None
+    }
+    let tab = end_off + 12u64
+    // Public Imploder trailer layout at end_off + 12 (38 bytes):
+    //   +0..+7   : 8 bytes initial literal copy table / saved bytes
+    //   +8..+11  : initial literal count (u32)
+    //   +12      : initial bitbuf byte
+    //   +13      : pad / flags
+    //   +14..+37 : 12x u16 match distance bases (24 bytes) -> wait: standard 38-byte Imploder
+    //              table is at end_off + 12:
+    //              +0..+11  (12 bytes): 12 bytes literal/header save
+    //              +12..+35 (24 bytes): 12x u16 distance bases
+    //              +36..+47 (12 bytes): 12x u8 extra distance bit counts
+    //              Wait: header(12) + end_off + 38 = end_off + 50!
+    //              In standard FImp/Imploder:
+    //              end_off points to the 38-byte table AFTER the 12-byte header:
+    //                data[end_off + 12 .. end_off + 16]: initial lit_len (u32)
+    //                data[end_off + 16]: initial bitbuf (u8)
+    //                data[end_off + 18 .. end_off + 42]: 12x u16 base dist
+    //                data[end_off + 42 .. end_off + 54]: 12x u8 extra bits (or 38 total)
+    let lit_len = whd_be32(data, tab)
+    let bitbuf = data[tab + 4u64]
+    let base_dist: [u32; 12] = [0u32; 12]
+    let extra_dist: [u32; 12] = [0u32; 12]
+    if tab + 38u64 <= data.len() {
+        let i = 0u64
+        while i < 12u64 {
+            base_dist[i] = whd_be16(data, tab + 6u64 + i * 2u64).to_u32()
+            extra_dist[i] = if tab + 30u64 + i < data.len() { data[tab + 30u64 + i].to_u32() } else { 0u32 }
+            i += 1u64
+        }
+    }
+    let out = Vec.filled<u8>(unp_len, 0u8)
+    let out_pos = unp_len
+    let b = ImpBits { bitbuf, src: tab }
+    let lit = lit_len
+    let base_lits: [u32; 4] = [6u32, 10u32, 10u32, 18u32]
+    let guard = 0u64
+    while out_pos > 0u64 && guard < unp_len * 2u64 + 1024u64 {
+        guard += 1u64
+        let k = 0u32
+        while k < lit && out_pos > 0u64 && b.src > 12u64 {
+            out_pos -= 1u64
+            b.src -= 1u64
+            out[out_pos] = data[b.src]
+            k += 1u32
+        }
+        if out_pos == 0u64 { break }
+
+        let sel = 0u32
+        let mlen = 0u32
+        if imp_bit(mut b, data) == 0u32 {
+            sel = 0u32
+            mlen = 2u32
+        } else if imp_bit(mut b, data) == 0u32 {
+            sel = 1u32
+            mlen = 3u32
+        } else if imp_bit(mut b, data) == 0u32 {
+            sel = 2u32
+            mlen = 4u32
+        } else if imp_bit(mut b, data) == 0u32 {
+            sel = 3u32
+            mlen = 5u32
+        } else if imp_bit(mut b, data) == 0u32 {
+            sel = 3u32
+            mlen = 6u32 + imp_bits(mut b, data, 3u32)
+        } else {
+            sel = 3u32
+            if b.src > 12u64 {
+                b.src -= 1u64
+                mlen = data[b.src].to_u32()
+            }
+        }
+
+        // Next literal run length
+        if imp_bit(mut b, data) == 0u32 {
+            lit = 0u32
+        } else if imp_bit(mut b, data) == 0u32 {
+            lit = 1u32
+        } else if imp_bit(mut b, data) == 0u32 {
+            lit = 2u32 + imp_bits(mut b, data, 1u32)
+        } else if imp_bit(mut b, data) == 0u32 {
+            lit = 4u32 + imp_bits(mut b, data, 2u32)
+        } else {
+            lit = base_lits[sel.to_u64()] + imp_bits(mut b, data, 3u32)
+        }
+
+        // Match distance selector (0, 1, or 2 -> index sel + 4*dsel)
+        let dsel = 0u32
+        if imp_bit(mut b, data) != 0u32 {
+            dsel = if imp_bit(mut b, data) == 0u32 { 1u32 } else { 2u32 }
+        }
+        let tidx = (sel + dsel * 4u32).to_u64()
+        let dist = base_dist[tidx] + imp_bits(mut b, data, extra_dist[tidx]) + 1u32
+        let m = 0u32
+        while m < mlen && out_pos > 0u64 {
+            out_pos -= 1u64
+            let si = out_pos + dist.to_u64()
+            out[out_pos] = if si < unp_len { out[si] } else { 0u8 }
+            m += 1u32
+        }
+    }
+    Option.Some(move out)
+}
+
+// ---- Crunch-Mania LZH ("CrM2" / "Crm2") ----
+
+struct Crm2Bits {
+    bitbuf: u32
+    bitcnt: u32
+    pos: u64
+}
+
+@overflow(wrap)
+priv fn crm2_bit(mut b: Crm2Bits, data: [u8]) -> u32 {
+    if b.bitcnt == 0u32 {
+        if b.pos >= 16u64 {
+            b.pos -= 2u64
+            b.bitbuf = whd_be16(data, b.pos).to_u32()
+        } else {
+            b.bitbuf = 0u32
+        }
+        b.bitcnt = 16u32
+    }
+    let bit = b.bitbuf & 1u32
+    b.bitbuf = b.bitbuf >> 1u32
+    b.bitcnt -= 1u32
+    bit
+}
+
+@overflow(wrap)
+priv fn crm2_bits(mut b: Crm2Bits, data: [u8], n: u32) -> u32 {
+    let v = 0u32
+    let i = 0u32
+    while i < n {
+        v |= crm2_bit(mut b, data) << i
+        i += 1u32
+    }
+    v
+}
+
+struct Crm2Huf {
+    max_len: u32
+    count: [u32; 16]
+    first_code: [u32; 16]
+    first_idx: [u32; 16]
+    syms: [u16; 512]
+}
+
+@overflow(wrap)
+priv fn crm2_read_huf(mut b: Crm2Bits, data: [u8], max_sym_bits: u32) -> Option<Crm2Huf> {
+    let ml = crm2_bits(mut b, data, 4u32)
+    if ml == 0u32 || ml > 15u32 { return Option.None }
+    let h = Crm2Huf {
+        max_len: ml,
+        count: [0u32; 16],
+        first_code: [0u32; 16],
+        first_idx: [0u32; 16],
+        syms: [0u16; 512],
+    }
+    let total = 0u32
+    let l = 1u32
+    while l <= ml {
+        let cb = if l < max_sym_bits { l } else { max_sym_bits }
+        let c = crm2_bits(mut b, data, cb)
+        h.count[l.to_u64()] = c
+        h.first_idx[l.to_u64()] = total
+        total += c
+        if total > 512u32 { return Option.None }
+        l += 1u32
+    }
+    let i = 0u32
+    while i < total {
+        h.syms[i.to_u64()] = crm2_bits(mut b, data, max_sym_bits).to_u16()
+        i += 1u32
+    }
+    let code = 0u32
+    l = 1u32
+    while l <= ml {
+        code = code << 1u32
+        h.first_code[l.to_u64()] = code
+        code += h.count[l.to_u64()]
+        l += 1u32
+    }
+    Option.Some(h)
+}
+
+@overflow(wrap)
+priv fn crm2_dec_sym(mut b: Crm2Bits, data: [u8], h: Crm2Huf) -> u32 {
+    let code = 0u32
+    let l = 1u32
+    while l <= h.max_len {
+        code = (code << 1u32) | crm2_bit(mut b, data)
+        let cnt = h.count[l.to_u64()]
+        let fc = h.first_code[l.to_u64()]
+        if cnt > 0u32 && code >= fc && (code - fc) < cnt {
+            return h.syms[(h.first_idx[l.to_u64()] + (code - fc)).to_u64()].to_u32()
+        }
+        l += 1u32
+    }
+    0u32
+}
+
+@overflow(wrap)
+priv fn whd_decrunch_crm2(data: [u8], sample_delta: bool) -> Option<Vec<u8>> {
+    if data.len() < 18u64 { return Option.None }
+    let unp_len = whd_be32(data, 6u64).to_u64()
+    let cr_len = whd_be32(data, 10u64).to_u64()
+    let end = 14u64 + cr_len
+    if unp_len == 0u64 || unp_len > 8388608u64 || cr_len < 4u64 || end > data.len() {
+        return Option.None
+    }
+    let w = whd_be16(data, end - 4u64).to_u32()
+    let s = whd_be16(data, end - 2u64).to_u32()
+    if s > 16u32 { return Option.None }
+    let b = Crm2Bits {
+        bitbuf: if s > 0u32 { w >> (16u32 - s) } else { 0u32 },
+        bitcnt: s,
+        pos: end - 4u64,
+    }
+    let out = Vec.filled<u8>(unp_len, 0u8)
+    let opos = unp_len
+
+    let blk_guard = 0u32
+    while blk_guard < 4096u32 {
+        blk_guard += 1u32
+        let t1 = match crm2_read_huf(mut b, data, 9u32) {
+            .Some(h) => h,
+            .None => { return Option.None },
+        }
+        let t2 = match crm2_read_huf(mut b, data, 4u32) {
+            .Some(h) => h,
+            .None => { return Option.None },
+        }
+        let blk = crm2_bits(mut b, data, 16u32) + 1u32
+        let i = 0u32
+        while i < blk {
+            let sym = crm2_dec_sym(mut b, data, t1)
+            if sym >= 256u32 {
+                if opos == 0u64 { return Option.None }
+                opos -= 1u64
+                out[opos] = (sym & 0xFFu32).to_u8()
+            } else {
+                let mlen = (sym + 3u32).to_u64()
+                let ds = crm2_dec_sym(mut b, data, t2)
+                let dist = if ds == 0u32 {
+                    crm2_bits(mut b, data, 1u32).to_u64() + 1u64
+                } else {
+                    (1u64 << ds.to_u64()) + crm2_bits(mut b, data, ds).to_u64() + 1u64
+                }
+                if mlen > opos { return Option.None }
+                let k = 0u64
+                while k < mlen {
+                    opos -= 1u64
+                    let si = opos + dist
+                    out[opos] = if si < unp_len { out[si] } else { 0u8 }
+                    k += 1u64
+                }
+            }
+            i += 1u32
+        }
+        if crm2_bit(mut b, data) == 0u32 {
+            break
+        }
+    }
+    if sample_delta && unp_len >= 2u64 {
+        let prev = out[0u64]
+        let p = 1u64
+        while p < unp_len {
+            prev = prev - out[p]
+            out[p] = prev
+            p += 1u64
+        }
+    }
+    Option.Some(move out)
+}
+
+@overflow(wrap)
+pub fn whd_decrunch_bytes(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 12u64 { return Option.None }
+    let sig = whd_be32(data, 0u64)
+    if sig == 0x524E4301u32 { return whd_decrunch_rnc1(data) }
+    if sig == 0x524E4302u32 { return whd_decrunch_rnc2(data) }
+    if sig == 0x5450574Du32 { return whd_decrunch_tpwm(data) }
+    if sig == 0x50503230u32 { return whd_decrunch_pp20(data) }
+    if sig == 0x494D5021u32 || sig == 0x41544E21u32 { return whd_decrunch_imp(data) }
+    if sig == 0x43724D32u32 { return whd_decrunch_crm2(data, false) }
+    if sig == 0x43726D32u32 { return whd_decrunch_crm2(data, true) }
+    Option.None
+}
+
+@overflow(wrap)
+pub fn whd_resload_decrunch(mut bus: amiga_hw.Bus, src: u32, dest: u32) -> u32 {
+    let sig = bus.read32(src)
+    let packed_len = 0u32
+    if sig == 0x524E4301u32 || sig == 0x524E4302u32 {
+        packed_len = bus.read32(src + 8u32) + 18u32
+    } else if sig == 0x494D5021u32 || sig == 0x41544E21u32 {
+        packed_len = bus.read32(src + 8u32) + 50u32
+    } else if sig == 0x5450574Du32 {
+        packed_len = bus.read32(src + 4u32) + 16u32
+    } else if sig == 0x43724D32u32 || sig == 0x43726D32u32 {
+        packed_len = bus.read32(src + 10u32) + 14u32
+    } else {
+        return 0u32
+    }
+    if packed_len == 0u32 || packed_len > 4194304u32 { return 0u32 }
+    let raw = Vec.filled<u8>(packed_len.to_u64(), 0u8)
+    let i = 0u32
+    while i < packed_len {
+        raw[i.to_u64()] = bus.read8(src + i)
+        i += 1u32
+    }
+    let dec_opt = whd_decrunch_bytes(raw.view_of())
+    match dec_opt {
+        .Some(out) => {
+            let k = 0u64
+            while k < out.len() {
+                bus.write8(dest + k.to_u32(), out[k])
+                k += 1u64
+            }
+            out.len().to_u32()
+        },
+        .None => 0u32,
+    }
+}

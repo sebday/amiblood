@@ -1,6 +1,6 @@
 # exec.library
 
-Implemented across `core/src/kick/exec.blood`, `exec_mem.blood`, `exec_list.blood`, `exec_signal.blood`, `exec_tasks.blood`, `exec_io.blood`, `exec_irq.blood`, and `rawfmt.blood`.
+Implemented across `rom/src/exec.blood`, `exec_mem.blood`, `exec_list.blood`, `exec_signal.blood`, `exec_tasks.blood`, `exec_io.blood`, `exec_irq.blood`, and `rawfmt.blood`.
 
 ## Implemented Subsystems
 
@@ -20,5 +20,5 @@ Implemented across `core/src/kick/exec.blood`, `exec_mem.blood`, `exec_list.bloo
 
 ## Tests
 
-- Unit tests: `core/src/kick/kick_tests.blood`, `core/src/kick/rawfmt_tests.blood`, `core/src/kick/disk_libs_tests.blood`.
+- Unit tests: `rom/src/kick_tests.blood`, `rom/src/rawfmt_tests.blood`, `rom/src/disk_libs_tests.blood`.
 - Kickstart 3.1 differential probe: `Kickstart vs Bloodstart: exec.library differential probe` in `native/src/kick_diff.blood`.

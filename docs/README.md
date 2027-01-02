@@ -6,7 +6,7 @@ Subsystem reference for **AmiBlood 0.1** (A1200 emulator), **Bloodstart 0.1** (c
 
 | Document | Covers |
 |---|---|
-| [architecture.md](architecture.md) | Workspace packages (`core/`, `os/`, `native/`, `web/`), 68EC020 + AGA chipset timing, native & WASM hosts |
+| [architecture.md](architecture.md) | Workspace packages (`hardware/`, `rom/`, `os/`, `native/`, `web/`), 68EC020 + AGA chipset timing, native & WASM hosts |
 | [bloodstart.md](bloodstart.md) | Clean-room 512 KB ROM layout, `$Axxx` trap dispatch, Chip RAM base map, bootblock & DOS boot |
 | [exec.md](exec.md) | `exec.library` allocator, pools, lists, signals, MsgPorts, interrupts, preemptive tasks, `SetFunction` |
 | [dos.md](dos.md) | `dos.library`, OFS/FFS reader/writer, Hunk `LoadSeg`, `PROGDIR:` / `LIBS:` / `DF0:`–`DF2:`, BCPL, save overlays |

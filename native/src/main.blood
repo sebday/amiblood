@@ -1,6 +1,6 @@
 namespace amiga
 
-// Native SDL2/OpenGL runner for `amigabos` + `amiga_core` (`Bloodstart 0.1` & Kickstart 3.1).
+// Native SDL2/OpenGL runner for `amigabos` + `amiga_hw` + `bloodstart` (`Bloodstart 0.1` & Kickstart 3.1).
 //
 // Modes:
 //   amiblood                  -> Pure Blood Bloodbench 0.1 desktop + live screen-flip to Bloodstart A1200
@@ -28,7 +28,7 @@ priv fn load_script_text(path: str, inline: str) -> str needs { std.sys.Fs } fai
     ""
 }
 
-priv fn run_machine_harness(mut machine: amiga_core.Amiga, move disks: Vec<str>, frames: u64, ppm_path: str, script_path: str, script_inline: str, record_frames: u64, record_path: str, inspect_end: bool, log_unimpl: bool, dump_display_path: str, trace_calls: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+priv fn run_machine_harness(mut machine: bloodstart.Amiga, move disks: Vec<str>, frames: u64, ppm_path: str, script_path: str, script_inline: str, record_frames: u64, record_path: str, inspect_end: bool, log_unimpl: bool, dump_display_path: str, trace_calls: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     machine.cpu.trace_pcs = true
     let io = HarnessIo.new()
     io.disks = disks
@@ -66,7 +66,7 @@ priv fn run_machine_harness(mut machine: amiga_core.Amiga, move disks: Vec<str>,
             io.last_audio = machine.mix_audio()
             i = i + 1u64
         }
-        let ppm = amiga_core.ppm_bytes(machine.bus.custom.fb.view_of(), amiga_core.FB_W, machine.bus.custom.fb_h)
+        let ppm = bloodstart.ppm_bytes(machine.bus.custom.fb.view_of(), amiga_hw.FB_W, machine.bus.custom.fb_h)
         std.sys.Fs.write(ppm_path, ppm)?
         std.sys.Stdio.eprintln("wrote $ppm_path after $n frames (bplcon0=${machine.bus.custom.bplcon0} dmacon=${machine.bus.custom.dmacon})")
     }
@@ -86,7 +86,7 @@ priv fn run_machine_harness(mut machine: amiga_core.Amiga, move disks: Vec<str>,
         log_bloodstart_calls(machine)
     }
     if machine.bus.bloodstart {
-        let hist = machine.bus.bk.trap_hist.view_of()
+        let hist = machine.bk.trap_hist.view_of()
         let line = "traps"
         let i = 0u64
         while i < hist.len() {
@@ -143,7 +143,7 @@ priv fn run_os_harness(script_path: str, script_inline: str, frames: u64, ppm_pa
     }
     for _ in 0u64..n { os.step() }
     os.render()
-    let ppm = amiga_core.ppm_bytes(os.fb.view_of(), os.fb_w, os.fb_h)
+    let ppm = bloodstart.ppm_bytes(os.fb.view_of(), os.fb_w, os.fb_h)
     std.sys.Fs.write(ppm_path, ppm)?
     std.sys.Stdio.eprintln("wrote amigabos $ppm_path after $n frames")
     if inspect_end {
@@ -174,9 +174,9 @@ priv fn run_bloodbench_harness(script_path: str, script_inline: str, frames: u64
     }
     for _ in 0u64..n { bloodbench_tick_desktop(mut live) }
     let fb = if live.screen_mode == 1u8 { live.emu.bus.custom.fb.view_of() } else { live.os.fb.view_of() }
-    let w = if live.screen_mode == 1u8 { amiga_core.FB_W } else { live.os.fb_w }
+    let w = if live.screen_mode == 1u8 { amiga_hw.FB_W } else { live.os.fb_w }
     let h = if live.screen_mode == 1u8 { live.emu.bus.custom.fb_h } else { live.os.fb_h }
-    let ppm = amiga_core.ppm_bytes(fb, w, h)
+    let ppm = bloodstart.ppm_bytes(fb, w, h)
     std.sys.Fs.write(ppm_path, ppm)?
     std.sys.Stdio.eprintln("wrote bloodbench $ppm_path after $n frames")
     if inspect_end {
@@ -186,12 +186,12 @@ priv fn run_bloodbench_harness(script_path: str, script_inline: str, frames: u64
     0u8
 }
 
-fn log_bloodstart_calls(machine: amiga_core.Amiga) needs { std.sys.Stdio } {
+fn log_bloodstart_calls(machine: bloodstart.Amiga) needs { std.sys.Stdio } {
     if !machine.bus.bloodstart {
         std.sys.Stdio.eprintln("[Bloodstart] --trace-calls needs --bloodstart")
         return
     }
-    let lines = amiga_core.bloodstart_call_lines(machine.bus.bk)
+    let lines = bloodstart.bloodstart_call_lines(machine.bk)
     if lines.len() == 0u64 {
         std.sys.Stdio.eprintln("[Bloodstart] no library calls")
     } else {
@@ -199,12 +199,12 @@ fn log_bloodstart_calls(machine: amiga_core.Amiga) needs { std.sys.Stdio } {
             std.sys.Stdio.eprintln(line)
         }
     }
-    let seen = machine.bus.bk.call_seen
+    let seen = machine.bk.call_seen
     std.sys.Stdio.eprintln("[Bloodstart] call_seen=$seen")
 }
 
-fn log_bloodstart_unimpl(machine: amiga_core.Amiga) needs { std.sys.Stdio } {
-    let lines = amiga_core.bloodstart_unimpl_lines(machine.bus.bk)
+fn log_bloodstart_unimpl(machine: bloodstart.Amiga) needs { std.sys.Stdio } {
+    let lines = bloodstart.bloodstart_unimpl_lines(machine.bk)
     if lines.len() == 0u64 {
         std.sys.Stdio.eprintln("[Bloodstart] no unimplemented traps")
     } else {
@@ -212,7 +212,7 @@ fn log_bloodstart_unimpl(machine: amiga_core.Amiga) needs { std.sys.Stdio } {
             std.sys.Stdio.eprintln(line)
         }
     }
-    let seen = machine.bus.bk.unimpl_seen
+    let seen = machine.bk.unimpl_seen
     std.sys.Stdio.eprintln("[Bloodstart] unimpl_seen=$seen")
 }
 
@@ -271,7 +271,7 @@ fn disk_save_path(save_dir: str, src_path: str) -> str {
     std.path.join(save_dir, base)
 }
 
-fn flush_disk_unit_save(machine: amiga_core.Amiga, unit: u64, save_dir: str, save_paths: [str; 2], mut save_hashes: [u64; 2]) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn flush_disk_unit_save(machine: bloodstart.Amiga, unit: u64, save_dir: str, save_paths: [str; 2], mut save_hashes: [u64; 2]) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if unit >= 2u64 || save_dir.len() == 0u64 { return }
     let sp = save_paths[unit].clone()
     if sp.len() == 0u64 || !machine.bus.floppy.drive[unit].inserted { return }
@@ -283,7 +283,7 @@ fn flush_disk_unit_save(machine: amiga_core.Amiga, unit: u64, save_dir: str, sav
     std.sys.Stdio.eprintln("saved modified disk -> $sp")
 }
 
-fn load_disk_unit_persist(mut machine: amiga_core.Amiga, unit: u64, path: str, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2]) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn load_disk_unit_persist(mut machine: bloodstart.Amiga, unit: u64, path: str, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2]) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let resolved = resolve_media(path)?
     let sp = disk_save_path(save_dir, resolved.clone())
     let load_from = if sp.len() > 0u64 && std.sys.Fs.exists(sp.clone())? {
@@ -297,7 +297,7 @@ fn load_disk_unit_persist(mut machine: amiga_core.Amiga, unit: u64, path: str, s
         return false
     }
     let bytes = std.sys.Fs.read(load_from)?
-    if amiga_core.adf_size_ok(bytes.len()) {
+    if amiga_hw.adf_size_ok(bytes.len()) {
         let h = adf_bytes_hash(bytes.view_of())
         let ok = machine.insert_adf(unit, move bytes, false)
         if ok && unit < 2u64 {
@@ -316,14 +316,14 @@ fn load_disk_unit_persist(mut machine: amiga_core.Amiga, unit: u64, path: str, s
     false
 }
 
-fn load_disk_unit(mut machine: amiga_core.Amiga, unit: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn load_disk_unit(mut machine: bloodstart.Amiga, unit: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let resolved = resolve_media(path)?
     if !std.sys.Fs.exists(resolved)? {
         std.sys.Stdio.eprintln("disk not found: $resolved")
         return false
     }
     let bytes = std.sys.Fs.read(resolved)?
-    if amiga_core.adf_size_ok(bytes.len()) {
+    if amiga_hw.adf_size_ok(bytes.len()) {
         return machine.insert_adf(unit, move bytes, false)
     }
     if unit == 0u64 && machine.bus.floppy.insert_zip(0u64, bytes.view_of()) {
@@ -334,7 +334,7 @@ fn load_disk_unit(mut machine: amiga_core.Amiga, unit: u64, path: str) -> bool n
     false
 }
 
-fn load_disk(mut machine: amiga_core.Amiga, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn load_disk(mut machine: bloodstart.Amiga, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     load_disk_unit(mut machine, 0u64, path)?
 }
 
@@ -349,7 +349,7 @@ fn playlist_index(disks: [str], path: str) -> u64 {
     0u64
 }
 
-fn attach_hdf(mut machine: amiga_core.Amiga, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn attach_hdf(mut machine: bloodstart.Amiga, path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(path)? {
         return false
     }
@@ -364,7 +364,7 @@ fn attach_hdf(mut machine: amiga_core.Amiga, path: str) -> bool needs { std.sys.
     ok
 }
 
-fn mount_games_disk(mut machine: amiga_core.Amiga) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn mount_games_disk(mut machine: bloodstart.Amiga) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(GAMES_ADF)? {
         return false
     }
@@ -375,7 +375,7 @@ fn mount_games_disk(mut machine: amiga_core.Amiga) -> bool needs { std.sys.Fs, s
     ok
 }
 
-fn boot_game(mut machine: amiga_core.Amiga, games: [GameDisk], id: u32) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn boot_game(mut machine: bloodstart.Amiga, games: [GameDisk], id: u32) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = game_boot_path(games, id)
     if path.len() == 0u64 {
         std.sys.Stdio.eprintln("game $id has no boot disk")
@@ -390,7 +390,7 @@ fn boot_game(mut machine: amiga_core.Amiga, games: [GameDisk], id: u32) -> bool 
     ok
 }
 
-fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2], cli_disks: Vec<str>) -> u8 needs { Host, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+fn run_window(mut machine: bloodstart.Amiga, games: Vec<GameDisk>, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2], cli_disks: Vec<str>) -> u8 needs { Host, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     if host_open() != 0i32 {
         std.sys.Stdio.eprintln("failed to open SDL window")
         return 1u8
@@ -494,7 +494,7 @@ fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str
         if ctl_active {
             host_ctl_set_inspect_json(harness_inspect_json(machine, samples.view_of()))
         }
-        host_present_fb(machine.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), machine.bus.custom.fb_h.to_u32())
+        host_present_fb(machine.bus.custom.fb.view_of(), amiga_hw.FB_W.to_u32(), machine.bus.custom.fb_h.to_u32())
         if Host.fast_forward() == 0i32 {
             Host.pace_50hz()
         }
@@ -584,17 +584,17 @@ fn amiga_raw_to_ascii(code: u8, shift: bool) -> u8 {
     }
 }
 
-fn create_emu_for_rom(rom_id: u8) -> amiga_core.Amiga needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn create_emu_for_rom(rom_id: u8) -> bloodstart.Amiga needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if rom_id == amigabos.ROM_KICK31 && std.sys.Fs.exists(DEFAULT_KICK31)? {
         let rom = std.sys.Fs.read(DEFAULT_KICK31)?
         std.sys.Stdio.eprintln("A1200 ROM: Kickstart 3.1 ($DEFAULT_KICK31)")
-        return amiga_core.Amiga.new(move rom)
+        return bloodstart.Amiga.new(move rom)
     }
     std.sys.Stdio.eprintln("A1200 ROM: Bloodstart 0.1 (pure Blood)")
-    amiga_core.Amiga.new_bloodstart()
+    bloodstart.Amiga.new_bloodstart()
 }
 
-fn whd_find_kickstart_files(info: amiga_core.WhdZipInfo) -> (Vec<u8>, Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn whd_find_kickstart_files(info: bloodstart.WhdZipInfo) -> (Vec<u8>, Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
     let empty_rom = Vec.new<u8>()
     let empty_rtb = Vec.new<u8>()
     if info.kick_size == 0u32 || info.kick_choices.len() == 0u64 {
@@ -635,7 +635,7 @@ fn whd_find_kickstart_files(info: amiga_core.WhdZipInfo) -> (Vec<u8>, Vec<u8>) n
         let full = std.path.join(ks_dir, e.name.clone())
         let rom = try { std.sys.Fs.read(full.clone())? } catch { _ => Vec.new<u8>() }
         if rom.len() != info.kick_size.to_u64() { continue }
-        let crc = amiga_core.whd_crc16_slice(rom.view_of())
+        let crc = bloodstart.whd_crc16_slice(rom.view_of())
         for choice in info.kick_choices {
             if choice.crc == crc {
                 let rtb = Vec.new<u8>()
@@ -653,7 +653,7 @@ fn whd_find_kickstart_files(info: amiga_core.WhdZipInfo) -> (Vec<u8>, Vec<u8>) n
     (move empty_rom, move empty_rtb)
 }
 
-pub fn boot_zip_into_emu(mut emu: amiga_core.Amiga, zip_path: str) -> (bool, str, bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn boot_zip_into_emu(mut emu: bloodstart.Amiga, zip_path: str) -> (bool, str, bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(zip_path.clone())? {
         return (false, "", false)
     }
@@ -661,7 +661,7 @@ pub fn boot_zip_into_emu(mut emu: amiga_core.Amiga, zip_path: str) -> (bool, str
     if bytes.len() < 22u64 {
         return (false, "", false)
     }
-    let whd_opt = amiga_core.zip_inspect_whdload(bytes.view_of())
+    let whd_opt = bloodstart.zip_inspect_whdload(bytes.view_of())
     if whd_opt is .Some(info) {
         let title = info.title.clone()
         let (kick_rom, kick_rtb) = whd_find_kickstart_files(info)?
@@ -672,7 +672,7 @@ pub fn boot_zip_into_emu(mut emu: amiga_core.Amiga, zip_path: str) -> (bool, str
         }
         return (false, title, true)
     }
-    let adfs = amiga_core.zip_extract_adfs(bytes.view_of())
+    let adfs = bloodstart.zip_extract_adfs(bytes.view_of())
     if adfs.len() > 0u64 {
         emu.bus.floppy.eject(0u64)
         emu.bus.floppy.eject(1u64)
@@ -689,7 +689,7 @@ pub fn boot_zip_into_emu(mut emu: amiga_core.Amiga, zip_path: str) -> (bool, str
     (false, "", false)
 }
 
-fn load_game_into_emu(mut emu: amiga_core.Amiga, games: [GameDisk], adf_idx: u8, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2]) -> (Vec<str>, str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn load_game_into_emu(mut emu: bloodstart.Amiga, games: [GameDisk], adf_idx: u8, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2]) -> (Vec<str>, str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     emu.bus.floppy.eject(0u64)
     emu.bus.floppy.eject(1u64)
     emu.bus.floppy.eject(2u64)
@@ -881,7 +881,7 @@ fn parse_hex_u32(s: str) -> u32 {
     v
 }
 
-fn dbg_regs(machine: amiga_core.Amiga) -> str {
+fn dbg_regs(machine: bloodstart.Amiga) -> str {
     let out = "ok pc="
     out.push(harness_hex32(machine.cpu.pc))
     out.push(" sr=")
@@ -927,7 +927,7 @@ fn parse_len_u32(s: str, fallback: u32) -> u32 {
     parse_u64_or(s, fallback.to_u64()).to_u32()
 }
 
-fn dbg_mem(machine: amiga_core.Amiga, addr: u32, len: u32) -> str {
+fn dbg_mem(machine: bloodstart.Amiga, addr: u32, len: u32) -> str {
     let n = if len > 4096u32 { 4096u32 } else { len }
     let out = "ok"
     let i = 0u32
@@ -958,7 +958,7 @@ fn parse_hex_bytes(s: str) -> Vec<u8> {
     out
 }
 
-fn dbg_find(machine: amiga_core.Amiga, addr: u32, len: u32, needle: [u8]) -> str {
+fn dbg_find(machine: bloodstart.Amiga, addr: u32, len: u32, needle: [u8]) -> str {
     let hits = machine.bus.find_bytes(addr, len, needle)
     let out = "ok"
     let i = 0u64
@@ -970,7 +970,7 @@ fn dbg_find(machine: amiga_core.Amiga, addr: u32, len: u32, needle: [u8]) -> str
     out
 }
 
-fn dbg_watch_list(machine: amiga_core.Amiga) -> str {
+fn dbg_watch_list(machine: bloodstart.Amiga) -> str {
     let out = "ok"
     let i = 0u64
     while i < 8u64 {
@@ -1013,7 +1013,7 @@ fn cmd_rest_after(cmd: str, skip: u64) -> str {
     cmd[i..cmd.len()].clone()
 }
 
-fn dbg_trace(machine: amiga_core.Amiga) -> str {
+fn dbg_trace(machine: bloodstart.Amiga) -> str {
     let pcs = machine.cpu.recent_pcs()
     let out = "ok"
     let i = 0u64
@@ -1025,7 +1025,7 @@ fn dbg_trace(machine: amiga_core.Amiga) -> str {
     out
 }
 
-fn handle_dbg_cmd(cmd: str, mut emu: amiga_core.Amiga, paused: bool) -> (str, bool) {
+fn handle_dbg_cmd(cmd: str, mut emu: bloodstart.Amiga, paused: bool) -> (str, bool) {
     let parts = cmd.split(" ")
     if parts.len() == 0u64 { return ("err empty", paused) }
     let op = parts[0u64].clone()
@@ -1073,7 +1073,7 @@ fn handle_dbg_cmd(cmd: str, mut emu: amiga_core.Amiga, paused: bool) -> (str, bo
     if op == "disasm" {
         let addr = if parts.len() >= 2u64 { parse_hex_u32(parts[1u64].clone()) } else { emu.cpu.pc }
         let n = if parts.len() >= 3u64 { parse_len_u32(parts[2u64].clone(), 8u32) } else { 8u32 }
-        return (amiga_core.m68k_disasm_line(emu.bus, addr, if n == 0u32 { 8u32 } else { n }, emu.bus.bloodstart), paused)
+        return (amiga_hw.m68k_disasm_line(emu.bus, addr, if n == 0u32 { 8u32 } else { n }, emu.bus.bloodstart), paused)
     }
     if op == "pause" {
         emu.cpu.break_hit = true
@@ -1127,7 +1127,7 @@ fn handle_dbg_cmd(cmd: str, mut emu: amiga_core.Amiga, paused: bool) -> (str, bo
     ("err unknown", paused)
 }
 
-fn handle_agent_cmd(cmd: str, mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, paused: bool) -> (str, bool) {
+fn handle_agent_cmd(cmd: str, mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, paused: bool) -> (str, bool) {
     let parts = cmd.split(" ")
     if parts.len() == 0u64 { return ("err empty", paused) }
     let op = parts[0u64].clone()
@@ -1140,7 +1140,7 @@ fn handle_agent_cmd(cmd: str, mut os: amigabos.AmigaBos, mut emu: amiga_core.Ami
     handle_dbg_cmd(cmd, mut emu, paused)
 }
 
-fn handle_emu_cmd(cmd: str, mut emu: amiga_core.Amiga, paused: bool) -> (str, bool) {
+fn handle_emu_cmd(cmd: str, mut emu: bloodstart.Amiga, paused: bool) -> (str, bool) {
     handle_dbg_cmd(cmd, mut emu, paused)
 }
 
@@ -1255,21 +1255,21 @@ fn df0_apply_pending_icons(mut os: amigabos.AmigaBos, icons: [PendingDf0Icon]) {
     }
 }
 
-fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
+fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
     let key = 0u32
     let guard = 0u32
-    key = amiga_core.dos_dir_next(mut emu.bus, amiga_core.DOS_VOL_DF0, dir, 0u32)
+    key = bloodstart.dos_dir_next(mut emu.bus, bloodstart.DOS_VOL_DF0, dir, 0u32)
     while key != 0u32 && guard < 128u32 {
-        let name = amiga_core.dos_entry_name(mut emu.bus, amiga_core.DOS_VOL_DF0, key)
+        let name = bloodstart.dos_entry_name(mut emu.bus, bloodstart.DOS_VOL_DF0, key)
         if name.len() > 0u64 {
             let full = if prefix.len() == 0u64 { name.clone() } else { "${prefix}/${name}" }
-            if amiga_core.dos_entry_is_dir(mut emu.bus, amiga_core.DOS_VOL_DF0, key) {
+            if bloodstart.dos_entry_is_dir(mut emu.bus, bloodstart.DOS_VOL_DF0, key) {
                 os.vfs.add_df0_dir(full.clone())
                 if depth < 2u32 {
                     mount_df0_walk(mut os, mut emu, key, full, depth + 1u32, mut icons)
                 }
             } else {
-                let bytes = amiga_core.dos_read_entry(mut emu.bus, amiga_core.DOS_VOL_DF0, key)
+                let bytes = bloodstart.dos_read_entry(mut emu.bus, bloodstart.DOS_VOL_DF0, key)
                 if df0_is_info_name(full.clone()) {
                     let parsed = amigabos.parse_amiga_info(bytes.view_of())
                     if parsed is .Some(bm) {
@@ -1281,7 +1281,7 @@ fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, dir: u32
                 os.vfs.add_df0_file(full, df0_is_hunk(bytes.view_of()), df0_bytes_text(bytes.view_of()))
             }
         }
-        key = amiga_core.dos_dir_next(mut emu.bus, amiga_core.DOS_VOL_DF0, dir, key)
+        key = bloodstart.dos_dir_next(mut emu.bus, bloodstart.DOS_VOL_DF0, dir, key)
         guard += 1u32
     }
 }
@@ -1439,18 +1439,18 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
     }
 }
 
-fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
+fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
     os.vfs.clear_volume("DF0:")
     let icons = Vec.new<PendingDf0Icon>()
     let before = os.vfs.entries.len()
-    if emu.bus.bloodstart && amiga_core.dos_floppy_is_dos(emu.bus, 0u64) {
-        amiga_core.dos_mount_boot(mut emu.bus)
-        let root = amiga_core.dos_vol_root(mut emu.bus, amiga_core.DOS_VOL_DF0)
+    if emu.bus.bloodstart && bloodstart.dos_floppy_is_dos(emu.bus, 0u64) {
+        bloodstart.dos_mount_boot(mut emu.bus)
+        let root = bloodstart.dos_vol_root(mut emu.bus, bloodstart.DOS_VOL_DF0)
         if root != 0u32 {
             mount_df0_walk(mut os, mut emu, root, "", 0u32, mut icons)
         }
     } else {
-        let ents = amiga_core.dos_list_df0(mut emu.bus)
+        let ents = bloodstart.dos_list_df0(mut emu.bus)
         for i in 0u64..ents.len() {
             if ents[i].is_dir {
                 os.vfs.add_df0_dir(ents[i].name.clone())
@@ -1475,8 +1475,8 @@ fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
     os.refresh_desktop_icons()
 }
 
-fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
-    if !emu.bus.bk.wb_host { return }
+fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
+    if !emu.bk.wb_host { return }
     let src = emu.wb_windows()
     let wins = Vec.new<amigabos.Host68kWin>()
     for i in 0u64..src.len() {
@@ -1495,7 +1495,7 @@ fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
 
 pub struct BloodbenchLive {
     pub os: amigabos.AmigaBos
-    pub emu: amiga_core.Amiga
+    pub emu: bloodstart.Amiga
     pub games: Vec<GameDisk>
     pub base_games_count: u64
     pub rom_mode: u8
@@ -1523,8 +1523,8 @@ fn bloodbench_sync_view(mut live: BloodbenchLive) {
     let audio = live.emu_live && harness_audio_rms(live.last_audio.view_of()) > 0.0001
     live.os.set_a1200_view(live.emu_live, live.screen_mode == 1u8, live.active_title.clone(), audio)
     if live.emu_live && live.os.has_a1200_window() {
-        live.os.set_a1200_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W, live.emu.bus.custom.fb_h)
-        live.os.set_a1200_has_pointer(live.emu.bus.bk.intui_screen != 0u32)
+        live.os.set_a1200_fb(live.emu.bus.custom.fb.view_of(), amiga_hw.FB_W, live.emu.bus.custom.fb_h)
+        live.os.set_a1200_has_pointer(live.emu.bk.intui_screen != 0u32)
     }
 }
 
@@ -1535,15 +1535,15 @@ fn bloodbench_a1200_mouse_delta(mut live: BloodbenchLive, raw_dx: i32, raw_dy: i
     if live.os.a1200_vp_w <= 0i32 || live.os.a1200_vp_h <= 0i32 {
         return (0i32, 0i32)
     }
-    let scr = live.emu.bus.bk.intui_screen
+    let scr = live.emu.bk.intui_screen
     if scr != 0u32 {
-        let sw0 = live.emu.bus.read16(scr + amiga_core.SC_WIDTH).to_i32()
-        let sh0 = live.emu.bus.read16(scr + amiga_core.SC_HEIGHT).to_i32()
+        let sw0 = live.emu.bus.read16(scr + bloodstart.SC_WIDTH).to_i32()
+        let sh0 = live.emu.bus.read16(scr + bloodstart.SC_HEIGHT).to_i32()
         let sw = if sw0 > 0i32 { sw0 } else { 640i32 }
         let sh = if sh0 > 0i32 { sh0 } else { live.emu.bus.custom.fb_h.to_i32() }
         let tx = (live.os.a1200_rel_x * sw) / live.os.a1200_vp_w
         let ty = (live.os.a1200_rel_y * sh) / live.os.a1200_vp_h
-        return (tx - live.emu.bus.bk.intui_mouse_x, ty - live.emu.bus.bk.intui_mouse_y)
+        return (tx - live.emu.bk.intui_mouse_x, ty - live.emu.bk.intui_mouse_y)
     }
     (raw_dx, raw_dy)
 }
@@ -1552,7 +1552,7 @@ pub fn bloodbench_live_new() -> BloodbenchLive needs { std.sys.Fs } fails { std.
     let os = amigabos.AmigaBos.new()
     let games = populate_freeware_catalog(mut os)?
     let base_games_count = games.len()
-    let emu = amiga_core.Amiga.new_bloodstart()
+    let emu = bloodstart.Amiga.new_bloodstart()
     emu.cpu.trace_pcs = true
     BloodbenchLive {
         os: move os,
@@ -1857,7 +1857,7 @@ pub fn bloodbench_mount_disk_dir(mut live: BloodbenchLive, dir: str) -> u64 need
             } else if str_lower_ascii(first_path.clone()).ends_with(".zip") {
                 let zbytes = try { std.sys.Fs.read(first_path.clone())? } catch { _ => Vec.new<u8>() }
                 if zbytes.len() >= 22u64 {
-                    info_opt = amiga_core.zip_extract_primary_info(zbytes.view_of())
+                    info_opt = bloodstart.zip_extract_primary_info(zbytes.view_of())
                 }
             }
             if info_opt is .Some(ibytes) {
@@ -2102,7 +2102,7 @@ pub fn bloodbench_tick_desktop(mut live: BloodbenchLive) {
     live.os.render()
 }
 
-/// Pure-Blood A1200 Desktop (`Bloodbench 0.1`) + live Intuition Screen-Flip into `amiga_core` (`Bloodstart 0.1` / `Kickstart 3.1`).
+/// Pure-Blood A1200 Desktop (`Bloodbench 0.1`) + live Intuition Screen-Flip into `bloodstart` (`Bloodstart 0.1` / `Kickstart 3.1`).
 fn run_amigabos_window(disks_dir: str) -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     if host_open() != 0i32 {
         std.sys.Stdio.eprintln("failed to open SDL window")
@@ -2432,7 +2432,7 @@ fn run_amigabos_window(disks_dir: str) -> u8 needs { Host, std.sys.Stdio, std.sy
                     host_ctl_publish_pointer(0i32, 0i32, 1i32)
                     host_ctl_set_inspect_json(harness_inspect_json(live.emu, live.last_audio.view_of()))
                 }
-                host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), live.emu.bus.custom.fb_h.to_u32())
+                host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_hw.FB_W.to_u32(), live.emu.bus.custom.fb_h.to_u32())
                 if Host.fast_forward() == 0i32 {
                     Host.pace_50hz()
                 }
@@ -2602,7 +2602,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
 
             // 1. Direct Bloodstart 0.1 mode (100% pure Blood ROM!)
             if bloodstart_mode {
-                let machine = amiga_core.Amiga.new_bloodstart()
+                let machine = bloodstart.Amiga.new_bloodstart()
                 let save_dir = if headless { "" } else { disk_save_dir() }
                 let save_paths: [str; 2] = ["", ""]
                 let save_hashes: [u64; 2] = [0u64, 0u64]
@@ -2668,7 +2668,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
 
             let rom = std.sys.Fs.read(rom_path)?
             std.sys.Stdio.eprintln("loaded ROM $rom_path (${rom.len()} bytes)")
-            let machine = amiga_core.Amiga.new(move rom)
+            let machine = bloodstart.Amiga.new(move rom)
             machine.trace_every = trace
             let games = scan_games()?
             let use_hdf = if hdf_path.len() > 0u64 { hdf_path } else { INTERNAL_HDF }

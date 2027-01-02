@@ -280,7 +280,7 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
 test "Bloodstart ADF insert is writable and mounts DF0 into Bloodbench" {
     let os = make_os([], "Sebastien Day")
     os.skip_boot()
-    let emu = amiga_core.Amiga.new_bloodstart()
+    let emu = bloodstart.Amiga.new_bloodstart()
     let adf = Vec.filled<u8>(ADF_BYTES, 0u8)
     assert emu.insert_adf(0u64, move adf, false)
     assert emu.bus.floppy.drive[0u64].inserted
@@ -305,7 +305,7 @@ test "Bloodstart ADF insert is writable and mounts DF0 into Bloodbench" {
 test "StopA1200 ejects DF0 and returns to Bloodbench" {
     let os = make_os([], "Sebastien Day")
     os.skip_boot()
-    let emu = amiga_core.Amiga.new_bloodstart()
+    let emu = bloodstart.Amiga.new_bloodstart()
     let adf = Vec.filled<u8>(ADF_BYTES, 0u8)
     assert emu.insert_adf(0u64, move adf, false)
     mount_df0_into_os(mut os, mut emu)
@@ -331,7 +331,7 @@ test "StopA1200 ejects DF0 and returns to Bloodbench" {
         if os2.vfs.entries[i].volume.starts_with("DF0:") { still_df0 = true }
     }
     assert !still_df0
-    let .Some(emu2) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else {
+    let .Some(emu2) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else {
         assert false
         return
     }
@@ -443,7 +443,7 @@ test "web_apply_df0_icons matches root and nested DF0 .info icons" {
 
 test "web hardware Sprite 0 pointer lock tracks 1:1 and survives RMB scroll" {
     let s = init(Props { posts: [], about: "About Seb" })
-    let c = amiga_core.Custom.new()
+    let c = amiga_hw.Custom.new()
     c.spr0_valid = true
     c.spr0_w = 32i32
     c.spr0_h = 16i32
@@ -491,7 +491,7 @@ test "Hardware Sprite 0 lock recovers from RMB drag and reaches bottom edge" {
     assert s.pending_dx == 0i32 && s.pending_dy == 0i32
 
     // Simulate a lores hardware-sprite-0 cursor starting at top-left (y=10) while browser cursor is at mid-screen (y=136)
-    let c = amiga_core.Custom.new()
+    let c = amiga_hw.Custom.new()
     c.spr0_valid = true
     c.spr0_w = 32i32
     c.spr0_h = 16i32
@@ -558,7 +558,7 @@ test "Hardware Sprite 0 lock converges deadbeat with 1-frame VBlank delay (The S
     s.fb_h = 273u32
     let cmds = web.Cmds.new<Msg>()
 
-    let c = amiga_core.Custom.new()
+    let c = amiga_hw.Custom.new()
     c.spr0_valid = true
     c.spr0_w = 32i32
     c.spr0_h = 16i32
@@ -629,7 +629,7 @@ test "Hardware Sprite 0 lock handles 2-frame latency and wall-clamp expiry clean
     s.spr0_x_lores = true
     let cmds = web.Cmds.new<Msg>()
 
-    let c = amiga_core.Custom.new()
+    let c = amiga_hw.Custom.new()
     c.spr0_valid = true
     c.spr0_w = 32i32
     c.spr0_h = 16i32
@@ -677,7 +677,7 @@ test "Web Sprite 0 lock tracks real Settlers demo smoothly with zero oscillation
         if !std.sys.Fs.exists("../disks/settlers-demo.adf")? {
             return
         }
-        let emu = amiga_core.Amiga.new_bloodstart()
+        let emu = bloodstart.Amiga.new_bloodstart()
         let bytes = std.sys.Fs.read("../disks/settlers-demo.adf")?
         assert emu.insert_adf(0u64, move bytes, false)
         emu.reset()

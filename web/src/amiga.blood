@@ -400,20 +400,20 @@ fn web_apply_df0_icons(mut os: amigabos.AmigaBos, icons: [PendingWebDf0Icon]) {
     }
 }
 
-fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingWebDf0Icon>) {
+fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingWebDf0Icon>) {
     let guard = 0u32
-    let key = amiga_core.dos_dir_next(mut emu.bus, amiga_core.DOS_VOL_DF0, dir, 0u32)
+    let key = bloodstart.dos_dir_next(mut emu.bus, bloodstart.DOS_VOL_DF0, dir, 0u32)
     while key != 0u32 && guard < 128u32 {
-        let name = amiga_core.dos_entry_name(mut emu.bus, amiga_core.DOS_VOL_DF0, key)
+        let name = bloodstart.dos_entry_name(mut emu.bus, bloodstart.DOS_VOL_DF0, key)
         if name.len() > 0u64 {
             let full = if prefix.len() == 0u64 { name.clone() } else { "${prefix}/${name}" }
-            if amiga_core.dos_entry_is_dir(mut emu.bus, amiga_core.DOS_VOL_DF0, key) {
+            if bloodstart.dos_entry_is_dir(mut emu.bus, bloodstart.DOS_VOL_DF0, key) {
                 os.vfs.add_df0_dir(full.clone())
                 if depth < 2u32 {
                     mount_df0_walk(mut os, mut emu, key, full, depth + 1u32, mut icons)
                 }
             } else {
-                let bytes = amiga_core.dos_read_entry(mut emu.bus, amiga_core.DOS_VOL_DF0, key)
+                let bytes = bloodstart.dos_read_entry(mut emu.bus, bloodstart.DOS_VOL_DF0, key)
                 let low = web_lower_ascii(full.clone())
                 if low.ends_with(".info") {
                     let parsed = amigabos.parse_amiga_info(bytes.view_of())
@@ -425,7 +425,7 @@ fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, dir: u32
                 os.vfs.add_df0_file(full, df0_is_hunk(bytes.view_of()), df0_bytes_text(bytes.view_of()))
             }
         }
-        key = amiga_core.dos_dir_next(mut emu.bus, amiga_core.DOS_VOL_DF0, dir, key)
+        key = bloodstart.dos_dir_next(mut emu.bus, bloodstart.DOS_VOL_DF0, dir, key)
         guard += 1u32
     }
 }
@@ -583,18 +583,18 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
     }
 }
 
-fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
+fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
     os.vfs.clear_volume("DF0:")
     let icons = Vec.new<PendingWebDf0Icon>()
     let before = os.vfs.entries.len()
-    if emu.bus.bloodstart && amiga_core.dos_floppy_is_dos(emu.bus, 0u64) {
-        amiga_core.dos_mount_boot(mut emu.bus)
-        let root = amiga_core.dos_vol_root(mut emu.bus, amiga_core.DOS_VOL_DF0)
+    if emu.bus.bloodstart && bloodstart.dos_floppy_is_dos(emu.bus, 0u64) {
+        bloodstart.dos_mount_boot(mut emu.bus)
+        let root = bloodstart.dos_vol_root(mut emu.bus, bloodstart.DOS_VOL_DF0)
         if root != 0u32 {
             mount_df0_walk(mut os, mut emu, root, "", 0u32, mut icons)
         }
     } else {
-        let ents = amiga_core.dos_list_df0(mut emu.bus)
+        let ents = bloodstart.dos_list_df0(mut emu.bus)
         for i in 0u64..ents.len() {
             if ents[i].is_dir {
                 os.vfs.add_df0_dir(ents[i].name.clone())
@@ -694,12 +694,12 @@ fn mount_live_df0(mut s: State) {
     ensure_os(mut s)
     if s.os_handle == 0u64 || s.emu_handle == 0u64 { return }
     let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
-    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else {
+    let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else {
         let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
         return
     }
     mount_df0_into_os(mut os, mut emu)
-    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+    let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
     let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
 }
 
@@ -708,7 +708,7 @@ fn insert_loaded_disks(mut s: State) -> bool {
     if s.emu_handle == 0u64 { return false }
     let adf0 = load_adf(s.adf0_handle)
     if adf0.len() != ADF_BYTES { return false }
-    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return false }
+    let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return false }
     emu.bus.floppy.eject(0u64)
     emu.bus.floppy.eject(1u64)
     emu.bus.floppy.eject(2u64)
@@ -729,7 +729,7 @@ fn insert_loaded_disks(mut s: State) -> bool {
         emu.wb_set_host(false)
         emu.hard_reset()
     }
-    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+    let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
     if ok0 {
         s.emu_live = true
         s.active_title = s.load_title.clone()
@@ -756,15 +756,15 @@ fn insert_loaded_disks(mut s: State) -> bool {
 
 fn stop_a1200(mut s: State) {
     if s.emu_handle != 0u64 {
-        let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+        let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
         emu.bus.floppy.eject(0u64)
         emu.bus.floppy.eject(1u64)
         emu.bus.floppy.eject(2u64)
-        let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+        let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
     }
-    let emu = amiga_core.Amiga.new_bloodstart()
+    let emu = bloodstart.Amiga.new_bloodstart()
     if s.emu_handle != 0u64 {
-        let _ = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle)
+        let _ = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle)
     }
     s.emu_handle = match std.hot.try_box_new(move emu) {
         .Ok(h) => h,
@@ -816,13 +816,13 @@ fn flip_a1200(mut s: State) {
     s.wait_rmb_release = s.rmb
     reset_kick_ptr(mut s)
     if s.emu_handle != 0u64 {
-        let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+        let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
         emu.set_mouse(0i32, 0i32, false, false)
         if s.mode == MODE_KICK {
             s.fb_w = TEX_W
             s.fb_h = emu.bus.custom.fb_h.to_u32()
         }
-        let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+        let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
     }
 }
 
@@ -927,7 +927,7 @@ fn consume_fifo(q0: i32, q1: i32, q2: i32, ds: i32) -> (i32, i32, i32) {
 // Compute the per-frame JOY0DAT delta to steer a locked hardware Sprite 0 cursor
 // onto (s.mx, s.my), subtracting in-flight deltas from the last 3 frames so
 // 1-2 frame VBlank/Copper pipeline delays converge deadbeat without oscillation.
-fn spr0_steer_delta(mut s: State, c: amiga_core.Custom) -> (i32, i32) {
+fn spr0_steer_delta(mut s: State, c: amiga_hw.Custom) -> (i32, i32) {
     s.pending_dx = 0i32
     s.pending_dy = 0i32
     if s.spr0_stall >= 6u8 {
@@ -944,7 +944,7 @@ fn spr0_steer_delta(mut s: State, c: amiga_core.Custom) -> (i32, i32) {
     (mouse_chunk_spr(ex / scale_x), mouse_chunk_spr(ey))
 }
 
-fn update_spr0_tracker(mut s: State, c: amiga_core.Custom, hires: bool, cdx: i32, cdy: i32, rmb_held: bool) {
+fn update_spr0_tracker(mut s: State, c: amiga_hw.Custom, hires: bool, cdx: i32, cdy: i32, rmb_held: bool) {
     if !c.spr0_valid {
         s.spr0_prev_valid = false
         s.spr0_sent_dx = 0i32
@@ -1055,9 +1055,9 @@ fn pace_wait_ms(mode: u8) -> i64 {
 
 fn sync_joy(mut s: State) {
     if !s.emu_live || s.emu_handle == 0u64 { return }
-    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+    let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
     emu.set_joy1(joy1_dat(s.joy_up, s.joy_down, s.joy_left, s.joy_right), joy_fire_now(s))
-    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+    let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
 }
 
 fn finish_adf_fetch(mut s: State, move res: Result<web.Reply, web.FetchErr>, slot: u8, mut cmds: web.Cmds<Msg>) {
@@ -1135,7 +1135,7 @@ priv fn ensure_rgba(mut s: State) {
 
 priv fn ensure_emu(mut s: State) {
     if s.emu_handle != 0u64 { return }
-    let emu = amiga_core.Amiga.new_bloodstart()
+    let emu = bloodstart.Amiga.new_bloodstart()
     s.emu_handle = match std.hot.try_box_new(move emu) {
         .Ok(h) => h,
         .Err(_) => 0u64,
@@ -1320,10 +1320,10 @@ fn handle_os_actions(mut s: State, acts: Vec<amigabos.OsAction>, mut cmds: web.C
             .LoadPath(path) => {
                 ensure_emu(mut s)
                 if s.emu_handle != 0u64 {
-                    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+                    let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                     emu.wb_set_host(true)
                     let ok = emu.dos_run_path(path.clone())
-                    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+                    let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
                     if ok {
                         s.emu_live = true
                         s.active_title = path.clone()
@@ -1333,9 +1333,9 @@ fn handle_os_actions(mut s: State, acts: Vec<amigabos.OsAction>, mut cmds: web.C
             },
             .Close68k(win) => {
                 if s.emu_handle != 0u64 {
-                    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+                    let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                     emu.wb_send_close(win)
-                    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+                    let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
                 }
             },
             .ColdBoot => {
@@ -1544,8 +1544,8 @@ fn play_paula(mut s: State, samples: [i16], mut cmds: web.Cmds<Msg>) {
     cmds.audio(aud.to_vec())
 }
 
-fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
-    if !emu.bus.bk.wb_host { return }
+fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
+    if !emu.bk.wb_host { return }
     let src = emu.wb_windows()
     let wins = Vec.new<amigabos.Host68kWin>()
     for i in 0u64..src.len() {
@@ -1566,19 +1566,19 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
     if !s.emu_live { return false }
     ensure_emu(mut s)
     if s.emu_handle == 0u64 { return false }
-    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return false }
+    let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return false }
     let burst = if emu.loading_warp_eligible() && s.audio_cooldown == 0u32 && !emu_lmb(s) && !emu_rmb(s) { 8u32 } else { 1u32 }
     let saw_audio = false
     let step = 0u32
     while step < burst {
         let hires = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
-        let scr = if emu.bus.bloodstart { emu.bus.bk.intui_screen } else { 0u32 }
+        let scr = if emu.bus.bloodstart { emu.bk.intui_screen } else { 0u32 }
         let rmb_now = emu_rmb(s)
         let (cdx, cdy) = if scr != 0u32 {
             // Lock Bloodstart Intuition pointer (DPaint, OctaMED, etc.) 1:1 to the
             // browser cursor so it never drifts or pops out before reaching screen edges.
-            let sw = emu.bus.read16(scr + amiga_core.SC_WIDTH).to_i32()
-            let sh = emu.bus.read16(scr + amiga_core.SC_HEIGHT).to_i32()
+            let sw = emu.bus.read16(scr + bloodstart.SC_WIDTH).to_i32()
+            let sh = emu.bus.read16(scr + bloodstart.SC_HEIGHT).to_i32()
             let live_fb_h = if emu.bus.custom.fb_h > 0u64 { emu.bus.custom.fb_h.to_i32() } else { 256i32 }
             let eff_w = if sw > 0i32 { sw } else if hires { 640i32 } else { 320i32 }
             let eff_h = if sh > 0i32 { sh } else { live_fb_h }
@@ -1586,7 +1586,7 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
             let ty = (s.my * eff_h) / live_fb_h
             s.pending_dx = 0i32
             s.pending_dy = 0i32
-            (mouse_chunk(tx - emu.bus.bk.intui_mouse_x), mouse_chunk(ty - emu.bus.bk.intui_mouse_y))
+            (mouse_chunk(tx - emu.bk.intui_mouse_x), mouse_chunk(ty - emu.bk.intui_mouse_y))
         } else if s.spr0_lock && emu.bus.custom.spr0_valid && !rmb_now && s.ptr_synced {
             // Lock hardware Sprite 0 mouse cursors (The Settlers, Lemmings, etc.)
             // 1:1 to the browser pointer so RMB map drags, loading transitions, and
@@ -1633,7 +1633,7 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
     }
     if emu.bloodstart_program_exited() {
         let exited_title = s.active_title.clone()
-        let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+        let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
         stop_a1200(mut s)
         if s.os_handle != 0u64 {
             if std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) is .Some(os) {
@@ -1653,14 +1653,14 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
     }
     if s.os_handle != 0u64 {
         let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else {
-            let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+            let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
             return audio_active
         }
         sync_bloodbench_68k(mut os, mut emu)
         os.set_a1200_view(true, s.mode == MODE_KICK, s.active_title.clone(), audio_active && !s.muted)
         let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
     }
-    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+    let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
     audio_active
 }
 
@@ -1880,10 +1880,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                     let acts = os.take_actions()
                     let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
                     if kick_hit && s.emu_handle != 0u64 {
-                        let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+                        let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                         let btn68 = if button == 0u8 { 1u8 } else { 0u8 }
                         emu.wb_send_mouse(kick_win, kick_x, kick_y, btn68)
-                        let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+                        let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
                     }
                     handle_os_actions(mut s, acts, mut cmds)
                     if button == 0u8 && app != 0u8 {
@@ -1917,9 +1917,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                 let acts = os.take_actions()
                 let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
                 if kick_hit && s.emu_handle != 0u64 {
-                    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+                    let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                     emu.wb_send_mouse(kick_win, kick_x, kick_y, 0u8)
-                    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+                    let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
                 }
                 handle_os_actions(mut s, acts, mut cmds)
             }
@@ -1957,9 +1957,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                         let raw = amiga_raw_from_key(key)
                         let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
                         if raw != 0xFFu8 {
-                            let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+                            let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                             emu.wb_send_key(kick, raw)
-                            let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+                            let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
                         }
                         return
                     }
@@ -1983,9 +1983,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                     let raw = amiga_raw_from_key(key)
                     if raw != 0xFFu8 {
                         let code = if down { raw } else { raw | 0x80u8 }
-                        let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
+                        let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                         emu.push_key(code)
-                        let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+                        let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
                     }
                 }
                 cmds.skip_draw()

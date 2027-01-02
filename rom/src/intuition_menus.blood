@@ -1,0 +1,741 @@
+namespace bloodstart
+
+// Clean-room AmigaOS 3.1 Intuition pull-down menu bar (hold RMB).
+// Reads live NDK 3.1 struct Menu / MenuItem / IntuiText chains from WD_MENUSTRIP,
+// tracks pointer hover across menus, items, and sub-items while RMB is held,
+// renders a crisp Topaz 8 NewLook overlay onto custom.fb, and delivers
+// IDCMP_MENUPICK (plus CHECKIT/MENUTOGGLE/MutualExclude updates) on RMB release.
+
+pub const WFLG_RMBTRAP: u32 = 0x00010000u32
+
+const MENU_FLAG_ENABLED: u16 = 0x0001u16
+const MI_CHECKIT: u16        = 0x0001u16
+const MI_ITEMTEXT: u16       = 0x0002u16
+const MI_COMMSEQ: u16        = 0x0004u16
+const MI_MENUTOGGLE: u16     = 0x0008u16
+const MI_ITEMENABLED: u16    = 0x0010u16
+const MI_CHECKED: u16        = 0x0100u16
+
+const MENU_BAR_H: i32  = 11i32
+const MENU_ROW_H: i32  = 11i32
+const MENU_SEP_H: i32  = 5i32
+const MENU_PAD_X: i32  = 6i32
+const MENU_MAX_M: i32  = 24i32
+const MENU_MAX_I: i32  = 48i32
+const MENU_MAX_S: i32  = 32i32
+
+// Classic AmigaOS 3.1 NewLook menu colors (0xAARRGGBB).
+const MC_BG: u32       = 0xFFE6E6EAu32
+const MC_HI_BG: u32    = 0xFF3366AAu32
+const MC_BAR_SEL: u32  = 0xFF141820u32
+const MC_INK: u32      = 0xFF0A0A0Cu32
+const MC_HI_INK: u32   = 0xFFFFFFFFu32
+const MC_GHOST: u32    = 0xFF8C8C96u32
+const MC_BORDER: u32   = 0xFF0A0A0Cu32
+const MC_SHINE: u32    = 0xFFFFFFFFu32
+const MC_SHADE: u32    = 0xFF8E8E98u32
+const MC_SHADOW: u32   = 0xFF141418u32
+
+struct MenuBarSlot {
+    ptr: u32
+    x: i32
+    w: i32
+    enabled: bool
+    title: str
+}
+
+struct MenuItemSlot {
+    ptr: u32
+    y: i32
+    h: i32
+    enabled: bool
+    is_sep: bool
+    checked: bool
+    has_check: bool
+    has_sub: bool
+    comm: u8
+    label: str
+}
+
+@overflow(wrap)
+priv fn menu_read_cstr_capped(mut bus: amiga_hw.Bus, addr: u32, cap: u32) -> str {
+    if addr == 0u32 { return "" }
+    let b = std.bytes.Bytes.new()
+    let i = 0u32
+    while i < cap {
+        let ch = bus.read8(addr + i)
+        if ch == 0u8 { break }
+        if ch >= 32u8 && ch <= 126u8 {
+            b.push_byte(ch)
+        }
+        i += 1u32
+    }
+    try { b.to_str()? } catch { std.Malformed => "" }
+}
+
+@overflow(wrap)
+priv fn menu_trim_str(s: str) -> str {
+    let n = s.len()
+    let a = 0u64
+    while a < n && s.byte(a) == 32u8 { a += 1u64 }
+    let e = n
+    while e > a && s.byte(e - 1u64) == 32u8 { e -= 1u64 }
+    if a == 0u64 && e == n { return s.clone() }
+    let b = std.bytes.Bytes.new()
+    let i = a
+    while i < e {
+        b.push_byte(s.byte(i))
+        i += 1u64
+    }
+    try { b.to_str()? } catch { std.Malformed => "" }
+}
+
+@overflow(wrap)
+priv fn menu_item_label(mut bus: amiga_hw.Bus, mi: u32) -> str {
+    let flags = bus.read16(mi + 12u32)
+    let fill = bus.read32(mi + 18u32)
+    if fill == 0u32 { return "" }
+    if (flags & MI_ITEMTEXT) == 0u16 {
+        // Non-IntuiText (Image) separator or custom fill
+        return ""
+    }
+    let out = std.bytes.Bytes.new()
+    let it = fill
+    let steps = 0u32
+    while it != 0u32 && steps < 8u32 {
+        let txt_ptr = bus.read32(it + 12u32)
+        if txt_ptr != 0u32 {
+            let seg = menu_read_cstr_capped(mut bus, txt_ptr, 40u32)
+            let trimmed = menu_trim_str(seg)
+            if trimmed.len() > 0u64 {
+                if out.len() > 0u64 { out.push_byte(32u8) }
+                let j = 0u64
+                while j < trimmed.len() {
+                    out.push_byte(trimmed.byte(j))
+                    j += 1u64
+                }
+            }
+        }
+        it = bus.read32(it + 16u32) // IntuiText.NextText
+        steps += 1u32
+    }
+    try { out.to_str()? } catch { std.Malformed => "" }
+}
+
+@overflow(wrap)
+priv fn menu_is_separator(label: str, flags: u16, mi: u32, mut bus: amiga_hw.Bus) -> bool {
+    let fill = bus.read32(mi + 18u32)
+    if fill == 0u32 { return true }
+    if (flags & MI_ITEMTEXT) == 0u16 {
+        // Image-based divider bar (very thin or disabled image)
+        let ih = bus.read16(mi + 10u32).to_i32()
+        if ih <= 5i32 || (flags & MI_ITEMENABLED) == 0u16 { return true }
+    }
+    if label.len() == 0u64 { return true }
+    // Check if label is all dashes/underscores/equals/tilde (classic Amiga menu rule)
+    let all_rule = true
+    let i = 0u64
+    while i < label.len() {
+        let c = label.byte(i)
+        if c != 45u8 && c != 95u8 && c != 61u8 && c != 126u8 && c != 32u8 {
+            all_rule = false
+            break
+        }
+        i += 1u64
+    }
+    all_rule
+}
+
+@overflow(wrap)
+priv fn menu_scale_x(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> i32 {
+    let scr = bk.intui_screen
+    if scr != 0u32 {
+        let sw = bus.read16(scr + SC_WIDTH).to_i32()
+        if sw > 0i32 && sw <= 384i32 { return 2i32 }
+    }
+    1i32
+}
+
+@overflow(wrap)
+priv fn menu_mouse_fb(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> (i32, i32) {
+    let sx = menu_scale_x(mut bus, mut bk)
+    let mx = bk.intui_mouse_x * sx
+    let my = bk.intui_mouse_y
+    let fh = bus.custom.fb_h.to_i32()
+    let cx = if mx < 0i32 { 0i32 } else if mx >= amiga_hw.FB_W.to_i32() { amiga_hw.FB_W.to_i32() - 1i32 } else { mx }
+    let cy = if my < 0i32 { 0i32 } else if my >= fh { fh - 1i32 } else { my }
+    (cx, cy)
+}
+
+@overflow(wrap)
+priv fn menu_collect_bar(mut bus: amiga_hw.Bus, strip: u32) -> Vec<MenuBarSlot> {
+    let out = Vec.new<MenuBarSlot>()
+    let m = strip
+    let x = 4i32
+    let idx = 0i32
+    while m != 0u32 && idx < MENU_MAX_M {
+        let name_ptr = bus.read32(m + 14u32)
+        let title = menu_trim_str(menu_read_cstr_capped(mut bus, name_ptr, 28u32))
+        let flags = bus.read16(m + 12u32)
+        let enabled = (flags & MENU_FLAG_ENABLED) != 0u16
+        let tw = (title.len().to_i32() * 8i32) + MENU_PAD_X * 2i32
+        let w = if tw < 28i32 { 28i32 } else { tw }
+        if x + w > amiga_hw.FB_W.to_i32() - 2i32 && idx > 0i32 {
+            // Keep all titles accessible even on very wide strips
+            let rem = (amiga_hw.FB_W.to_i32() - 2i32) - x
+            if rem >= 20i32 {
+                out.push(MenuBarSlot { ptr: m, x, w: rem, enabled, title })
+            }
+            break
+        }
+        out.push(MenuBarSlot { ptr: m, x, w, enabled, title })
+        x = x + w + 2i32
+        m = bus.read32(m)
+        idx += 1i32
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn menu_collect_items(mut bus: amiga_hw.Bus, first_item: u32, max_n: i32) -> (Vec<MenuItemSlot>, i32, i32) {
+    let out = Vec.new<MenuItemSlot>()
+    let mi = first_item
+    let y = 2i32
+    let max_label_px = 48i32
+    let any_check = false
+    let any_right = false
+    let idx = 0i32
+    while mi != 0u32 && idx < max_n {
+        let flags = bus.read16(mi + 12u32)
+        let raw_label = menu_item_label(mut bus, mi)
+        let is_sep = menu_is_separator(raw_label.clone(), flags, mi, mut bus)
+        let has_check = (flags & MI_CHECKIT) != 0u16
+        let checked = has_check && (flags & MI_CHECKED) != 0u16
+        let sub_ptr = bus.read32(mi + 28u32)
+        let has_sub = sub_ptr != 0u32
+        let comm = if (flags & MI_COMMSEQ) != 0u16 { bus.read8(mi + 26u32) } else { 0u8 }
+        let enabled = !is_sep && (flags & MI_ITEMENABLED) != 0u16
+        let h = if is_sep { MENU_SEP_H } else { MENU_ROW_H }
+        if !is_sep {
+            let lw = raw_label.len().to_i32() * 8i32
+            if lw > max_label_px { max_label_px = lw }
+            if has_check { any_check = true }
+            if has_sub || comm != 0u8 { any_right = true }
+        }
+        out.push(MenuItemSlot {
+            ptr: mi, y, h, enabled, is_sep, checked, has_check, has_sub, comm, label: raw_label,
+        })
+        y = y + h
+        mi = bus.read32(mi)
+        idx += 1i32
+    }
+    let left_pad = if any_check { 16i32 } else { 6i32 }
+    let right_pad = if any_right { 28i32 } else { 8i32 }
+    let box_w = left_pad + max_label_px + right_pad
+    let box_h = y + 2i32
+    (out, box_w, box_h)
+}
+
+@overflow(wrap)
+priv fn menu_clamp_box(x: i32, y: i32, w: i32, h: i32, fh: i32) -> (i32, i32) {
+    let fw = amiga_hw.FB_W.to_i32()
+    let cx = if x + w > fw - 2i32 { fw - 2i32 - w } else { x }
+    let cx2 = if cx < 0i32 { 0i32 } else { cx }
+    let cy = if y + h > fh - 2i32 { fh - 2i32 - h } else { y }
+    let cy2 = if cy < MENU_BAR_H { MENU_BAR_H } else { cy }
+    (cx2, cy2)
+}
+
+@overflow(wrap)
+priv fn menu_find_strip(mut bus: amiga_hw.Bus, mut bk: BloodstartState, win: u32) -> (u32, u32) {
+    if win != 0u32 {
+        let s = bus.read32(win + WD_MENUSTRIP)
+        if s != 0u32 { return (win, s) }
+    }
+    let scr = bk.intui_screen
+    if scr != 0u32 {
+        let w = bus.read32(scr + SC_FIRSTWINDOW)
+        let k = 0u32
+        while w != 0u32 && k < 32u32 {
+            let s = bus.read32(w + WD_MENUSTRIP)
+            if s != 0u32 { return (w, s) }
+            w = bus.read32(w + WD_NEXT)
+            k += 1u32
+        }
+    }
+    (0u32, 0u32)
+}
+
+/// Called from intui_idcmp_vblank when RMB transitions up/down or while held.
+/// Returns true if Intuition menu tracking owns the current frame (so normal
+/// mouse/button IDCMP messages should be suppressed).
+@overflow(wrap)
+pub fn intui_menu_handle_rmb(mut bus: amiga_hw.Bus, mut bk: BloodstartState, win: u32, rmb: bool, prev_rmb: bool) -> bool {
+    // Rising edge of RMB: try to enter Intuition menu mode.
+    if rmb && !prev_rmb && !bk.menu_open {
+        let wflags = if win != 0u32 { bus.read32(win + WD_FLAGS) } else { 0u32 }
+        let rmb_trap = (wflags & WFLG_RMBTRAP) != 0u32
+        // Respect WFLG_RMBTRAP below the top bar so paint tools (e.g. DPaint canvas RMB)
+        // still receive MENUDOWN when painting, while RMB in the top bar opens menus.
+        let can_open = !rmb_trap || bk.intui_mouse_y < MENU_BAR_H + 2i32
+        if can_open {
+            let found = menu_find_strip(mut bus, mut bk, win)
+            if found.1 != 0u32 {
+                bk.menu_open = true
+                bk.menu_win = found.0
+                bk.menu_strip = found.1
+                bk.menu_sel_m = -1i32
+                bk.menu_sel_i = -1i32
+                bk.menu_sel_s = -1i32
+                intui_menu_update_hover(mut bus, mut bk)
+                return true
+            }
+        }
+        return false
+    }
+
+    if !bk.menu_open {
+        return false
+    }
+
+    // Verify strip is still attached to the window.
+    let live_strip = if bk.menu_win != 0u32 { bus.read32(bk.menu_win + WD_MENUSTRIP) } else { 0u32 }
+    if live_strip == 0u32 {
+        bk.menu_open = false
+        return false
+    }
+    bk.menu_strip = live_strip
+
+    // While RMB is still held: track hover across bar -> items -> sub-items.
+    if rmb {
+        intui_menu_update_hover(mut bus, mut bk)
+        return true
+    }
+
+    // RMB released: finalize selection and emit IDCMP_MENUPICK.
+    intui_menu_update_hover(mut bus, mut bk)
+    intui_menu_commit_pick(mut bus, mut bk)
+    bk.menu_open = false
+    bk.menu_sel_m = -1i32
+    bk.menu_sel_i = -1i32
+    bk.menu_sel_s = -1i32
+    true
+}
+
+@overflow(wrap)
+priv fn intui_menu_update_hover(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+    let strip = bk.menu_strip
+    if strip == 0u32 { return }
+    let pos = menu_mouse_fb(mut bus, mut bk)
+    let mx = pos.0
+    let my = pos.1
+
+    let bar = menu_collect_bar(mut bus, strip)
+    // 1. Hovering top menu bar?
+    if my < MENU_BAR_H {
+        let hit_m = -1i32
+        let i = 0u64
+        while i < bar.len() {
+            let s = bar[i]
+            if mx >= s.x && mx < s.x + s.w {
+                if s.enabled { hit_m = i.to_i32() }
+                break
+            }
+            i += 1u64
+        }
+        if hit_m >= 0i32 && hit_m != bk.menu_sel_m {
+            bk.menu_sel_m = hit_m
+            bk.menu_sel_i = -1i32
+            bk.menu_sel_s = -1i32
+        } else if hit_m >= 0i32 {
+            bk.menu_sel_i = -1i32
+            bk.menu_sel_s = -1i32
+        }
+        return
+    }
+
+    if bk.menu_sel_m < 0i32 || bk.menu_sel_m.to_u64() >= bar.len() {
+        return
+    }
+    let mslot = bar[bk.menu_sel_m.to_u64()]
+    let first_item = bus.read32(mslot.ptr + 18u32)
+    let collected = menu_collect_items(mut bus, first_item, MENU_MAX_I)
+    let items = collected.0
+    let box_w = collected.1
+    let box_h = collected.2
+    let clamped = menu_clamp_box(mslot.x, MENU_BAR_H, box_w, box_h, bus.custom.fb_h.to_i32())
+    let bx = clamped.0
+    let by = clamped.1
+
+    // 2. If a sub-menu is currently open, check sub-menu hit first so moving
+    //    horizontally into the sub-menu doesn't accidentally switch main items.
+    if bk.menu_sel_i >= 0i32 && bk.menu_sel_i.to_u64() < items.len() {
+        let cur_it = items[bk.menu_sel_i.to_u64()]
+        let sub_head = bus.read32(cur_it.ptr + 28u32)
+        if sub_head != 0u32 {
+            let sub_col = menu_collect_items(mut bus, sub_head, MENU_MAX_S)
+            let subs = sub_col.0
+            let sw = sub_col.1
+            let sh = sub_col.2
+            let raw_sx = if bx + box_w + sw <= amiga_hw.FB_W.to_i32() - 2i32 {
+                bx + box_w - 2i32
+            } else {
+                bx - sw + 2i32
+            }
+            let scl = menu_clamp_box(raw_sx, by + cur_it.y - 2i32, sw, sh, bus.custom.fb_h.to_i32())
+            let sx = scl.0
+            let sy = scl.1
+            if mx >= sx && mx < sx + sw && my >= sy && my < sy + sh {
+                let ry = my - sy
+                let hit_s = -1i32
+                let si = 0u64
+                while si < subs.len() {
+                    let ss = subs[si]
+                    if ry >= ss.y && ry < ss.y + ss.h {
+                        if ss.enabled { hit_s = si.to_i32() }
+                        break
+                    }
+                    si += 1u64
+                }
+                bk.menu_sel_s = hit_s
+                return
+            }
+        }
+    }
+
+    // 3. Check main dropdown box hit.
+    if mx >= bx && mx < bx + box_w && my >= by && my < by + box_h {
+        let ry = my - by
+        let hit_i = -1i32
+        let ii = 0u64
+        while ii < items.len() {
+            let it = items[ii]
+            if ry >= it.y && ry < it.y + it.h {
+                if it.enabled { hit_i = ii.to_i32() }
+                break
+            }
+            ii += 1u64
+        }
+        if hit_i != bk.menu_sel_i {
+            bk.menu_sel_i = hit_i
+            bk.menu_sel_s = -1i32
+        } else {
+            bk.menu_sel_s = -1i32
+        }
+        return
+    }
+
+    // 4. Outside dropdown & submenu -> clear item/sub selection (release cancels).
+    bk.menu_sel_i = -1i32
+    bk.menu_sel_s = -1i32
+}
+
+@overflow(wrap)
+priv fn menu_apply_toggle_and_mutex(mut bus: amiga_hw.Bus, head: u32, picked_ptr: u32) {
+    let flags = bus.read16(picked_ptr + 12u32)
+    if (flags & MI_CHECKIT) == 0u16 { return }
+    if (flags & MI_MENUTOGGLE) != 0u16 {
+        bus.write16(picked_ptr + 12u32, flags ^ MI_CHECKED)
+    } else {
+        bus.write16(picked_ptr + 12u32, flags | MI_CHECKED)
+    }
+    let mutex = bus.read32(picked_ptr + 14u32)
+    if mutex != 0u32 {
+        let cur = head
+        let idx = 0u32
+        while cur != 0u32 && idx < 32u32 {
+            if cur != picked_ptr && (mutex & (1u32 << idx)) != 0u32 {
+                let cf = bus.read16(cur + 12u32)
+                bus.write16(cur + 12u32, cf & (MI_CHECKED ^ 0xFFFFu16))
+            }
+            cur = bus.read32(cur)
+            idx += 1u32
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn intui_menu_commit_pick(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+    let win = bk.menu_win
+    let strip = bk.menu_strip
+    if win == 0u32 || strip == 0u32 { return }
+
+    let m_idx = bk.menu_sel_m
+    let i_idx = bk.menu_sel_i
+    let s_idx = bk.menu_sel_s
+
+    if m_idx < 0i32 || i_idx < 0i32 {
+        idcmp_put(mut bus, mut bk, win, IDCMP_MENUPICK, 0xFFFFu16, win)
+        return
+    }
+
+    // Walk to menu m_idx
+    let m = strip
+    let k = 0i32
+    while m != 0u32 && k < m_idx { m = bus.read32(m); k += 1i32 }
+    if m == 0u32 || (bus.read16(m + 12u32) & MENU_FLAG_ENABLED) == 0u16 {
+        idcmp_put(mut bus, mut bk, win, IDCMP_MENUPICK, 0xFFFFu16, win)
+        return
+    }
+
+    let first_item = bus.read32(m + 18u32)
+    let it = first_item
+    let j = 0i32
+    while it != 0u32 && j < i_idx { it = bus.read32(it); j += 1i32 }
+    if it == 0u32 || (bus.read16(it + 12u32) & MI_ITEMENABLED) == 0u16 {
+        idcmp_put(mut bus, mut bk, win, IDCMP_MENUPICK, 0xFFFFu16, win)
+        return
+    }
+
+    let sub_head = bus.read32(it + 28u32)
+    if sub_head != 0u32 {
+        if s_idx < 0i32 {
+            idcmp_put(mut bus, mut bk, win, IDCMP_MENUPICK, 0xFFFFu16, win)
+            return
+        }
+        let sub = sub_head
+        let r = 0i32
+        while sub != 0u32 && r < s_idx { sub = bus.read32(sub); r += 1i32 }
+        if sub == 0u32 || (bus.read16(sub + 12u32) & MI_ITEMENABLED) == 0u16 {
+            idcmp_put(mut bus, mut bk, win, IDCMP_MENUPICK, 0xFFFFu16, win)
+            return
+        }
+        menu_apply_toggle_and_mutex(mut bus, sub_head, sub)
+        bus.write16(sub + 32u32, 0xFFFFu16) // NextSelect = MENUNULL
+        let code = (m_idx.to_u16() & 0x1Fu16) | ((i_idx.to_u16() & 0x3Fu16) << 5u16) | ((s_idx.to_u16() & 0x1Fu16) << 11u16)
+        idcmp_put(mut bus, mut bk, win, IDCMP_MENUPICK, code, win)
+    } else {
+        menu_apply_toggle_and_mutex(mut bus, first_item, it)
+        bus.write16(it + 32u32, 0xFFFFu16) // NextSelect = MENUNULL
+        let code = (m_idx.to_u16() & 0x1Fu16) | ((i_idx.to_u16() & 0x3Fu16) << 5u16) | (0x1Fu16 << 11u16)
+        idcmp_put(mut bus, mut bk, win, IDCMP_MENUPICK, code, win)
+    }
+}
+
+// ============================================================================
+// Crisp Topaz 8 NewLook Overlay Renderer (draws directly onto custom.fb)
+// ============================================================================
+
+@overflow(wrap)
+priv fn menu_fb_px(mut bus: amiga_hw.Bus, x: i32, y: i32, col: u32) {
+    if x < 0i32 || y < 0i32 || x >= amiga_hw.FB_W.to_i32() || y >= bus.custom.fb_h.to_i32() { return }
+    bus.custom.fb[y.to_u64() * amiga_hw.FB_W + x.to_u64()] = col
+}
+
+@overflow(wrap)
+priv fn menu_fb_rect(mut bus: amiga_hw.Bus, x: i32, y: i32, w: i32, h: i32, col: u32) {
+    let fh = bus.custom.fb_h.to_i32()
+    let x0 = if x < 0i32 { 0i32 } else { x }
+    let y0 = if y < 0i32 { 0i32 } else { y }
+    let x1 = if x + w > amiga_hw.FB_W.to_i32() { amiga_hw.FB_W.to_i32() } else { x + w }
+    let y1 = if y + h > fh { fh } else { y + h }
+    let yy = y0
+    while yy < y1 {
+        let row = yy.to_u64() * amiga_hw.FB_W
+        let xx = x0
+        while xx < x1 {
+            bus.custom.fb[row + xx.to_u64()] = col
+            xx += 1i32
+        }
+        yy += 1i32
+    }
+}
+
+@overflow(wrap)
+priv fn menu_fb_char(mut bus: amiga_hw.Bus, x: i32, y: i32, ch: u8, col: u32) {
+    let bits = topaz8_bits(ch)
+    let r = 0i32
+    while r < 8i32 {
+        let shift = ((7i32 - r) * 8i32).to_u64()
+        let row_b = ((bits >> shift) & 0xFFu64).to_u8()
+        if row_b != 0u8 {
+            let c = 0i32
+            while c < 8i32 {
+                if ((row_b >> (7i32 - c).to_u8()) & 1u8) != 0u8 {
+                    menu_fb_px(mut bus, x + c, y + r, col)
+                }
+                c += 1i32
+            }
+        }
+        r += 1i32
+    }
+}
+
+@overflow(wrap)
+priv fn menu_fb_text(mut bus: amiga_hw.Bus, x: i32, y: i32, s: str, max_px: i32, col: u32) {
+    let i = 0u64
+    let cx = x
+    while i < s.len() && (cx - x + 8i32) <= max_px {
+        menu_fb_char(mut bus, cx, y, s.byte(i), col)
+        cx += 8i32
+        i += 1u64
+    }
+}
+
+@overflow(wrap)
+priv fn menu_fb_checkmark(mut bus: amiga_hw.Bus, x: i32, y: i32, col: u32) {
+    // Crisp 7x7 checkmark glyph
+    menu_fb_px(mut bus, x + 0i32, y + 4i32, col)
+    menu_fb_px(mut bus, x + 1i32, y + 5i32, col)
+    menu_fb_px(mut bus, x + 2i32, y + 6i32, col)
+    menu_fb_px(mut bus, x + 3i32, y + 5i32, col)
+    menu_fb_px(mut bus, x + 4i32, y + 4i32, col)
+    menu_fb_px(mut bus, x + 5i32, y + 3i32, col)
+    menu_fb_px(mut bus, x + 6i32, y + 2i32, col)
+    menu_fb_px(mut bus, x + 7i32, y + 1i32, col)
+}
+
+@overflow(wrap)
+priv fn menu_fb_panel(mut bus: amiga_hw.Bus, bx: i32, by: i32, bw: i32, bh: i32, items: [MenuItemSlot], sel_idx: i32) {
+    // Subtle drop shadow
+    menu_fb_rect(mut bus, bx + 2i32, by + 2i32, bw, bh, MC_SHADOW)
+    // Panel fill + border + NewLook bevel
+    menu_fb_rect(mut bus, bx, by, bw, bh, MC_BORDER)
+    menu_fb_rect(mut bus, bx + 1i32, by + 1i32, bw - 2i32, bh - 2i32, MC_BG)
+    menu_fb_rect(mut bus, bx + 1i32, by + 1i32, bw - 2i32, 1i32, MC_SHINE)
+    menu_fb_rect(mut bus, bx + 1i32, by + 1i32, 1i32, bh - 2i32, MC_SHINE)
+    menu_fb_rect(mut bus, bx + 1i32, by + bh - 2i32, bw - 2i32, 1i32, MC_SHADE)
+    menu_fb_rect(mut bus, bx + bw - 2i32, by + 1i32, 1i32, bh - 2i32, MC_SHADE)
+
+    let any_check = false
+    let k = 0u64
+    while k < items.len() {
+        if items[k].has_check { any_check = true; break }
+        k += 1u64
+    }
+    let tx = bx + (if any_check { 16i32 } else { 6i32 })
+
+    let i = 0u64
+    while i < items.len() {
+        let it = items[i]
+        let ry = by + it.y
+        if it.is_sep {
+            menu_fb_rect(mut bus, bx + 4i32, ry + 2i32, bw - 8i32, 1i32, MC_SHADE)
+            menu_fb_rect(mut bus, bx + 4i32, ry + 3i32, bw - 8i32, 1i32, MC_SHINE)
+        } else {
+            let is_sel = sel_idx >= 0i32 && sel_idx.to_u64() == i && it.enabled
+            if is_sel {
+                menu_fb_rect(mut bus, bx + 2i32, ry, bw - 4i32, it.h, MC_HI_BG)
+            }
+            let ink = if is_sel { MC_HI_INK } else if it.enabled { MC_INK } else { MC_GHOST }
+            if it.checked {
+                menu_fb_checkmark(mut bus, bx + 5i32, ry + 2i32, ink)
+            }
+            let right_reserve = if it.has_sub || it.comm != 0u8 { 24i32 } else { 6i32 }
+            let avail = (bx + bw - right_reserve) - tx
+            if avail > 8i32 {
+                menu_fb_text(mut bus, tx, ry + 2i32, it.label, avail, ink)
+            }
+            if it.has_sub {
+                // Classic right-pointing submenu indicator ">>"
+                menu_fb_char(mut bus, bx + bw - 13i32, ry + 2i32, 62u8, ink)
+            } else if it.comm != 0u8 {
+                // Classic Amiga command shortcut: "A" + key
+                menu_fb_char(mut bus, bx + bw - 22i32, ry + 2i32, 65u8, ink)
+                menu_fb_char(mut bus, bx + bw - 12i32, ry + 2i32, idcmp_upper(it.comm), ink)
+            }
+        }
+        i += 1u64
+    }
+}
+
+@overflow(wrap)
+priv fn menu_fb_cursor(mut bus: amiga_hw.Bus, mx: i32, my: i32) {
+    // Re-composite classic Amiga arrow pointer on top of the menu overlay so the
+    // cursor is always crisp and visible above menus and sub-menus.
+    let p0: [u16; 16] = [
+        0xC000u16, 0xE000u16, 0xF000u16, 0xF800u16,
+        0xFC00u16, 0xFE00u16, 0xFF00u16, 0xFF80u16,
+        0xFFC0u16, 0xFE00u16, 0xEF00u16, 0xCF00u16,
+        0x0780u16, 0x0780u16, 0x03C0u16, 0x0180u16,
+    ]
+    let p1: [u16; 16] = [
+        0x0000u16, 0x4000u16, 0x6000u16, 0x7000u16,
+        0x7800u16, 0x7C00u16, 0x7E00u16, 0x7F00u16,
+        0x7800u16, 0x6C00u16, 0x4600u16, 0x0600u16,
+        0x0300u16, 0x0300u16, 0x0180u16, 0x0000u16,
+    ]
+    let r = 0u64
+    while r < 16u64 {
+        let w0 = p0[r]
+        let w1 = p1[r]
+        let c = 0i32
+        while c < 16i32 {
+            let bit = 15i32 - c
+            let b0 = ((w0 >> bit.to_u16()) & 1u16) != 0u16
+            let b1 = ((w1 >> bit.to_u16()) & 1u16) != 0u16
+            if b0 || b1 {
+                let col = if b1 { 0xFFEE6633u32 } else { 0xFF000000u32 }
+                menu_fb_px(mut bus, mx + c, my + r.to_i32(), col)
+            }
+            c += 1i32
+        }
+        r += 1u64
+    }
+}
+
+/// Composites the active Intuition pull-down menu bar + dropdowns + pointer onto
+/// `bus.custom.fb` at the end of a PAL frame. Zero cost when `menu_open == false`.
+@overflow(wrap)
+pub fn intui_draw_menu_overlay(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+    if !bk.menu_open || bk.menu_strip == 0u32 { return }
+    let bar = menu_collect_bar(mut bus, bk.menu_strip)
+    if bar.len() == 0u64 { return }
+
+    // 1. Top screen menu bar
+    menu_fb_rect(mut bus, 0i32, 0i32, amiga_hw.FB_W.to_i32(), MENU_BAR_H - 1i32, MC_BG)
+    menu_fb_rect(mut bus, 0i32, MENU_BAR_H - 1i32, amiga_hw.FB_W.to_i32(), 1i32, MC_BORDER)
+
+    let i = 0u64
+    while i < bar.len() {
+        let s = bar[i]
+        let is_sel = bk.menu_sel_m >= 0i32 && bk.menu_sel_m.to_u64() == i
+        if is_sel {
+            menu_fb_rect(mut bus, s.x, 0i32, s.w, MENU_BAR_H - 1i32, MC_BAR_SEL)
+        }
+        let ink = if is_sel { MC_HI_INK } else if s.enabled { MC_INK } else { MC_GHOST }
+        menu_fb_text(mut bus, s.x + MENU_PAD_X, 2i32, s.title, s.w - MENU_PAD_X, ink)
+        i += 1u64
+    }
+
+    // 2. Active dropdown menu
+    if bk.menu_sel_m >= 0i32 && bk.menu_sel_m.to_u64() < bar.len() {
+        let mslot = bar[bk.menu_sel_m.to_u64()]
+        let first_item = bus.read32(mslot.ptr + 18u32)
+        let collected = menu_collect_items(mut bus, first_item, MENU_MAX_I)
+        let items = collected.0
+        let box_w = collected.1
+        let box_h = collected.2
+        if items.len() > 0u64 {
+            let clamped = menu_clamp_box(mslot.x, MENU_BAR_H, box_w, box_h, bus.custom.fb_h.to_i32())
+            let bx = clamped.0
+            let by = clamped.1
+            menu_fb_panel(mut bus, bx, by, box_w, box_h, items.view_of(), bk.menu_sel_i)
+
+            // 3. Active sub-menu (if hovered item has SubItem)
+            if bk.menu_sel_i >= 0i32 && bk.menu_sel_i.to_u64() < items.len() {
+                let cur_it = items[bk.menu_sel_i.to_u64()]
+                let sub_head = bus.read32(cur_it.ptr + 28u32)
+                if sub_head != 0u32 {
+                    let sub_col = menu_collect_items(mut bus, sub_head, MENU_MAX_S)
+                    let subs = sub_col.0
+                    let sw = sub_col.1
+                    let sh = sub_col.2
+                    if subs.len() > 0u64 {
+                        let raw_sx = if bx + box_w + sw <= amiga_hw.FB_W.to_i32() - 2i32 {
+                            bx + box_w - 2i32
+                        } else {
+                            bx - sw + 2i32
+                        }
+                        let scl = menu_clamp_box(raw_sx, by + cur_it.y - 2i32, sw, sh, bus.custom.fb_h.to_i32())
+                        menu_fb_panel(mut bus, scl.0, scl.1, sw, sh, subs.view_of(), bk.menu_sel_s)
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Cursor on top
+    let pos = menu_mouse_fb(mut bus, mut bk)
+    menu_fb_cursor(mut bus, pos.0, pos.1)
+}

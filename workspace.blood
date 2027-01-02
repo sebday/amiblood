@@ -1,7 +1,8 @@
 Workspace {
     toolchain: "0.0.30"
     members: [
-        "core",
+        "hardware",
+        "rom",
         "os",
         "native",
         "web/vendor/blood-web/pkg/web",

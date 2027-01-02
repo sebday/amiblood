@@ -1,6 +1,6 @@
 # graphics.library & layers.library
 
-Implemented across `core/src/kick/graphics.blood`, `gfx_draw.blood`, `gfx_topaz.blood`, and `layers.blood`.
+Implemented across `rom/src/graphics.blood`, `gfx_draw.blood`, `gfx_topaz.blood`, and `layers.blood`.
 
 ## Implemented Subsystems
 
@@ -27,5 +27,5 @@ Implemented across `core/src/kick/graphics.blood`, `gfx_draw.blood`, `gfx_topaz.
 
 ## Tests
 
-- Unit tests: `core/src/kick/gfx_tests.blood`.
+- Unit tests: `rom/src/gfx_tests.blood`.
 - Kickstart 3.1 differential probes: `graphics.library` and `layers and intuition` suites in `native/src/kick_diff.blood`.

@@ -1,6 +1,6 @@
 # Devices, Resources & Utility Library
 
-Implemented across `core/src/kick/devices.blood`, `input.blood`, `scsi.blood`, `utility.blood`, and `libs_extra.blood`.
+Implemented across `rom/src/devices.blood`, `input.blood`, `scsi.blood`, `utility.blood`, and `libs_extra.blood`.
 
 ## trackdisk.device (`devices.blood`)
 
@@ -23,5 +23,5 @@ Implemented across `core/src/kick/devices.blood`, `input.blood`, `scsi.blood`, `
 
 ## Tests
 
-- Unit tests: `core/src/kick/kick_tests.blood`, `core/src/kick/input_tests.blood`.
+- Unit tests: `rom/src/kick_tests.blood`, `rom/src/input_tests.blood`.
 - Kickstart 3.1 differential probes: `utility.library` and `trackdisk.device` suites in `native/src/kick_diff.blood`.

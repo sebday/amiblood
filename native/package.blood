@@ -2,7 +2,8 @@ Package {
     name: "amiga"
     entry: "amiga.main"
     deps: [
-        Dep { name: "amiga_core" }
+        Dep { name: "amiga_hw" }
+        Dep { name: "bloodstart" }
         Dep { name: "amigabos" }
     ]
     ffi: Ffi {

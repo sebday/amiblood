@@ -1,10 +1,10 @@
 # dos.library
 
-Implemented across `core/src/kick/dos.blood`, `dos_fs.blood`, `dos_hunk.blood`, and `bcpl.blood`.
+Implemented across `rom/src/dos.blood`, `dos_fs.blood`, `dos_hunk.blood`, and `bcpl.blood`.
 
 ## Implemented Subsystems
 
-- **Filesystems (`dos_fs.blood`, `core/src/ofs.blood`)**:
+- **Filesystems (`dos_fs.blood`, `hardware/src/ofs.blood`)**:
   - Read/write Amiga OFS (`DOS\0`) and FFS (`DOS\1`, `DOS\3`) floppy images across `DF0:`, `DF1:`, and `DF2:`.
   - Host-backed directory volumes (`DH0:`, `DH1:`) and `RAM:` disk support.
   - `NIL:` null device and `CON:`/`RAW:` console handles.
@@ -21,5 +21,5 @@ Implemented across `core/src/kick/dos.blood`, `dos_fs.blood`, `dos_hunk.blood`, 
 
 ## Tests
 
-- Unit tests: `core/src/kick/dos_tests.blood`.
+- Unit tests: `rom/src/dos_tests.blood`.
 - Integration tests: `native/src/harness_tests.blood` (Deluxe Galaga prefs/save overlay, OctaMED 3-disk `DF0:`–`DF2:`, DeluxePaint V picture load/save).

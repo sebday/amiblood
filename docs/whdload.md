@@ -1,6 +1,6 @@
 # WHDLoad Runtime
 
-Implemented across `core/src/kick/whdload.blood` and `core/src/kick/whdload_ops.blood`.
+Implemented across `rom/src/whdload.blood` and `rom/src/whdload_ops.blood`.
 
 ## Architecture
 
@@ -15,5 +15,5 @@ AmiBlood supports launching zipped WHDLoad archives directly (drop a `.zip` onto
 
 ## Tests
 
-- Unit tests: `core/src/kick/whdload_tests.blood`.
+- Unit tests: `rom/src/whdload_tests.blood`.
 - Integration tests: `native/src/harness_tests.blood` (`WHDLoad KickEmu 3.1 DeluxeGalagaAGA.zip boots to live AGA graphics`).

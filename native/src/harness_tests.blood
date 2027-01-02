@@ -93,7 +93,7 @@ test "harness inspect json contains required telemetry keys" {
     rom[7u64] = 0x08u8
     rom[8u64] = 0x60u8
     rom[9u64] = 0xFEu8
-    let m = amiga_core.Amiga.new(move rom)
+    let m = bloodstart.Amiga.new(move rom)
     m.reset()
     m.cpu.trace_pcs = true
     m.run_frames(1u64)
@@ -294,7 +294,7 @@ test "Deluxe Galaga boots straight to title with baked prefs and save overlay pe
             std.sys.Fs.remove_tree(save_dir)?
         }
         // Boot 1: baked GALAGA.PREFERENCES skips options straight to the AGA title screen.
-        let m1 = amiga_core.Amiga.new_bloodstart()
+        let m1 = bloodstart.Amiga.new_bloodstart()
         let sp1: [str; 2] = ["", ""]
         let sh1: [u64; 2] = [0u64, 0u64]
         assert load_disk_unit_persist(mut m1, 0u64, "disks/deluxe-galaga.adf", save_dir, mut sp1, mut sh1)?
@@ -303,7 +303,7 @@ test "Deluxe Galaga boots straight to title with baked prefs and save overlay pe
         assert m1.bus.custom.fmode == 0x0003u16
         assert m1.bus.custom.diwstrt == 0x1D5Du16
         assert m1.bus.custom.fb_vstart == 29u32
-        assert m1.bus.bk.unimpl_seen == 0u32
+        assert m1.bk.unimpl_seen == 0u32
 
         // Mutate a sector and verify save-overlay flush + reload round-trips cleanly.
         let orig = m1.bus.floppy.drive[0u64].data[1024u64]
@@ -312,7 +312,7 @@ test "Deluxe Galaga boots straight to title with baked prefs and save overlay pe
         let overlay = std.path.join(save_dir, "deluxe-galaga.adf")
         assert std.sys.Fs.exists(overlay)?
 
-        let m2 = amiga_core.Amiga.new_bloodstart()
+        let m2 = bloodstart.Amiga.new_bloodstart()
         let sp2: [str; 2] = ["", ""]
         let sh2: [u64; 2] = [0u64, 0u64]
         assert load_disk_unit_persist(mut m2, 0u64, "disks/deluxe-galaga.adf", save_dir, mut sp2, mut sh2)?
@@ -324,7 +324,7 @@ test "Deluxe Galaga boots straight to title with baked prefs and save overlay pe
 
 test "OctaMED boots, auto-loads DopeForce.med, and plays 4-channel Paula audio on Bloodstart" {
     provide { std.sys.Host } {
-        let m = amiga_core.Amiga.new_bloodstart()
+        let m = bloodstart.Amiga.new_bloodstart()
         if std.sys.Fs.exists("disks/octamed.adf")? {
             let bytes = std.sys.Fs.read("disks/octamed.adf")?
             assert m.insert_adf(0u64, move bytes, false)
@@ -361,8 +361,8 @@ test "OctaMED boots, auto-loads DopeForce.med, and plays 4-channel Paula audio o
     }
 }
 
-priv fn kick_ready() -> amiga_core.Amiga {
-    let m = amiga_core.Amiga.new_bloodstart()
+priv fn kick_ready() -> bloodstart.Amiga {
+    let m = bloodstart.Amiga.new_bloodstart()
     m.reset()
     m.run_frames(2u64)
     m
@@ -370,34 +370,34 @@ priv fn kick_ready() -> amiga_core.Amiga {
 
 test "Bloodstart AllocDosObject and FreeDosObject manage RDArgs and FIB" {
     let m = kick_ready()
-    assert m.bus.read16(amiga_core.BK_DOS_BASE - 228u32) == 0x4EF9u16
-    assert m.bus.read16(amiga_core.BK_DOS_BASE - 234u32) == 0x4EF9u16
-    m.cpu.d[1u64] = amiga_core.DOS_RDARGS
+    assert m.bus.read16(bloodstart.BK_DOS_BASE - 228u32) == 0x4EF9u16
+    assert m.bus.read16(bloodstart.BK_DOS_BASE - 234u32) == 0x4EF9u16
+    m.cpu.d[1u64] = bloodstart.DOS_RDARGS
     m.cpu.d[2u64] = 0u32
-    let _ = amiga_core.dos_trap(amiga_core.TRAP_DOS_ALLOCDOSOBJ2, mut m.cpu, mut m.bus)
+    let _ = bloodstart.dos_trap(bloodstart.TRAP_DOS_ALLOCDOSOBJ2, mut m.cpu, mut m.bus, mut m.bk)
     let rd = m.cpu.d[0u64]
     assert rd != 0u32
     let z = 0u32
-    while z < amiga_core.DOS_RDARGS_SIZE {
+    while z < bloodstart.DOS_RDARGS_SIZE {
         assert m.bus.read8(rd + z) == 0u8
         z += 1u32
     }
-    m.cpu.d[1u64] = amiga_core.DOS_FIB
+    m.cpu.d[1u64] = bloodstart.DOS_FIB
     m.cpu.d[2u64] = 0u32
-    let _ = amiga_core.dos_trap(amiga_core.TRAP_DOS_ALLOCDOSOBJ2, mut m.cpu, mut m.bus)
+    let _ = bloodstart.dos_trap(bloodstart.TRAP_DOS_ALLOCDOSOBJ2, mut m.cpu, mut m.bus, mut m.bk)
     let fib = m.cpu.d[0u64]
     assert fib != 0u32
     assert m.bus.read32(fib) == 0u32
     assert m.bus.read8(fib + 259u32) == 0u8
-    m.cpu.d[1u64] = amiga_core.DOS_RDARGS
+    m.cpu.d[1u64] = bloodstart.DOS_RDARGS
     m.cpu.d[2u64] = rd
-    let _ = amiga_core.dos_trap(amiga_core.TRAP_DOS_FREEDOSOBJ2, mut m.cpu, mut m.bus)
-    m.cpu.d[1u64] = amiga_core.DOS_FIB
+    let _ = bloodstart.dos_trap(bloodstart.TRAP_DOS_FREEDOSOBJ2, mut m.cpu, mut m.bus, mut m.bk)
+    m.cpu.d[1u64] = bloodstart.DOS_FIB
     m.cpu.d[2u64] = fib
-    let _ = amiga_core.dos_trap(amiga_core.TRAP_DOS_FREEDOSOBJ2, mut m.cpu, mut m.bus)
+    let _ = bloodstart.dos_trap(bloodstart.TRAP_DOS_FREEDOSOBJ2, mut m.cpu, mut m.bus, mut m.bk)
     m.cpu.d[1u64] = 99u32
     m.cpu.d[2u64] = 0u32
-    let _ = amiga_core.dos_trap(amiga_core.TRAP_DOS_ALLOCDOSOBJ2, mut m.cpu, mut m.bus)
+    let _ = bloodstart.dos_trap(bloodstart.TRAP_DOS_ALLOCDOSOBJ2, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 0u32
 }
 
@@ -414,16 +414,16 @@ test "Bloodstart exec named semaphores Add Find and Rem" {
     m.bus.write8(name + label.len().to_u32(), 0u8)
     m.bus.write32(sem + 10u32, name)
     m.cpu.a[0u64] = sem
-    let _ = amiga_core.exec_trap(amiga_core.TRAP_EXEC_INITSEM, mut m.cpu, mut m.bus)
+    let _ = bloodstart.exec_trap(bloodstart.TRAP_EXEC_INITSEM, mut m.cpu, mut m.bus, mut m.bk)
     m.cpu.a[1u64] = sem
-    let _ = amiga_core.exec_trap(amiga_core.TRAP_EXEC_ADDSEM, mut m.cpu, mut m.bus)
+    let _ = bloodstart.exec_trap(bloodstart.TRAP_EXEC_ADDSEM, mut m.cpu, mut m.bus, mut m.bk)
     m.cpu.a[1u64] = name
-    let _ = amiga_core.exec_trap(amiga_core.TRAP_EXEC_FINDSEM, mut m.cpu, mut m.bus)
+    let _ = bloodstart.exec_trap(bloodstart.TRAP_EXEC_FINDSEM, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == sem
     m.cpu.a[1u64] = sem
-    let _ = amiga_core.exec_trap(amiga_core.TRAP_EXEC_REMSEM, mut m.cpu, mut m.bus)
+    let _ = bloodstart.exec_trap(bloodstart.TRAP_EXEC_REMSEM, mut m.cpu, mut m.bus, mut m.bk)
     m.cpu.a[1u64] = name
-    let _ = amiga_core.exec_trap(amiga_core.TRAP_EXEC_FINDSEM, mut m.cpu, mut m.bus)
+    let _ = bloodstart.exec_trap(bloodstart.TRAP_EXEC_FINDSEM, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 0u32
 }
 
@@ -431,7 +431,7 @@ test "Bloodstart GetDefaultPubScreen copies Workbench" {
     let m = kick_ready()
     let buf = 0x00024200u32
     m.cpu.a[0u64] = buf
-    let _ = amiga_core.intuition_trap(amiga_core.TRAP_INTUI_GETDEFPUB, mut m.cpu, mut m.bus)
+    let _ = bloodstart.intuition_trap(bloodstart.TRAP_INTUI_GETDEFPUB, mut m.cpu, mut m.bus, mut m.bk)
     assert m.bus.read8(buf) == 87u8
     assert m.bus.read8(buf + 8u32) == 104u8
     assert m.bus.read8(buf + 9u32) == 0u8
@@ -441,24 +441,24 @@ test "Bloodstart OpenMonitor and CloseMonitor return a PAL MonitorSpec" {
     let m = kick_ready()
     m.cpu.a[1u64] = 0u32
     m.cpu.d[0u64] = 0u32
-    let _ = amiga_core.graphics_trap(amiga_core.TRAP_GFX_OPENMONITOR, mut m.cpu, mut m.bus)
+    let _ = bloodstart.graphics_trap(bloodstart.TRAP_GFX_OPENMONITOR, mut m.cpu, mut m.bus, mut m.bk)
     let spec = m.cpu.d[0u64]
     assert spec != 0u32
     assert m.bus.read16(spec + 24u32) == 2u16
     m.cpu.a[0u64] = spec
-    let _ = amiga_core.graphics_trap(amiga_core.TRAP_GFX_CLOSEMONITOR, mut m.cpu, mut m.bus)
+    let _ = bloodstart.graphics_trap(bloodstart.TRAP_GFX_CLOSEMONITOR, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 1u32
 }
 
 test "Bloodstart SetFunction patches a library vector and returns the old entry" {
     let m = kick_ready()
-    let vec = amiga_core.BK_INTUI_BASE - 588u32
+    let vec = bloodstart.BK_INTUI_BASE - 588u32
     let old_jmp = m.bus.read32(vec + 2u32)
     let neu = 0x00025000u32
-    m.cpu.a[1u64] = amiga_core.BK_INTUI_BASE
+    m.cpu.a[1u64] = bloodstart.BK_INTUI_BASE
     m.cpu.a[0u64] = 0xFFFFFDB4u32
     m.cpu.d[0u64] = neu
-    let _ = amiga_core.exec_trap(amiga_core.TRAP_EXEC_SETFUNC, mut m.cpu, mut m.bus)
+    let _ = bloodstart.exec_trap(bloodstart.TRAP_EXEC_SETFUNC, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == old_jmp
     assert m.bus.read16(vec) == 0x4EF9u16
     assert m.bus.read32(vec + 2u32) == neu
@@ -466,45 +466,45 @@ test "Bloodstart SetFunction patches a library vector and returns the old entry"
 
 test "Bloodstart intuition menu and pointer LVOs are callable" {
     let m = kick_ready()
-    let _ = amiga_core.intuition_trap(amiga_core.TRAP_INTUI_OFFMENU, mut m.cpu, mut m.bus)
-    let _ = amiga_core.intuition_trap(amiga_core.TRAP_INTUI_ONMENU, mut m.cpu, mut m.bus)
+    let _ = bloodstart.intuition_trap(bloodstart.TRAP_INTUI_OFFMENU, mut m.cpu, mut m.bus, mut m.bk)
+    let _ = bloodstart.intuition_trap(bloodstart.TRAP_INTUI_ONMENU, mut m.cpu, mut m.bus, mut m.bk)
     m.cpu.d[0u64] = 5u32
-    let _ = amiga_core.intuition_trap(amiga_core.TRAP_INTUI_SETMOUSEQ, mut m.cpu, mut m.bus)
+    let _ = bloodstart.intuition_trap(bloodstart.TRAP_INTUI_SETMOUSEQ, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 0u32
-    let _ = amiga_core.intuition_trap(amiga_core.TRAP_INTUI_SHOWTITLE, mut m.cpu, mut m.bus)
+    let _ = bloodstart.intuition_trap(bloodstart.TRAP_INTUI_SHOWTITLE, mut m.cpu, mut m.bus, mut m.bk)
     let spr = 0x00024300u32
     m.bus.write16(spr + 4u32, 0x8000u16)
     m.bus.write16(spr + 6u32, 0x4000u16)
     m.cpu.a[1u64] = spr
     m.cpu.d[0u64] = 1u32
     m.cpu.d[1u64] = 16u32
-    let _ = amiga_core.intuition_trap(amiga_core.TRAP_INTUI_SETPOINTER, mut m.cpu, mut m.bus)
-    assert m.bus.read16(amiga_core.BK_PTR_SPRITE + 4u32) == 0x8000u16
+    let _ = bloodstart.intuition_trap(bloodstart.TRAP_INTUI_SETPOINTER, mut m.cpu, mut m.bus, mut m.bk)
+    assert m.bus.read16(bloodstart.BK_PTR_SPRITE + 4u32) == 0x8000u16
 }
 
 test "Bloodstart graphics pen drawmode and soft style LVOs" {
     let m = kick_ready()
     let rp = 0x00024400u32
-    m.bus.write8(rp + amiga_core.RP_FGPEN, 7u8)
-    m.bus.write8(rp + amiga_core.RP_DRAWMODE, 1u8)
-    m.bus.write8(rp + amiga_core.RP_ALGOSTYLE, 0u8)
+    m.bus.write8(rp + bloodstart.RP_FGPEN, 7u8)
+    m.bus.write8(rp + bloodstart.RP_DRAWMODE, 1u8)
+    m.bus.write8(rp + bloodstart.RP_ALGOSTYLE, 0u8)
     m.cpu.a[0u64] = rp
-    let _ = amiga_core.graphics_trap(amiga_core.TRAP_GFX_GETAPEN, mut m.cpu, mut m.bus)
+    let _ = bloodstart.graphics_trap(bloodstart.TRAP_GFX_GETAPEN, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 7u32
-    let _ = amiga_core.graphics_trap(amiga_core.TRAP_GFX_GETDRMD, mut m.cpu, mut m.bus)
+    let _ = bloodstart.graphics_trap(bloodstart.TRAP_GFX_GETDRMD, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 1u32
     m.cpu.a[1u64] = rp
     m.cpu.d[0u64] = 2u32
     m.cpu.d[1u64] = 2u32
-    let _ = amiga_core.graphics_trap(amiga_core.TRAP_GFX_SETSOFT, mut m.cpu, mut m.bus)
+    let _ = bloodstart.graphics_trap(bloodstart.TRAP_GFX_SETSOFT, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 2u32
-    let _ = amiga_core.graphics_trap(amiga_core.TRAP_GFX_ASKSOFT, mut m.cpu, mut m.bus)
+    let _ = bloodstart.graphics_trap(bloodstart.TRAP_GFX_ASKSOFT, mut m.cpu, mut m.bus, mut m.bk)
     assert m.cpu.d[0u64] == 2u32
 }
 
 test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
     provide { std.sys.Host } {
-        let m = amiga_core.Amiga.new_bloodstart()
+        let m = bloodstart.Amiga.new_bloodstart()
         if std.sys.Fs.exists("disks/dpaint5-demo.adf")? {
             let bytes = std.sys.Fs.read("disks/dpaint5-demo.adf")?
             assert m.insert_adf(0u64, move bytes, false)
@@ -512,9 +512,9 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             m.run_frames(260u64)
             assert m.cpu.linef_count == 0u64
             assert m.cpu.last_exc == 0u32
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.bplcon0 == 0x6200u16
-            assert m.bus.custom.fb_h == amiga_core.FB_H
+            assert m.bus.custom.fb_h == amiga_hw.FB_H
             // Auto-loaded 64-colour AGA BoingBall canvas is already open; drag a brushstroke on it.
             let before = harness_fb_hash(m.bus.custom.fb.view_of())
             m.set_mouse(-120i32, -120i32, false, false)
@@ -536,7 +536,7 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             let after = harness_fb_hash(m.bus.custom.fb.view_of())
             assert m.cpu.linef_count == 0u64
             assert m.cpu.last_exc == 0u32
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.bplcon0 == 0x6200u16
             assert after != before
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
@@ -550,21 +550,21 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             m.run_frames(2u64)
             m.set_mouse(0i32, 0i32, false, true)
             m.run_frames(4u64)
-            assert m.bus.bk.menu_open
-            assert m.bus.bk.menu_sel_m == 0i32
+            assert m.bk.menu_open
+            assert m.bk.menu_sel_m == 0i32
             m.set_mouse(0i32, 58i32, false, true)
             m.run_frames(4u64)
-            assert m.bus.bk.menu_sel_i == 4i32
+            assert m.bk.menu_sel_i == 4i32
             m.set_mouse(80i32, 0i32, false, true)
             m.run_frames(4u64)
-            assert m.bus.bk.menu_sel_s == 0i32
+            assert m.bk.menu_sel_s == 0i32
             m.set_mouse(0i32, 0i32, false, false)
             m.run_frames(20u64)
-            assert !m.bus.bk.menu_open
+            assert !m.bk.menu_open
             let flipped = harness_fb_hash(m.bus.custom.fb.view_of())
             assert flipped != after
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
 
             // Hold RMB -> Pic. -> Load.. spawns DPaint ASL Process and loads the next artwork.
             m.set_mouse(-120i32, -120i32, false, false)
@@ -575,18 +575,18 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             m.run_frames(2u64)
             m.set_mouse(0i32, 0i32, false, true)
             m.run_frames(4u64)
-            assert m.bus.bk.menu_open
-            assert m.bus.bk.menu_sel_m == 0i32
+            assert m.bk.menu_open
+            assert m.bk.menu_sel_m == 0i32
             m.set_mouse(0i32, 14i32, false, true)
             m.run_frames(4u64)
-            assert m.bus.bk.menu_sel_i == 0i32
+            assert m.bk.menu_sel_i == 0i32
             m.set_mouse(0i32, 0i32, false, false)
             m.run_frames(120u64)
-            assert !m.bus.bk.menu_open
+            assert !m.bk.menu_open
             let loaded = harness_fb_hash(m.bus.custom.fb.view_of())
             assert loaded != flipped
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
         }
     }
 }
@@ -594,13 +594,13 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
 test "State of the Art boots and renders on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/state-of-the-art.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/state-of-the-art.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(1550u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.fb_h >= 280u64
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 10.0
         }
@@ -610,7 +610,7 @@ test "State of the Art boots and renders on Bloodstart" {
 test "Jesus on Es boots, accepts fire, and continues from disk 2" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/jesus-on-es.adf")? && std.sys.Fs.exists("disks/jesus-on-es-2.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/jesus-on-es.adf")?
             let disk2_pre = std.sys.Fs.read("disks/jesus-on-es-2.adf")?
             assert m.insert_adf(0u64, move bytes, false)
@@ -618,13 +618,13 @@ test "Jesus on Es boots, accepts fire, and continues from disk 2" {
             m.reset()
             m.run_frames(700u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             // "LSD PRE" intro letters on black background (no Part 2 static corrupting plane 5).
             let intro_pct = harness_non_black_pct(m.bus.custom.fb.view_of())
             assert intro_pct > 10.0 && intro_pct < 45.0
             m.run_frames(300u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 10.0
             m.set_joy1(0u16, true)
             m.run_frames(8u64)
@@ -635,7 +635,7 @@ test "Jesus on Es boots, accepts fire, and continues from disk 2" {
             assert m.insert_adf(0u64, move disk2, false)
             m.run_frames(400u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
         }
     }
 }
@@ -643,14 +643,14 @@ test "Jesus on Es boots, accepts fire, and continues from disk 2" {
 test "Nexus 7 boots and renders on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/nexus-7.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/nexus-7.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(800u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
-            assert (m.cpu.sr & amiga_core.SR_S) == 0u16
+            assert m.bk.unimpl_seen == 0u32
+            assert (m.cpu.sr & amiga_hw.SR_S) == 0u16
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 3.0
             assert m.bus.custom.bplcon0 != 0x0001u16
         }
@@ -660,7 +660,7 @@ test "Nexus 7 boots and renders on Bloodstart" {
 test "Nexus 7 exits cleanly on LMB click without Line-F crash" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/nexus-7.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/nexus-7.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
@@ -674,7 +674,7 @@ test "Nexus 7 exits cleanly on LMB click without Line-F crash" {
             assert m.cpu.linef_count == 0u64
             assert m.bloodstart_program_exited()
             assert !m.loading_warp_eligible()
-            assert m.bus.custom.cop1lc == amiga_core.BK_IDLE_COPPER
+            assert m.bus.custom.cop1lc == bloodstart.BK_IDLE_COPPER
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 5.0
         }
     }
@@ -683,7 +683,7 @@ test "Nexus 7 exits cleanly on LMB click without Line-F crash" {
 test "Friday at Eight exits cleanly on LMB click and restores Bloodstart idle art" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/friday-at-eight.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/friday-at-eight.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
@@ -697,7 +697,7 @@ test "Friday at Eight exits cleanly on LMB click and restores Bloodstart idle ar
             assert m.cpu.linef_count == 0u64
             assert m.bloodstart_program_exited()
             assert !m.loading_warp_eligible()
-            assert m.bus.custom.cop1lc == amiga_core.BK_IDLE_COPPER
+            assert m.bus.custom.cop1lc == bloodstart.BK_IDLE_COPPER
             // Verify Bloodstart idle art (not just a bare copper bar) was redrawn
             // even though Friday at Eight is an OCS demo with FMODE == 0.
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 5.0
@@ -708,13 +708,13 @@ test "Friday at Eight exits cleanly on LMB click and restores Bloodstart idle ar
 test "Skidmarks boots, starts a race with F1 and fire, and plays audio" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/skidmarks-demo.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/skidmarks-demo.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(650u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 20.0
             m.push_key(0x50u8)
             m.run_frames(20u64)
@@ -728,7 +728,7 @@ test "Skidmarks boots, starts a race with F1 and fire, and plays audio" {
             m.run_frames(40u64)
             let after = harness_fb_hash(m.bus.custom.fb.view_of())
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.bplcon0 == 0x4300u16
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
             assert after != before
@@ -740,13 +740,13 @@ test "Skidmarks boots, starts a race with F1 and fire, and plays audio" {
 test "Zeewolf 2 boots, enters flight with fire, plays audio, and changes view on mouse move" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/zeewolf2-demo.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/zeewolf2-demo.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(3000u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 10.0
             let press = 0u64
             while press < 3u64 {
@@ -760,7 +760,7 @@ test "Zeewolf 2 boots, enters flight with fire, plays audio, and changes view on
             let flight = harness_fb_hash(m.bus.custom.fb.view_of())
             let audio = m.mix_audio()
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 15.0
             assert harness_audio_rms(audio.view_of()) > 0.005f64
             let step = 0u64
@@ -773,7 +773,7 @@ test "Zeewolf 2 boots, enters flight with fire, plays audio, and changes view on
             let turned = harness_fb_hash(m.bus.custom.fb.view_of())
             assert turned != flight
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
         }
     }
 }
@@ -781,7 +781,7 @@ test "Zeewolf 2 boots, enters flight with fire, plays audio, and changes view on
 test "Worms boots from both disks to the visible demo menu" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/worms-demo.adf")? && std.sys.Fs.exists("disks/worms-demo-2.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let d0 = std.sys.Fs.read("disks/worms-demo.adf")?
             let d1 = std.sys.Fs.read("disks/worms-demo-2.adf")?
             assert m.insert_adf(0u64, move d0, false)
@@ -789,7 +789,7 @@ test "Worms boots from both disks to the visible demo menu" {
             m.reset()
             m.run_frames(1000u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.cpu.pc != 0x00002006u32
             assert m.bus.custom.bplcon0 == 0x6300u16
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
@@ -800,7 +800,7 @@ test "Worms boots from both disks to the visible demo menu" {
 test "Worms enters a live match, moves a worm, and plays fire audio" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/worms-demo.adf")? && std.sys.Fs.exists("disks/worms-demo-2.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let d0 = std.sys.Fs.read("disks/worms-demo.adf")?
             let d1 = std.sys.Fs.read("disks/worms-demo-2.adf")?
             assert m.insert_adf(0u64, move d0, false)
@@ -808,7 +808,7 @@ test "Worms enters a live match, moves a worm, and plays fire audio" {
             m.reset()
             m.run_frames(1000u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.bplcon0 == 0x6300u16
             assert m.bus.custom.bpl1mod == -2i16
             assert m.bus.custom.ddfstrt == 0x0030u16
@@ -865,7 +865,7 @@ test "Worms enters a live match, moves a worm, and plays fire audio" {
             m.set_mouse(0i32, 0i32, false, false)
             m.run_frames(700u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.bplcon0 == 0x5300u16
             assert m.bus.custom.bpl1mod == -2i16
             assert m.bus.custom.bpl2mod == -2i16
@@ -891,7 +891,7 @@ test "Worms enters a live match, moves a worm, and plays fire audio" {
             }
             assert red > 100u32
             let before = harness_fb_hash(m.bus.custom.fb.view_of())
-            assert (m.bus.custom.dmacon & amiga_core.DMA_BLITTER) != 0u16
+            assert (m.bus.custom.dmacon & amiga_hw.DMA_BLITTER) != 0u16
             m.push_key(0x4Eu8)
             m.run_frames(20u64)
             m.push_key(0xCEu8)
@@ -931,7 +931,7 @@ test "Worms enters a live match, moves a worm, and plays fire audio" {
             }
             assert saw_explosion
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_fb_hash(m.bus.custom.fb.view_of()) != moved
         }
     }
@@ -940,13 +940,13 @@ test "Worms enters a live match, moves a worm, and plays fire audio" {
 test "The Settlers boots past the intro into the live map and follows the mouse" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/settlers-demo.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/settlers-demo.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(1200u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.diwstrt == 0x1871u16
             assert m.bus.custom.diwstop == 0x31D1u16
             assert m.bus.custom.ddfstrt == 0x0030u16
@@ -1003,7 +1003,7 @@ test "The Settlers boots past the intro into the live map and follows the mouse"
             m.set_mouse(0i32, 0i32, false, false)
             m.run_frames(250u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 80.0
             let audio = m.mix_audio()
             assert harness_audio_peak(audio.view_of()) > 10u32
@@ -1018,12 +1018,12 @@ test "The Settlers boots past the intro into the live map and follows the mouse"
             let after = harness_fb_hash(m.bus.custom.fb.view_of())
             assert after != before
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.fb_vstart == 32u32
             assert m.bus.custom.fb_h >= 273u64
-            assert m.bus.custom.fb.len() == amiga_core.FB_W * m.bus.custom.fb_h
+            assert m.bus.custom.fb.len() == amiga_hw.FB_W * m.bus.custom.fb_h
             let toolbar_px = 0u64
-            let ti = 256u64 * amiga_core.FB_W
+            let ti = 256u64 * amiga_hw.FB_W
             while ti < m.bus.custom.fb.len() {
                 if (m.bus.custom.fb[ti] & 0x00FFFFFFu32) != 0u32 {
                     toolbar_px += 1u64
@@ -1038,18 +1038,18 @@ test "The Settlers boots past the intro into the live map and follows the mouse"
 test "The Settlers expands PAL overscan to 273 lines and renders bottom toolbar" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/settlers-demo.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/settlers-demo.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(1200u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.fb_vstart == 32u32
             assert m.bus.custom.fb_h >= 273u64
-            assert m.bus.custom.fb.len() == amiga_core.FB_W * m.bus.custom.fb_h
+            assert m.bus.custom.fb.len() == amiga_hw.FB_W * m.bus.custom.fb_h
             let overscan_lit = 0u64
-            let i = 256u64 * amiga_core.FB_W
+            let i = 256u64 * amiga_hw.FB_W
             while i < m.bus.custom.fb.len() {
                 if (m.bus.custom.fb[i] & 0x00FFFFFFu32) != 0u32 {
                     overscan_lit += 1u64
@@ -1126,7 +1126,7 @@ test "Bloodbench Mount Disk Folder groups multi-disk ADFs on DH1 and ejects clea
 
         let tmp = "/tmp/amiblood-test-dh1"
         std.sys.Fs.make_dir_all(tmp)?
-        let blank = Vec.filled<u8>(amiga_core.ADF_SIZE, 0u8)
+        let blank = Vec.filled<u8>(amiga_hw.ADF_SIZE, 0u8)
         std.sys.Fs.write("${tmp}/TestGame-1.adf", blank.clone())?
         std.sys.Fs.write("${tmp}/TestGame-2.adf", blank.clone())?
         std.sys.Fs.write("${tmp}/TestGame-3.adf", blank.clone())?
@@ -1171,13 +1171,13 @@ test "Bloodbench Mount Disk Folder groups multi-disk ADFs on DH1 and ejects clea
 test "Arte boots and renders with audio on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/arte.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/arte.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(800u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 20.0
             let audio = m.mix_audio()
             assert harness_audio_rms(audio.view_of()) > 0.005f64
@@ -1188,7 +1188,7 @@ test "Arte boots and renders with audio on Bloodstart" {
 test "Love boots from both disks and renders AGA graphics with audio on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/love.adf")? && std.sys.Fs.exists("disks/love-2.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let d0 = std.sys.Fs.read("disks/love.adf")?
             let d1 = std.sys.Fs.read("disks/love-2.adf")?
             assert m.insert_adf(0u64, move d0, false)
@@ -1196,7 +1196,7 @@ test "Love boots from both disks and renders AGA graphics with audio on Bloodsta
             m.reset()
             m.run_frames(800u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
             let audio = m.mix_audio()
             assert harness_audio_rms(audio.view_of()) > 0.005f64
@@ -1207,13 +1207,13 @@ test "Love boots from both disks and renders AGA graphics with audio on Bloodsta
 test "Real boots and renders AGA graphics with audio on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/real.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/real.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(800u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 5.0
             let audio = m.mix_audio()
             assert harness_audio_rms(audio.view_of()) > 0.005f64
@@ -1224,7 +1224,7 @@ test "Real boots and renders AGA graphics with audio on Bloodstart" {
 test "Desert Dream boots from both disks and renders with audio on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/desert-dream.adf")? && std.sys.Fs.exists("disks/desert-dream-2.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let d0 = std.sys.Fs.read("disks/desert-dream.adf")?
             let d1 = std.sys.Fs.read("disks/desert-dream-2.adf")?
             assert m.insert_adf(0u64, move d0, false)
@@ -1232,7 +1232,7 @@ test "Desert Dream boots from both disks and renders with audio on Bloodstart" {
             m.reset()
             m.run_frames(800u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 2.0
             let audio = m.mix_audio()
             assert harness_audio_rms(audio.view_of()) > 0.01f64
@@ -1243,13 +1243,13 @@ test "Desert Dream boots from both disks and renders with audio on Bloodstart" {
 test "Enigma boots and renders PAL overscan with audio on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/enigma.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/enigma.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(1000u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.fb_h >= 270u64
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 1.0
             let audio = m.mix_audio()
@@ -1261,13 +1261,13 @@ test "Enigma boots and renders PAL overscan with audio on Bloodstart" {
 test "World of Commodore boots and renders with audio on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/world-of-commodore.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/world-of-commodore.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(1000u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 20.0
             let audio = m.mix_audio()
             assert harness_audio_rms(audio.view_of()) > 0.005f64
@@ -1278,13 +1278,13 @@ test "World of Commodore boots and renders with audio on Bloodstart" {
 test "242 boots and renders with audio on Bloodstart" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/242.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/242.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
             m.run_frames(800u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 30.0
             let audio = m.mix_audio()
             assert harness_audio_rms(audio.view_of()) > 0.005f64
@@ -1294,13 +1294,13 @@ test "242 boots and renders with audio on Bloodstart" {
 
 fn assert_game_disk_boots(path: str, frames: u64, min_nb: f64) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(path.clone())? { return }
-    let m = amiga_core.Amiga.new_bloodstart()
+    let m = bloodstart.Amiga.new_bloodstart()
     let bytes = std.sys.Fs.read(path)?
     assert m.insert_adf(0u64, move bytes, false)
     m.reset()
     m.run_frames(frames)
     assert m.cpu.linef_count == 0u64
-    assert m.bus.bk.unimpl_seen == 0u32
+    assert m.bk.unimpl_seen == 0u32
     assert harness_non_black_pct(m.bus.custom.fb.view_of()) > min_nb
 }
 
@@ -1319,7 +1319,7 @@ test "Added playable game and coverdisk demos boot cleanly on Bloodstart" {
         assert_game_disk_boots("disks/lotus3-demo.adf", 900u64, 40.0)?
 
         if std.sys.Fs.exists("disks/exile-demo.adf")? {
-            let m = amiga_core.Amiga.new_bloodstart()
+            let m = bloodstart.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/exile-demo.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
@@ -1333,7 +1333,7 @@ test "Added playable game and coverdisk demos boot cleanly on Bloodstart" {
             m.set_mouse(0i32, 0i32, false, false)
             m.run_frames(250u64)
             assert m.cpu.linef_count == 0u64
-            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 30.0
         }
     }
@@ -1386,7 +1386,7 @@ test "Bloodbench Drop ADF and DH1 mount accept zipped ADF archives" {
     provide { std.sys.Host } {
         let tmp = "/tmp/amiblood-test-zip-adf"
         std.sys.Fs.make_dir_all(tmp)?
-        let blank = Vec.filled<u8>(amiga_core.ADF_SIZE, 0u8)
+        let blank = Vec.filled<u8>(amiga_hw.ADF_SIZE, 0u8)
         let zip_bytes = harness_build_stored_zip_one("ZippedDisk.adf", blank.view_of())
         let zip_path = "${tmp}/ZippedGame.zip"
         std.sys.Fs.write(zip_path.clone(), zip_bytes)?
@@ -1412,7 +1412,7 @@ priv fn harness_assert_whd_zip_boots(path: str, frames: u64, min_non_black: f64,
     if !std.sys.Fs.exists(path.clone())? {
         return
     }
-    let m = amiga_core.Amiga.new_bloodstart()
+    let m = bloodstart.Amiga.new_bloodstart()
     let res = boot_zip_into_emu(mut m, path)?
     assert res.0 && res.2
     let peak = 0u32
@@ -1427,7 +1427,7 @@ priv fn harness_assert_whd_zip_boots(path: str, frames: u64, min_non_black: f64,
         f += 1u64
     }
     assert !m.bloodstart_program_exited()
-    assert m.bus.bk.unimpl_seen == 0u32
+    assert m.bk.unimpl_seen == 0u32
     assert harness_non_black_pct(m.bus.custom.fb.view_of()) > min_non_black
     if check_audio {
         assert peak > 100u32
@@ -1503,7 +1503,7 @@ test "WHDLoad zip .info icon extracts and decodes via parse_amiga_info" {
         let p = "/mnt/internal/Software/Amiga/games/Settlers.zip"
         if std.sys.Fs.exists(p)? {
             let zbytes = std.sys.Fs.read(p)?
-            let info_opt = amiga_core.zip_extract_primary_info(zbytes.view_of())
+            let info_opt = bloodstart.zip_extract_primary_info(zbytes.view_of())
             match info_opt {
                 .Some(ibytes) => {
                     match amigabos.parse_amiga_info(ibytes.view_of()) {

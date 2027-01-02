@@ -1,6 +1,6 @@
 # intuition.library & gadtools.library
 
-Implemented across `core/src/kick/intuition.blood`, `intuition_idcmp.blood`, `intuition_menus.blood`, and `libs_extra.blood` (GadTools, ASL, Workbench, Icon).
+Implemented across `rom/src/intuition.blood`, `intuition_idcmp.blood`, `intuition_menus.blood`, and `libs_extra.blood` (GadTools, ASL, Workbench, Icon).
 
 ## Implemented Subsystems
 
@@ -23,6 +23,6 @@ Implemented across `core/src/kick/intuition.blood`, `intuition_idcmp.blood`, `in
 
 ## Tests
 
-- Unit tests: `core/src/kick/intuition_tests.blood`.
+- Unit tests: `rom/src/intuition_tests.blood`.
 - Kickstart 3.1 differential probe: `layers and intuition` suite in `native/src/kick_diff.blood`.
 - App regressions: `tools/test_apps.sh` (DeluxePaint V menus, brush drawing, ASL file requester, OctaMED GUI).

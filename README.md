@@ -18,13 +18,13 @@ Zero Commodore ROM bytes were copied or disassembled. Bloodstart 0.1 is a clean-
 
 ## Architecture
 
-Amiblood is a four-package Blood workspace:
+Amiblood is a five-package Blood workspace:
 
-- **`core/` (`amiga_core`)** — 100% pure Blood hardware emulation & ROM (zero FFI, zero `Fs`/`Stdio`, native + `wasm32`):
+- **`hardware/` (`amiga_hw`)** — 100% pure Blood Amiga A1200 hardware emulation (zero FFI, zero `Fs`/`Stdio`, zero ROM coupling, native + `wasm32`):
   - **CPU**: Motorola 68EC020 instruction core + gated 32-entry PC trace ring.
   - **Chipset (OCS/ECS/AGA)**: 2 MB Chip RAM + 8 MB Fast RAM, sub-scanline horizontal Copper `WAIT`/`SKIP`/`MOVE`, Blitter, `HAM8`, Dual Playfield (`DBLPF`) with `BPLCON2` priority, `BPLCON4` palette banks & `BPLAM`, wide & attached 16-color sprites, `LACE` interlace field weaving.
-  - **Audio & I/O**: Paula 4-channel stereo DMA + CIA-A hardware LED low-pass filter, CIA-A/B timers & interrupts, DF0/DF1 MFM floppy controller, Gayle IDE / RDB hard disk (`Workbench.hdf`).
-  - **`Bloodstart 0.1` (`core/src/kick/`)**: Clean-room 512 KB A1200 Kickstart ROM (OS 3.1 / 40.68 ABI) implemented in Blood from public NDK 3.1 / RKRM documentation — `exec.library` (free-list allocator, lists, signals, MsgPorts, interrupts, preemptive 68020 task switcher), `dos.library` (OFS/FFS reader, Amiga Hunk `LoadSeg`, `S/Startup-Sequence`), `graphics.library` & `layers.library` (Copper `LoadView`, blits, Topaz 8 ROM font), `intuition.library` (Screens, Windows, Gadgets, IDCMP), `trackdisk.device`, `timer.device`, `scsi.device`, `utility`, `gadtools`, `icon`, `keymap`, `diskfont`, `ciaa`/`ciab`/`disk.resource`, and `math`.
+  - **Audio & I/O**: Paula 4-channel stereo DMA + CIA-A hardware LED low-pass filter, CIA-A/B timers & interrupts, DF0/DF1/DF2 MFM floppy controller, Gayle IDE / RDB hard disk (`Workbench.hdf`).
+- **`rom/` (`bloodstart`)** — Clean-room 512 KB A1200 Kickstart ROM (`Bloodstart 0.1`, OS 3.1 / 40.68 ABI), clean-room WHDLoad runtime, and assembled `Amiga` machine implemented in pure Blood from public NDK 3.1 / RKRM documentation — `exec.library` (free-list allocator, pools, lists, signals, MsgPorts, interrupts, preemptive 68020 task switcher), `dos.library` (OFS/FFS reader/writer, Amiga Hunk `LoadSeg`, `S/Startup-Sequence`), `graphics.library` & `layers.library` (Copper `LoadView`, blits, Regions, `ScalerDiv`, Topaz 8/9 ROM fonts), `intuition.library` (Screens, Windows, Gadgets, Menus, IDCMP), `trackdisk.device`, `timer.device`, `scsi.device`, `utility`, `gadtools`, `icon`, `keymap`, `diskfont`, `ciaa`/`ciab`/`disk.resource`, and `math`.
 - **`os/` (`amigabos` — Bloodbench 0.1)** — 100% pure Blood 640×256 PAL HiRes desktop OS:
   - Authentic Intuition chrome, Topaz 8 bitmap font, strict right-click-hold menu bar, double-click titlebar maximize, word-wrapped MultiView reader, live AmigaShell, writable `RAM Disk`, and `Prefs` (**MagicWB Light** & **Dark** palettes, **Sharp** / **1084S CRT** / **Smooth HD** shaders, ROM toggle).
 - **`native/` (`amiga` -> `amiblood`)** — SDL2 + OpenGL 3.3 Core host with subtle 1084S CRT / Sharp / Smooth HD shaders, live audio, multi-disk swapping, and an autonomous headless testbench.
