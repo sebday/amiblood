@@ -300,6 +300,7 @@ test "Deluxe Galaga boots straight to title with baked prefs and save overlay pe
         m1.run_frames(550u64)
         assert m1.bus.custom.fmode == 0x0003u16
         assert m1.bus.custom.diwstrt == 0x057Eu16
+        assert m1.bus.custom.fb_vstart == 33u32
         assert m1.bus.bk.unimpl_seen == 0u32
 
         // Mutate a sector and verify save-overlay flush + reload round-trips cleanly.
@@ -511,6 +512,7 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             assert m.cpu.last_exc == 0u32
             assert m.bus.bk.unimpl_seen == 0u32
             assert m.bus.custom.bplcon0 == 0x6200u16
+            assert m.bus.custom.fb_h == amiga_core.FB_H
             // Auto-loaded 64-colour AGA BoingBall canvas is already open; drag a brushstroke on it.
             let before = harness_fb_hash(m.bus.custom.fb.view_of())
             m.set_mouse(-120i32, -120i32, false, false)
@@ -597,6 +599,7 @@ test "State of the Art boots and renders on Bloodstart" {
             m.run_frames(1550u64)
             assert m.cpu.linef_count == 0u64
             assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bus.custom.fb_h >= 280u64
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 10.0
         }
     }
@@ -1014,6 +1017,44 @@ test "The Settlers boots past the intro into the live map and follows the mouse"
             assert after != before
             assert m.cpu.linef_count == 0u64
             assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bus.custom.fb_vstart == 32u32
+            assert m.bus.custom.fb_h >= 273u64
+            assert m.bus.custom.fb.len() == amiga_core.FB_W * m.bus.custom.fb_h
+            let toolbar_px = 0u64
+            let ti = 256u64 * amiga_core.FB_W
+            while ti < m.bus.custom.fb.len() {
+                if (m.bus.custom.fb[ti] & 0x00FFFFFFu32) != 0u32 {
+                    toolbar_px += 1u64
+                }
+                ti += 1u64
+            }
+            assert toolbar_px > 5000u64
+        }
+    }
+}
+
+test "The Settlers expands PAL overscan to 273 lines and renders bottom toolbar" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/settlers-demo.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/settlers-demo.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(1200u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bus.custom.fb_vstart == 32u32
+            assert m.bus.custom.fb_h >= 273u64
+            assert m.bus.custom.fb.len() == amiga_core.FB_W * m.bus.custom.fb_h
+            let overscan_lit = 0u64
+            let i = 256u64 * amiga_core.FB_W
+            while i < m.bus.custom.fb.len() {
+                if (m.bus.custom.fb[i] & 0x00FFFFFFu32) != 0u32 {
+                    overscan_lit += 1u64
+                }
+                i += 1u64
+            }
+            assert overscan_lit > 5000u64
         }
     }
 }

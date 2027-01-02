@@ -1362,3 +1362,106 @@ test "midline copper SPRxPOS reuse and BPLCON4 bank switch re-triggers sprite on
     assert bus.custom.fb[row + 62u64] == 0xFFFF0000u32
     assert bus.custom.fb[row + 318u64] == 0xFF00FF00u32
 }
+
+test "PAL overscan expands dynamically to 273 lines and shrinks back after hysteresis" {
+    let bus = custom_bus()
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL
+    bus.custom.bplcon0 = 0x1200u16
+    bus.custom.ddfstrt = 0x0038u16
+    bus.custom.ddfstop = 0x00D0u16
+    bus.custom.bpl1mod = -40i16 // repeat same 40-byte row on every scanline
+    bus.custom.bpl2mod = -40i16
+    bus.custom.aga_rgb[1u64] = 0x0022CC44u32
+    bus.chip[0x4000u64] = 0x80u8
+
+    // Settlers-style 273-line PAL overscan: vpos 32..305 (DIWSTRT=$2081, DIWSTOP=$31C1).
+    bus.custom.diwstrt = 0x2081u16
+    bus.custom.diwstop = 0x31C1u16
+    bus.custom.bplpt[0u64] = 0x4000u32
+    let v = 0u32
+    while v < PAL_LINES {
+        bus.custom.vpos = v
+        bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+        bus.custom.draw_sprites(bus.chip.view_of(), CHIP_RAM_MASK)
+        v = v + 1u32
+    }
+    assert bus.custom.fb_vstart == 32u32
+    assert bus.custom.fb_h == 273u64
+    assert bus.custom.fb.len() == FB_W * 273u64
+    // Bottom overscan line (vpos 304 -> fb_y 272) rendered immediately on the expansion frame.
+    assert bus.custom.fb[272u64 * FB_W] == 0xFF22CC44u32
+
+    // Switch back to standard 256-line PAL (vpos 44..300): hold for 24 frames, shrink on frame 25.
+    bus.custom.diwstrt = 0x2C81u16
+    bus.custom.diwstop = 0x2CC1u16
+    let f = 0u32
+    while f < 24u32 {
+        bus.custom.bplpt[0u64] = 0x4000u32
+        v = 0u32
+        while v < PAL_LINES {
+            bus.custom.vpos = v
+            bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+            v = v + 1u32
+        }
+        assert bus.custom.fb_h == 273u64
+        f = f + 1u32
+    }
+    // One more 256-line frame triggers the shrink back to 256.
+    bus.custom.bplpt[0u64] = 0x4000u32
+    v = 0u32
+    while v < PAL_LINES {
+        bus.custom.vpos = v
+        bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+        v = v + 1u32
+    }
+    assert bus.custom.fb_vstart == 44u32
+    assert bus.custom.fb_h == FB_H
+    assert bus.custom.fb.len() == FB_W * FB_H
+}
+
+test "PAL fb_vstart pull-up respects v>=24 floor and late Copper BPLCON0 enable" {
+    let bus = custom_bus()
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus.custom.bplcon0 = 0x1200u16
+    // Deluxe Galaga-style DIWSTRT=$057E (vstart=5) must never pull fb_vstart above PAL line 24.
+    bus.custom.diwstrt = 0x057Eu16
+    bus.custom.diwstop = 0x2CC1u16
+    bus.custom.ddfstrt = 0x0038u16
+    bus.custom.ddfstop = 0x00D0u16
+    bus.custom.bpl1mod = -40i16
+    bus.custom.bplpt[0u64] = 0x4000u32
+    let v = 0u32
+    while v < 44u32 {
+        bus.custom.vpos = v
+        bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+        v = v + 1u32
+    }
+    assert bus.custom.fb_vstart == 24u32
+
+    // Late Copper BPLCON0 enable at HP $D0 on line 31 must take effect on line 32, not line 31.
+    let bus2 = custom_bus()
+    bus2.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus2.custom.bplcon0 = 0x0200u16 // BPU=0 initially
+    bus2.custom.diwstrt = 0x1871u16
+    bus2.custom.diwstop = 0x31D1u16
+    bus2.custom.ddfstrt = 0x0038u16
+    bus2.custom.ddfstop = 0x00D0u16
+    bus2.custom.bpl1mod = -40i16
+    bus2.custom.bplpt[0u64] = 0x4000u32
+    // WAIT line 31 hp=$D0 ($1FD1,$FFFE); MOVE BPLCON0,$1200; END
+    bus2.write16(0x2000u32, 0x1FD1u16)
+    bus2.write16(0x2002u32, 0xFFFEu16)
+    bus2.write16(0x2004u32, 0x0100u16)
+    bus2.write16(0x2006u32, 0x1200u16)
+    bus2.write16(0x2008u32, 0xFFFFu16)
+    bus2.write16(0x200Au32, 0xFFFEu16)
+    start_copper(mut bus2, 0x2000u32)
+    v = 0u32
+    while v <= 34u32 {
+        bus2.custom.vpos = v
+        bus2.custom.run_copper_line(mut bus2.chip, CHIP_RAM_MASK)
+        bus2.custom.render_scanline(bus2.chip.view_of(), CHIP_RAM_MASK)
+        v = v + 1u32
+    }
+    assert bus2.custom.fb_vstart == 32u32
+}
