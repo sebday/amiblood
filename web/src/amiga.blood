@@ -584,6 +584,8 @@ fn insert_loaded_disks(mut s: State) -> bool {
         s.emu_live = true
         s.active_title = s.load_title.clone()
         s.mode = MODE_KICK
+        s.fb_w = TEX_W
+        s.fb_h = TEX_H
         s.loading = false
         s.load_err = ""
         s.joy_up = false
@@ -666,6 +668,10 @@ fn flip_a1200(mut s: State) {
     if s.emu_handle != 0u64 {
         let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
         emu.set_mouse(0i32, 0i32, false, false)
+        if s.mode == MODE_KICK {
+            s.fb_w = TEX_W
+            s.fb_h = emu.bus.custom.fb_h.to_u32()
+        }
         let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
     }
 }
@@ -825,7 +831,11 @@ priv fn ensure_emu(mut s: State) {
 }
 
 fn fb_dims_for(fb: [u32], kick: bool) -> (u32, u32) {
-    if kick { return (TEX_W, TEX_H) }
+    if kick {
+        let h = (fb.len() / TEX_W.to_u64()).to_u32()
+        let eff_h = if h == 0u32 { TEX_H } else if h > TEX_MAX_H { TEX_MAX_H } else { h }
+        return (TEX_W, eff_h)
+    }
     if fb.len() == TEX_WIDE_W.to_u64() * TEX_WIDE_H.to_u64() {
         return (TEX_WIDE_W, TEX_WIDE_H)
     }
@@ -891,7 +901,7 @@ fn map_ptr(s: State, nx: f32, ny: f32) -> (i32, i32) {
         v = cy * k * 0.5f32 + 0.5f32
     }
     let fw = if s.mode == MODE_KICK { TEX_W } else if s.fb_w > 0u32 { s.fb_w } else { TEX_W }
-    let fh = if s.mode == MODE_KICK { TEX_H } else if s.fb_h > 0u32 { s.fb_h } else { TEX_H }
+    let fh = if s.fb_h > 0u32 { s.fb_h } else { TEX_H }
     let x = (u * fw.to_f32()).to_i32()
     let y = (v * fh.to_f32()).to_i32()
     let max_x = fw.to_i32() - 1i32
@@ -1253,10 +1263,11 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
             // browser cursor so it never drifts or pops out before reaching screen edges.
             let sw = emu.bus.read16(scr + amiga_core.SC_WIDTH).to_i32()
             let sh = emu.bus.read16(scr + amiga_core.SC_HEIGHT).to_i32()
+            let live_fb_h = if emu.bus.custom.fb_h > 0u64 { emu.bus.custom.fb_h.to_i32() } else { 256i32 }
             let eff_w = if sw > 0i32 { sw } else if hires { 640i32 } else { 320i32 }
-            let eff_h = if sh > 0i32 { sh } else { 256i32 }
+            let eff_h = if sh > 0i32 { sh } else { live_fb_h }
             let tx = (s.mx * eff_w) / 640i32
-            let ty = (s.my * eff_h) / 256i32
+            let ty = (s.my * eff_h) / live_fb_h
             s.pending_dx = 0i32
             s.pending_dy = 0i32
             (mouse_chunk(tx - emu.bus.bk.intui_mouse_x), mouse_chunk(ty - emu.bus.bk.intui_mouse_y))
