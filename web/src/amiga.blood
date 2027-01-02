@@ -94,6 +94,16 @@ pub struct State {
     pub wait_rmb_release: bool = false
     pub pending_dx: i32 = 0i32
     pub pending_dy: i32 = 0i32
+    pub ptr_synced: bool = false
+    pub spr0_lock: bool = false
+    pub spr0_x_lores: bool = true
+    pub spr0_prev_valid: bool = false
+    pub spr0_prev_x: i32 = 0i32
+    pub spr0_prev_y: i32 = 0i32
+    pub spr0_sent_dx: i32 = 0i32
+    pub spr0_sent_dy: i32 = 0i32
+    pub spr0_hits: u8 = 0u8
+    pub spr0_stall: u8 = 0u8
     pub audio_cooldown: u32 = 0u32
     pub fb_w: u32 = 640u32
     pub fb_h: u32 = 256u32
@@ -719,6 +729,7 @@ fn insert_loaded_disks(mut s: State) -> bool {
         s.autofire_phase = 0u32
         s.wait_lmb_release = s.lmb
         s.wait_rmb_release = s.rmb
+        reset_kick_ptr(mut s)
         s.audio_cooldown = 0u32
         s.gpu_inited = false
         mount_live_df0(mut s)
@@ -752,8 +763,7 @@ fn stop_a1200(mut s: State) {
     s.autofire_phase = 0u32
     s.wait_lmb_release = false
     s.wait_rmb_release = false
-    s.pending_dx = 0i32
-    s.pending_dy = 0i32
+    reset_kick_ptr(mut s)
     s.audio_cooldown = 0u32
     s.gpu_inited = false
     ensure_os(mut s)
@@ -786,8 +796,7 @@ fn flip_a1200(mut s: State) {
     s.autofire_phase = 0u32
     s.wait_lmb_release = s.lmb
     s.wait_rmb_release = s.rmb
-    s.pending_dx = 0i32
-    s.pending_dy = 0i32
+    reset_kick_ptr(mut s)
     if s.emu_handle != 0u64 {
         let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
         emu.set_mouse(0i32, 0i32, false, false)
@@ -856,6 +865,92 @@ fn emu_rmb(s: State) -> bool {
 
 fn mouse_chunk(v: i32) -> i32 {
     if v > 127i32 { 127i32 } else if v < -127i32 { -127i32 } else { v }
+}
+
+fn mouse_chunk_spr(v: i32) -> i32 {
+    // Keep per-frame JOY0DAT steps well inside [-128, 127] so games polling
+    // at 25 Hz (every 2 PAL frames) never suffer 8-bit counter wraparound.
+    if v > 40i32 { 40i32 } else if v < -40i32 { -40i32 } else { v }
+}
+
+fn abs_i32(v: i32) -> i32 {
+    if v < 0i32 { 0i32 - v } else { v }
+}
+
+fn reset_kick_ptr(mut s: State) {
+    s.pending_dx = 0i32
+    s.pending_dy = 0i32
+    s.ptr_synced = false
+    s.spr0_lock = false
+    s.spr0_x_lores = true
+    s.spr0_prev_valid = false
+    s.spr0_prev_x = 0i32
+    s.spr0_prev_y = 0i32
+    s.spr0_sent_dx = 0i32
+    s.spr0_sent_dy = 0i32
+    s.spr0_hits = 0u8
+    s.spr0_stall = 0u8
+}
+
+fn update_spr0_tracker(mut s: State, c: amiga_core.Custom, hires: bool, cdx: i32, cdy: i32, rmb_held: bool) {
+    if !c.spr0_valid {
+        s.spr0_prev_valid = false
+        s.spr0_sent_dx = 0i32
+        s.spr0_sent_dy = 0i32
+        return
+    }
+    let cx = c.spr0_x + c.spr0_w / 2i32
+    let cy = c.spr0_y + c.spr0_h / 2i32
+    if s.spr0_lock {
+        if rmb_held {
+            s.spr0_stall = 0u8
+        } else if s.spr0_prev_valid && (cx != s.spr0_prev_x || cy != s.spr0_prev_y) {
+            s.spr0_stall = 0u8
+            let dsx = cx - s.spr0_prev_x
+            if abs_i32(cdx) >= 4i32 && dsx * cdx > 0i32 && abs_i32(dsx) <= abs_i32(cdx) * 4i32 {
+                s.spr0_x_lores = abs_i32(dsx) * 2i32 >= abs_i32(cdx) * 3i32
+            }
+        } else if cdx != 0i32 || cdy != 0i32 {
+            if s.spr0_stall < 10u8 {
+                s.spr0_stall = s.spr0_stall + 1u8
+            }
+        }
+    } else if s.spr0_prev_valid && !rmb_held {
+        s.spr0_sent_dx = s.spr0_sent_dx + cdx
+        s.spr0_sent_dy = s.spr0_sent_dy + cdy
+        let dsx = cx - s.spr0_prev_x
+        let dsy = cy - s.spr0_prev_y
+        if (dsx != 0i32 || dsy != 0i32) && (s.spr0_sent_dx != 0i32 || s.spr0_sent_dy != 0i32) {
+            let x_ok = dsx == 0i32 || dsx * s.spr0_sent_dx > 0i32
+            let y_ok = dsy == 0i32 || dsy * s.spr0_sent_dy > 0i32
+            let any_match = dsx * s.spr0_sent_dx > 0i32 || dsy * s.spr0_sent_dy > 0i32
+            if x_ok && y_ok && any_match {
+                if abs_i32(s.spr0_sent_dx) >= 2i32 && abs_i32(dsx) >= 2i32 && abs_i32(dsx) <= abs_i32(s.spr0_sent_dx) * 4i32 {
+                    s.spr0_x_lores = abs_i32(dsx) * 2i32 >= abs_i32(s.spr0_sent_dx) * 3i32
+                } else if s.spr0_hits == 0u8 {
+                    s.spr0_x_lores = !hires
+                }
+                s.spr0_hits = s.spr0_hits + 1u8
+                s.spr0_sent_dx = 0i32
+                s.spr0_sent_dy = 0i32
+                if s.spr0_hits >= 2u8 {
+                    s.spr0_lock = true
+                    s.spr0_stall = 0u8
+                }
+            } else if abs_i32(s.spr0_sent_dx) > 16i32 || abs_i32(s.spr0_sent_dy) > 16i32 {
+                s.spr0_hits = 0u8
+                s.spr0_sent_dx = 0i32
+                s.spr0_sent_dy = 0i32
+            }
+        } else if abs_i32(s.spr0_sent_dx) > 24i32 || abs_i32(s.spr0_sent_dy) > 24i32 {
+            s.spr0_hits = 0u8
+            s.spr0_sent_dx = 0i32
+            s.spr0_sent_dy = 0i32
+        }
+    }
+    s.spr0_prev_valid = true
+    s.spr0_prev_x = cx
+    s.spr0_prev_y = cy
 }
 
 fn pace_wait_ms(mode: u8) -> i64 {
@@ -1381,6 +1476,7 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
     while step < burst {
         let hires = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
         let scr = if emu.bus.bloodstart { emu.bus.bk.intui_screen } else { 0u32 }
+        let rmb_now = emu_rmb(s)
         let (cdx, cdy) = if scr != 0u32 {
             // Lock Bloodstart Intuition pointer (DPaint, OctaMED, etc.) 1:1 to the
             // browser cursor so it never drifts or pops out before reaching screen edges.
@@ -1394,21 +1490,37 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
             s.pending_dx = 0i32
             s.pending_dy = 0i32
             (mouse_chunk(tx - emu.bus.bk.intui_mouse_x), mouse_chunk(ty - emu.bus.bk.intui_mouse_y))
+        } else if s.spr0_lock && emu.bus.custom.spr0_valid && !rmb_now && s.ptr_synced {
+            // Lock hardware Sprite 0 mouse cursors (The Settlers, Lemmings, etc.)
+            // 1:1 to the browser pointer so RMB map drags, loading transitions, and
+            // canvas re-entry can never offset the cursor off the bottom of the screen.
+            s.pending_dx = 0i32
+            s.pending_dy = 0i32
+            if s.spr0_stall < 6u8 {
+                let cx = emu.bus.custom.spr0_x + emu.bus.custom.spr0_w / 2i32
+                let cy = emu.bus.custom.spr0_y + emu.bus.custom.spr0_h / 2i32
+                let ex = s.mx - cx
+                let ey = s.my - cy
+                let dx_raw = if s.spr0_x_lores { ex / 2i32 } else { ex }
+                (mouse_chunk_spr(dx_raw), mouse_chunk_spr(ey))
+            } else {
+                (0i32, 0i32)
+            }
         } else {
             let dx = if hires {
-                let d = mouse_chunk(s.pending_dx)
+                let d = mouse_chunk_spr(s.pending_dx)
                 s.pending_dx = s.pending_dx - d
                 d
             } else {
-                let d = mouse_chunk(s.pending_dx / 2i32)
+                let d = mouse_chunk_spr(s.pending_dx / 2i32)
                 s.pending_dx = s.pending_dx - d * 2i32
                 d
             }
-            let dy = mouse_chunk(s.pending_dy)
+            let dy = mouse_chunk_spr(s.pending_dy)
             s.pending_dy = s.pending_dy - dy
             (dx, dy)
         }
-        emu.set_mouse(cdx, cdy, emu_lmb(s), emu_rmb(s))
+        emu.set_mouse(cdx, cdy, emu_lmb(s), rmb_now)
         emu.set_joy1(joy1_dat(s.joy_up, s.joy_down, s.joy_left, s.joy_right), joy_fire_now(s))
         if s.autofire && s.joy_fire {
             s.autofire_phase = s.autofire_phase + 1u32
@@ -1416,6 +1528,9 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
             s.autofire_phase = 0u32
         }
         emu.run_frame()
+        if scr == 0u32 {
+            update_spr0_tracker(mut s, emu.bus.custom, hires, cdx, cdy, rmb_now)
+        }
         emu.finish_audio_frame()
         if emu.bloodstart_program_exited() {
             break
@@ -1624,8 +1739,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                     let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
                 }
             } else if s.mode == MODE_KICK {
-                s.pending_dx = s.pending_dx + dx
-                s.pending_dy = s.pending_dy + dy
+                if !s.ptr_synced {
+                    s.ptr_synced = true
+                    s.spr0_stall = 0u8
+                } else {
+                    s.pending_dx = s.pending_dx + dx
+                    s.pending_dy = s.pending_dy + dy
+                    if dx != 0i32 || dy != 0i32 {
+                        s.spr0_stall = 0u8
+                    }
+                }
             }
             cmds.skip_draw()
         },
@@ -1634,8 +1757,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             s.last_cy = cy
             let (mx, my) = map_ptr(s, cx, cy)
             if s.mode == MODE_KICK {
-                s.pending_dx = s.pending_dx + (mx - s.mx)
-                s.pending_dy = s.pending_dy + (my - s.my)
+                if !s.ptr_synced {
+                    s.ptr_synced = true
+                    s.spr0_stall = 0u8
+                } else {
+                    let dx = mx - s.mx
+                    let dy = my - s.my
+                    s.pending_dx = s.pending_dx + dx
+                    s.pending_dy = s.pending_dy + dy
+                    if dx != 0i32 || dy != 0i32 {
+                        s.spr0_stall = 0u8
+                    }
+                }
             }
             s.mx = mx
             s.my = my

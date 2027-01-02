@@ -434,3 +434,118 @@ test "web_apply_df0_icons matches root and nested DF0 .info icons" {
     assert os.vfs.entries[i_sub].custom_icon == bm1 && os.vfs.entries[i_sub].has_info
     assert !os.vfs.entries[i_sub_info].has_info
 }
+
+test "web hardware Sprite 0 pointer lock tracks 1:1 and survives RMB scroll" {
+    let s = init(Props { posts: [], about: "About Seb" })
+    let c = amiga_core.Custom.new()
+    c.spr0_valid = true
+    c.spr0_w = 32i32
+    c.spr0_h = 16i32
+    c.spr0_x = 100i32
+    c.spr0_y = 20i32
+
+    // Frame 0: seed prev position
+    update_spr0_tracker(mut s, c, false, 0i32, 0i32, false)
+    assert !s.spr0_lock
+
+    // Move 1: lores game moves spr0 by +20 hires X (+10 counts), +12 Y
+    c.spr0_x = 120i32
+    c.spr0_y = 32i32
+    update_spr0_tracker(mut s, c, false, 10i32, 12i32, false)
+    assert !s.spr0_lock && s.spr0_hits == 1u8 && s.spr0_x_lores
+
+    // Move 2: second correlated move engages 1:1 lock
+    c.spr0_x = 140i32
+    c.spr0_y = 44i32
+    update_spr0_tracker(mut s, c, false, 10i32, 12i32, false)
+    assert s.spr0_lock && s.spr0_x_lores
+
+    // Uncorrelated Sprite 0 on a fresh state must NOT lock
+    let s2 = init(Props { posts: [], about: "About Seb" })
+    c.spr0_x = 200i32
+    c.spr0_y = 100i32
+    update_spr0_tracker(mut s2, c, false, 0i32, 0i32, false)
+    c.spr0_x = 160i32 // moves opposite to mouse
+    c.spr0_y = 100i32
+    update_spr0_tracker(mut s2, c, false, 20i32, 0i32, false)
+    assert !s2.spr0_lock && s2.spr0_hits == 0u8
+}
+
+test "Hardware Sprite 0 lock recovers from RMB drag and reaches bottom edge" {
+    let s = init(Props { posts: [], about: "About Seb" })
+    s.shader_id = amigabos.SHADER_SHARP
+    s.mode = MODE_KICK
+    s.fb_w = 640u32
+    s.fb_h = 273u32
+    let cmds = web.Cmds.new<Msg>()
+
+    // First entry onto canvas at middle of screen must NOT inject a phantom jump
+    on(mut s, .PtrMove(0.50f32, 0.50f32), mut cmds)
+    assert s.ptr_synced
+    assert s.pending_dx == 0i32 && s.pending_dy == 0i32
+
+    // Simulate a lores hardware-sprite-0 cursor starting at top-left (y=10) while browser cursor is at mid-screen (y=136)
+    let c = amiga_core.Custom.new()
+    c.spr0_valid = true
+    c.spr0_w = 32i32
+    c.spr0_h = 16i32
+    c.spr0_x = 100i32
+    c.spr0_y = 10i32
+    update_spr0_tracker(mut s, c, false, 0i32, 0i32, false)
+
+    // Two small downward browser moves correlate with spr0 and engage 1:1 lock
+    on(mut s, .PtrMove(0.52f32, 0.54f32), mut cmds)
+    let d1x = s.pending_dx / 2i32
+    let d1y = s.pending_dy
+    s.pending_dx = 0i32; s.pending_dy = 0i32
+    c.spr0_x = c.spr0_x + d1x * 2i32
+    c.spr0_y = c.spr0_y + d1y
+    update_spr0_tracker(mut s, c, false, d1x, d1y, false)
+
+    on(mut s, .PtrMove(0.54f32, 0.58f32), mut cmds)
+    let d2x = s.pending_dx / 2i32
+    let d2y = s.pending_dy
+    s.pending_dx = 0i32; s.pending_dy = 0i32
+    c.spr0_x = c.spr0_x + d2x * 2i32
+    c.spr0_y = c.spr0_y + d2y
+    update_spr0_tracker(mut s, c, false, d2x, d2y, false)
+    assert s.spr0_lock && s.spr0_x_lores
+
+    // Browser cursor moves to bottom toolbar (ny = 0.95 -> my ≈ 259), while spr0 was still near top (y ≈ 32).
+    // Closed-loop spr0 lock must drive spr0 all the way down to s.my (never stuck halfway!).
+    on(mut s, .PtrMove(0.50f32, 0.95f32), mut cmds)
+    let step = 0u32
+    while step < 12u32 {
+        let cx = c.spr0_x + c.spr0_w / 2i32
+        let cy = c.spr0_y + c.spr0_h / 2i32
+        let cdx = mouse_chunk_spr((s.mx - cx) / 2i32)
+        let cdy = mouse_chunk_spr(s.my - cy)
+        c.spr0_x = c.spr0_x + cdx * 2i32
+        c.spr0_y = c.spr0_y + cdy
+        update_spr0_tracker(mut s, c, false, cdx, cdy, false)
+        step = step + 1u32
+    }
+    let cy_bot = c.spr0_y + c.spr0_h / 2i32
+    assert cy_bot >= 255i32 && cy_bot <= 263i32
+
+    // Simulate RMB map drag: spr0 stays frozen while browser cursor moves to top (ny = 0.15), then releases RMB
+    on(mut s, .PtrDown(0.50f32, 0.95f32, 2u8), mut cmds)
+    on(mut s, .PtrMove(0.50f32, 0.15f32), mut cmds)
+    update_spr0_tracker(mut s, c, false, 0i32, -40i32, true)
+    assert s.spr0_stall == 0u8
+    on(mut s, .PtrUp(2u8), mut cmds)
+    // After RMB release, closed-loop lock immediately brings spr0 back to s.my (≈ 40)
+    step = 0u32
+    while step < 12u32 {
+        let cx = c.spr0_x + c.spr0_w / 2i32
+        let cy = c.spr0_y + c.spr0_h / 2i32
+        let cdx = mouse_chunk_spr((s.mx - cx) / 2i32)
+        let cdy = mouse_chunk_spr(s.my - cy)
+        c.spr0_x = c.spr0_x + cdx * 2i32
+        c.spr0_y = c.spr0_y + cdy
+        update_spr0_tracker(mut s, c, false, cdx, cdy, false)
+        step = step + 1u32
+    }
+    let cy_top = c.spr0_y + c.spr0_h / 2i32
+    assert cy_top >= 36i32 && cy_top <= 45i32
+}
