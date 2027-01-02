@@ -788,14 +788,32 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     push_catalog_disk(mut games, "Exile", "exile-demo.adf", "")?
     push_catalog_disk(mut games, "Lotus III", "lotus3-demo.adf", "")?
 
-    for i in 0u64..desktop_count {
-        if i < 2u64 {
+    for i in 0u64..2u64 {
+        if i < desktop_count {
             os.vfs.add_adf_app(games[i].title.clone(), i.to_u8())
-        } else {
-            os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
         }
     }
+    let game_idxs = Vec.new<u64>()
+    for i in 2u64..desktop_count {
+        game_idxs.push(i)
+    }
     for i in demos_end..games.len() {
+        game_idxs.push(i)
+    }
+    let g_i = 1u64
+    while g_i < game_idxs.len() {
+        let key = game_idxs[g_i]
+        let key_lo = str_lower_ascii(games[key].title.clone())
+        let h_i = g_i
+        while h_i > 0u64 && str_lower_ascii(games[game_idxs[h_i - 1u64]].title.clone()) > key_lo {
+            game_idxs[h_i] = game_idxs[h_i - 1u64]
+            h_i -= 1u64
+        }
+        game_idxs[h_i] = key
+        g_i += 1u64
+    }
+    for k in 0u64..game_idxs.len() {
+        let i = game_idxs[k]
         os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
     }
     let demo_idxs = Vec.new<u64>()
