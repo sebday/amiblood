@@ -246,6 +246,8 @@ test "Monitor chrome renders swatches and theme/shader/faq handlers update state
     assert !html.contains("Try it out here")
     assert !html.contains("df0-slot-row")
     assert html.contains("/images/demos/galaga.png")
+    assert html.contains("/images/demos/worms.png")
+    assert html.contains("/images/demos/settlers.png")
     assert html.contains("/images/demos/octamed.png")
     assert html.contains("/images/demos/friday.png")
     assert html.contains("/images/demos/origin.png")

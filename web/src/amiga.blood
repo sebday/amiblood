@@ -2288,6 +2288,8 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                         draw_swatch(s, "sw-galaga", 2u8, "Deluxe Galaga", "/images/demos/galaga.png", mut v)
                         draw_swatch(s, "sw-zeewolf", 6u8, "Zeewolf 2", "/images/demos/zeewolf.png", mut v)
                         draw_swatch(s, "sw-skidmarks", 3u8, "Skidmarks", "/images/demos/skidmarks.png", mut v)
+                        draw_swatch(s, "sw-worms", 4u8, "Worms", "/images/demos/worms.png", mut v)
+                        draw_swatch(s, "sw-settlers", 5u8, "The Settlers", "/images/demos/settlers.png", mut v)
                         draw_swatch(s, "sw-dpaint", 1u8, "DeluxePaint V", "/images/demos/dpaint.png", mut v)
                         draw_swatch(s, "sw-octamed", 0u8, "OctaMED", "/images/demos/octamed.png", mut v)
                         draw_swatch(s, "sw-sota", 7u8, "State of the Art", "/images/demos/sota.png", mut v)
