@@ -2480,14 +2480,14 @@ void host_pick_adf(void)
     SDL_SetRelativeMouseMode(SDL_FALSE);
     const char *cmd =
         (access("/mnt/internal/Software/Amiga/games/adfs", R_OK | X_OK) == 0)
-            ? "zenity --file-selection --title='Drop ADF or Mount Folder' "
+            ? "zenity --file-selection --title='Drop ADF / WHDLoad ZIP or Mount Folder' "
               "--filename='/mnt/internal/Software/Amiga/games/adfs/' "
-              "--file-filter='Amiga Disk Images (*.adf) | *.adf *.ADF' "
+              "--file-filter='Amiga Disks & WHDLoad (*.adf, *.zip) | *.adf *.ADF *.zip *.ZIP' "
               "--file-filter='All files | *' "
               "--multiple --separator='\n' "
               "--extra-button='Mount Folder...' 2>/dev/null"
-            : "zenity --file-selection --title='Drop ADF or Mount Folder' "
-              "--file-filter='Amiga Disk Images (*.adf) | *.adf *.ADF' "
+            : "zenity --file-selection --title='Drop ADF / WHDLoad ZIP or Mount Folder' "
+              "--file-filter='Amiga Disks & WHDLoad (*.adf, *.zip) | *.adf *.ADF *.zip *.ZIP' "
               "--file-filter='All files | *' "
               "--multiple --separator='\n' "
               "--extra-button='Mount Folder...' 2>/dev/null";

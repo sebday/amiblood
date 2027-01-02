@@ -594,6 +594,101 @@ fn create_emu_for_rom(rom_id: u8) -> amiga_core.Amiga needs { std.sys.Fs, std.sy
     amiga_core.Amiga.new_bloodstart()
 }
 
+fn whd_find_kickstart_files(info: amiga_core.WhdZipInfo) -> (Vec<u8>, Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let empty_rom = Vec.new<u8>()
+    let empty_rtb = Vec.new<u8>()
+    if info.kick_size == 0u32 || info.kick_choices.len() == 0u64 {
+        return (move empty_rom, move empty_rtb)
+    }
+    let ks_dir = "/mnt/internal/Software/Amiga/ksroms"
+    if !std.sys.Fs.exists(ks_dir)? {
+        return (move empty_rom, move empty_rtb)
+    }
+    let entries = try { std.sys.Fs.list(ks_dir)? } catch { _ => Vec.new<std.sys.DirEntry>() }
+    for choice in info.kick_choices {
+        let want_name = str_lower_ascii("kick${choice.name}")
+        for e in entries {
+            if !(e.kind is .File) { continue }
+            let ename = str_lower_ascii(e.name.clone())
+            if ename == want_name || ename == str_lower_ascii(choice.name.clone()) {
+                let full = std.path.join(ks_dir, e.name.clone())
+                let rom = try { std.sys.Fs.read(full.clone())? } catch { _ => Vec.new<u8>() }
+                if rom.len() == info.kick_size.to_u64() {
+                    let rtb = Vec.new<u8>()
+                    let rtb_upper = "${full}.RTB"
+                    let rtb_lower = "${full}.rtb"
+                    if std.sys.Fs.exists(rtb_upper.clone())? {
+                        rtb = try { std.sys.Fs.read(rtb_upper)? } catch { _ => Vec.new<u8>() }
+                    } else if std.sys.Fs.exists(rtb_lower.clone())? {
+                        rtb = try { std.sys.Fs.read(rtb_lower)? } catch { _ => Vec.new<u8>() }
+                    }
+                    return (move rom, move rtb)
+                }
+            }
+        }
+    }
+    // Fallback: match by size + CRC16 across all ROMs in ksroms/
+    for e in entries {
+        if !(e.kind is .File) { continue }
+        let ename = str_lower_ascii(e.name.clone())
+        if ename.ends_with(".rtb") { continue }
+        let full = std.path.join(ks_dir, e.name.clone())
+        let rom = try { std.sys.Fs.read(full.clone())? } catch { _ => Vec.new<u8>() }
+        if rom.len() != info.kick_size.to_u64() { continue }
+        let crc = amiga_core.whd_crc16_slice(rom.view_of())
+        for choice in info.kick_choices {
+            if choice.crc == crc {
+                let rtb = Vec.new<u8>()
+                let rtb_upper = "${full}.RTB"
+                let rtb_lower = "${full}.rtb"
+                if std.sys.Fs.exists(rtb_upper.clone())? {
+                    rtb = try { std.sys.Fs.read(rtb_upper)? } catch { _ => Vec.new<u8>() }
+                } else if std.sys.Fs.exists(rtb_lower.clone())? {
+                    rtb = try { std.sys.Fs.read(rtb_lower)? } catch { _ => Vec.new<u8>() }
+                }
+                return (move rom, move rtb)
+            }
+        }
+    }
+    (move empty_rom, move empty_rtb)
+}
+
+pub fn boot_zip_into_emu(mut emu: amiga_core.Amiga, zip_path: str) -> (bool, str, bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(zip_path.clone())? {
+        return (false, "", false)
+    }
+    let bytes = try { std.sys.Fs.read(zip_path.clone())? } catch { _ => Vec.new<u8>() }
+    if bytes.len() < 22u64 {
+        return (false, "", false)
+    }
+    let whd_opt = amiga_core.zip_inspect_whdload(bytes.view_of())
+    if whd_opt is .Some(info) {
+        let title = info.title.clone()
+        let (kick_rom, kick_rtb) = whd_find_kickstart_files(info)?
+        let ok = emu.boot_whdload_zip(bytes.view_of(), kick_rom.view_of(), kick_rtb.view_of())
+        if ok {
+            std.sys.Stdio.eprintln("booted WHDLoad ZIP ${title} (${zip_path}, kick=${kick_rom.len()}B, rtb=${kick_rtb.len()}B)")
+            return (true, title, true)
+        }
+        return (false, title, true)
+    }
+    let adfs = amiga_core.zip_extract_adfs(bytes.view_of())
+    if adfs.len() > 0u64 {
+        emu.bus.floppy.eject(0u64)
+        emu.bus.floppy.eject(1u64)
+        let ok0 = emu.insert_adf(0u64, adfs[0u64].clone(), false)
+        if !ok0 { return (false, "", false) }
+        if adfs.len() > 1u64 {
+            let _ = emu.insert_adf(1u64, adfs[1u64].clone(), false)
+        }
+        emu.hard_reset()
+        let title = dropped_adf_title(zip_path.clone())
+        std.sys.Stdio.eprintln("booted zipped ADF ${title} (${adfs.len()} disk(s) from ${zip_path})")
+        return (true, title, false)
+    }
+    (false, "", false)
+}
+
 fn load_game_into_emu(mut emu: amiga_core.Amiga, games: [GameDisk], adf_idx: u8, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2]) -> (Vec<str>, str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     emu.bus.floppy.eject(0u64)
     emu.bus.floppy.eject(1u64)
@@ -609,6 +704,13 @@ fn load_game_into_emu(mut emu: amiga_core.Amiga, games: [GameDisk], adf_idx: u8,
     let disks = Vec.new<str>()
     for p in g.disks {
         disks.push(p.clone())
+    }
+    if disks.len() == 1u64 && str_lower_ascii(disks[0u64].clone()).ends_with(".zip") {
+        let (ok, ztitle, _) = boot_zip_into_emu(mut emu, disks[0u64].clone())?
+        if ok {
+            let ttl = if ztitle.len() > 0u64 { ztitle } else { g.title.clone() }
+            return (move disks, ttl)
+        }
     }
     if disks.len() > 0u64 {
         let _ = load_disk_unit_persist(mut emu, 0u64, disks[0u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
@@ -1484,10 +1586,9 @@ fn dropped_adf_title(path: str) -> str {
         let b2 = path.byte(end - 2u64)
         let b3 = path.byte(end - 1u64)
         let is_dot = b0 == 46u8
-        let is_a = b1 == 97u8 || b1 == 65u8
-        let is_d = b2 == 100u8 || b2 == 68u8
-        let is_f = b3 == 102u8 || b3 == 70u8
-        if is_dot && is_a && is_d && is_f {
+        let is_adf = (b1 == 97u8 || b1 == 65u8) && (b2 == 100u8 || b2 == 68u8) && (b3 == 102u8 || b3 == 70u8)
+        let is_zip = (b1 == 122u8 || b1 == 90u8) && (b2 == 105u8 || b2 == 73u8) && (b3 == 112u8 || b3 == 80u8)
+        if is_dot && (is_adf || is_zip) {
             end = end - 4u64
         }
     }
@@ -1623,12 +1724,13 @@ pub fn bloodbench_mount_disk_dir(mut live: BloodbenchLive, dir: str) -> u64 need
     for e in entries {
         if !(e.kind is .File) { continue }
         let full = std.path.join(dir.clone(), e.name.clone())
-        if is_valid_adf_file(full.clone())? {
+        let low = str_lower_ascii(e.name.clone())
+        if low.ends_with(".zip") || is_valid_adf_file(full.clone())? {
             adf_paths.push(full)
         }
     }
     if adf_paths.len() == 0u64 {
-        live.os.set_status("No .adf files in folder")
+        live.os.set_status("No .adf or .zip files in folder")
         return 0u64
     }
     sort_paths_ci(mut adf_paths)
@@ -1700,6 +1802,42 @@ pub fn bloodbench_boot_dropped_adfs(mut live: BloodbenchLive, paths: Vec<str>) -
         let dir_entries = try { std.sys.Fs.list(paths[0u64].clone())? } catch { _ => Vec.new<std.sys.DirEntry>() }
         if dir_entries.len() > 0u64 {
             return bloodbench_mount_disk_dir(mut live, paths[0u64].clone())? > 0u64
+        }
+        // Dropping a .zip boots WHDLoad (.slave) or extracts & boots zipped .adf image(s).
+        if str_lower_ascii(paths[0u64].clone()).ends_with(".zip") {
+            bloodbench_flush_saves(mut live)?
+            live.active_game_idx = 255u8
+            let keep_break = live.emu.cpu.break_armed
+            let keep_pc = live.emu.cpu.break_pc
+            live.emu.bus.floppy.eject(0u64)
+            live.emu.bus.floppy.eject(1u64)
+            live.save_paths = ["", ""]
+            live.save_hashes = [0u64, 0u64]
+            let (ok, title, is_whd) = boot_zip_into_emu(mut live.emu, paths[0u64].clone())?
+            if !ok {
+                live.os.set_status("ZIP has no WHDLoad .slave or .adf")
+                bloodbench_sync_view(mut live)
+                return false
+            }
+            let zpaths = Vec.new<str>()
+            zpaths.push(paths[0u64].clone())
+            live.active_disks = move zpaths
+            live.active_disk_idx = 0u64
+            live.active_title = title
+            live.emu_live = true
+            live.emu.cpu.trace_pcs = true
+            live.emu.cpu.break_armed = keep_break
+            live.emu.cpu.break_pc = keep_pc
+            live.emu.wb_set_host(false)
+            if !is_whd {
+                mount_df0_into_os(mut live.os, mut live.emu)
+            }
+            live.os.close_a1200_window()
+            live.screen_mode = 1u8
+            live.pending_click = true
+            live.os.set_status("Booting ${live.active_title}")
+            bloodbench_sync_view(mut live)
+            return true
         }
     }
     let valid = Vec.new<str>()
@@ -2231,6 +2369,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
             let ppm_path = "/tmp/amiblood.ppm"
             let trace = 0u64
             let disk_path = ""
+            let whd_path = ""
             let disk_paths = Vec.new<str>()
             let disks_dir = ""
             let hdf_path = ""
@@ -2277,6 +2416,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                 } else if a == "--disks" || a == "--disk-dir" {
                     if i + 1u64 < args.len() {
                         disks_dir = args[i + 1u64].clone()
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                    }
+                } else if a == "--whd" {
+                    bloodstart_mode = true
+                    if i + 1u64 < args.len() {
+                        whd_path = args[i + 1u64].clone()
                         i = i + 2u64
                     } else {
                         i = i + 1u64
@@ -2366,13 +2513,28 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                 let save_dir = if headless { "" } else { disk_save_dir() }
                 let save_paths: [str; 2] = ["", ""]
                 let save_hashes: [u64; 2] = [0u64, 0u64]
-                if disk_path.len() > 0u64 {
-                    let _ = load_disk_unit_persist(mut machine, 0u64, disk_path.clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
+                let zip_target = if whd_path.len() > 0u64 {
+                    whd_path.clone()
+                } else if disk_path.len() > 0u64 && str_lower_ascii(disk_path.clone()).ends_with(".zip") {
+                    disk_path.clone()
+                } else {
+                    ""
                 }
-                if disk_paths.len() > 1u64 {
-                    let _ = load_disk_unit_persist(mut machine, 1u64, disk_paths[1u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
+                if zip_target.len() > 0u64 {
+                    let (ok, _, _) = boot_zip_into_emu(mut machine, zip_target.clone())?
+                    if !ok {
+                        std.sys.Stdio.eprintln("failed to boot WHDLoad/ADF ZIP: ${zip_target}")
+                        return 1u8
+                    }
+                } else {
+                    if disk_path.len() > 0u64 {
+                        let _ = load_disk_unit_persist(mut machine, 0u64, disk_path.clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
+                    }
+                    if disk_paths.len() > 1u64 {
+                        let _ = load_disk_unit_persist(mut machine, 1u64, disk_paths[1u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
+                    }
+                    machine.reset()
                 }
-                machine.reset()
                 if headless {
                     return run_machine_harness(mut machine, disk_paths.clone(), frames, ppm_path, script_path, script_inline, record_frames, record_path, inspect_end, log_unimpl, dump_display_path, trace_calls)?
                 }
