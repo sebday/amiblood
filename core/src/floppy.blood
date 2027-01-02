@@ -139,6 +139,7 @@ pub fn Floppy.new() -> Floppy {
     let drives = Vec.new<Drive>()
     drives.push(Drive.empty())
     drives.push(Drive.empty())
+    drives.push(Drive.empty())
     Floppy {
         drive: move drives,
         prb: 0xFFu8,
@@ -443,6 +444,9 @@ fn selected_unit(prb: u8) -> Option<u64> {
     if (prb & PRB_SEL1) == 0u8 {
         return Option.Some(1u64)
     }
+    if (prb & PRB_SEL2) == 0u8 {
+        return Option.Some(2u64)
+    }
     Option.None
 }
 
@@ -472,7 +476,7 @@ pub fn Floppy.prb_write(mut f: Floppy, prb: u8) {
     let mtr_on = (prb & PRB_MTR) == 0u8
 
     for u in 0u64..f.drive.len() {
-        let sel_mask: u8 = if u == 0u64 { PRB_SEL0 } else { PRB_SEL1 }
+        let sel_mask: u8 = if u == 0u64 { PRB_SEL0 } else if u == 1u64 { PRB_SEL1 } else { PRB_SEL2 }
         let selected = (prb & sel_mask) == 0u8
         // Motor latch on select falling edge.
         if selected && !f.drive[u].sel_prev {
@@ -503,23 +507,25 @@ pub fn Floppy.prb_write(mut f: Floppy, prb: u8) {
 pub fn Floppy.apply_cia_a(f: Floppy, mut cia_a: Cia) {
     let unit = selected_unit(f.prb)
     if unit is .Some(u) {
-        let d = f.drive[u]
-        // Motor off: a connected standard drive shifts ID 0 by pulling RDY low.
-        // Kickstart records that as drive ID 0. RDY high for all 32 bits means no drive.
-        if d.motor {
-            cia_a.disk_ready = d.inserted
-        } else {
-            cia_a.disk_ready = true
+        if u < f.drive.len() && (u < 2u64 || f.drive[u].inserted) {
+            let d = f.drive[u]
+            // Motor off: a connected standard drive shifts ID 0 by pulling RDY low.
+            // Kickstart records that as drive ID 0. RDY high for all 32 bits means no drive.
+            if d.motor {
+                cia_a.disk_ready = d.inserted
+            } else {
+                cia_a.disk_ready = true
+            }
+            cia_a.disk_track0 = d.cyl == 0u32
+            cia_a.disk_wprot = d.inserted && d.wprot
+            cia_a.disk_change = d.change
+            return
         }
-        cia_a.disk_track0 = d.cyl == 0u32
-        cia_a.disk_wprot = d.inserted && d.wprot
-        cia_a.disk_change = d.change
-    } else {
-        cia_a.disk_ready = false
-        cia_a.disk_track0 = false
-        cia_a.disk_wprot = false
-        cia_a.disk_change = false
     }
+    cia_a.disk_ready = false
+    cia_a.disk_track0 = false
+    cia_a.disk_wprot = false
+    cia_a.disk_change = false
 }
 
 // DSKLEN write hook. First write with DMAEN arms; second starts DMA.

@@ -437,11 +437,12 @@ priv fn dos_open_path(mut bus: Bus, name: str, mode: u32) -> u32 {
             let _ = resolved
             let _ = slash
         }
-        if vol != DOS_VOL_DF0 && vol != DOS_VOL_DF1 {
+        let fu = dos_vol_floppy_unit(vol)
+        if fu < 0i32 {
             dos_set_ioerr(mut bus, ERROR_DISK_WRITE_PROTECTED)
             return 0u32
         }
-        if bus.floppy.drive[vol.to_u64()].wprot {
+        if bus.floppy.drive[fu.to_u64()].wprot {
             dos_set_ioerr(mut bus, ERROR_DISK_WRITE_PROTECTED)
             return 0u32
         }
@@ -1003,6 +1004,8 @@ priv fn dos_key_path(mut bus: Bus, vol: u32, key: u32) -> str {
         "RAM:".clone()
     } else if vol == DOS_VOL_DF1 {
         "DF1:".clone()
+    } else if vol == DOS_VOL_DF2 {
+        "DF2:".clone()
     } else if vol == DOS_VOL_DH0 {
         "DH0:".clone()
     } else {

@@ -915,3 +915,20 @@ test "Bloodstart DF0 listing before cold boot still runs Startup-Sequence" {
     }
     assert m.bus.read32(0x00025004u32) == 0x00C0FFEEu32
 }
+
+test "Bloodstart mounts DF2 for 3-disk sets and resolves by device and label" {
+    let f0: [OfsFile; 1] = [OfsFile { name: "Boot", data: std.bytes.of_str("d0") }]
+    let f2: [OfsFile; 1] = [OfsFile { name: "Jungle.med", data: std.bytes.of_str("MMD1") }]
+    let adf0 = ofs_adf("Disk0", f0)
+    let adf2 = ofs_adf("Jungle2", f2)
+    let m = Amiga.new_bloodstart()
+    assert m.insert_adf(0u64, move adf0, true)
+    assert m.insert_adf(2u64, move adf2, true)
+    dos_mount_boot(mut m.bus)
+    let by_dev = dos_resolve(mut m.bus, "DF2:Jungle.med")
+    assert by_dev.0 && by_dev.1 == DOS_VOL_DF2 && !by_dev.3
+    let by_lbl = dos_resolve(mut m.bus, "Jungle2:Jungle.med")
+    assert by_lbl.0 && by_lbl.1 == DOS_VOL_DF2 && by_lbl.2 == by_dev.2
+    let data = dos_read_object(mut m.bus, by_dev.1, by_dev.2)
+    assert data.len() == 4u64 && data[0u64] == 77u8 && data[3u64] == 49u8
+}

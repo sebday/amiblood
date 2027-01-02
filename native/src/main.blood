@@ -692,6 +692,7 @@ pub fn boot_zip_into_emu(mut emu: amiga_core.Amiga, zip_path: str) -> (bool, str
 fn load_game_into_emu(mut emu: amiga_core.Amiga, games: [GameDisk], adf_idx: u8, save_dir: str, mut save_paths: [str; 2], mut save_hashes: [u64; 2]) -> (Vec<str>, str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     emu.bus.floppy.eject(0u64)
     emu.bus.floppy.eject(1u64)
+    emu.bus.floppy.eject(2u64)
     save_paths[0u64] = ""
     save_paths[1u64] = ""
     save_hashes[0u64] = 0u64
@@ -716,6 +717,9 @@ fn load_game_into_emu(mut emu: amiga_core.Amiga, games: [GameDisk], adf_idx: u8,
         let _ = load_disk_unit_persist(mut emu, 0u64, disks[0u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
         if disks.len() > 1u64 {
             let _ = load_disk_unit_persist(mut emu, 1u64, disks[1u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
+        }
+        if disks.len() > 2u64 {
+            let _ = load_disk_unit_persist(mut emu, 2u64, disks[2u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
         }
         std.sys.Stdio.eprintln("booted ${g.title} (${disks.len()} disk(s): DF0=${disks[0u64]})")
     } else {
@@ -1605,6 +1609,7 @@ fn bloodbench_stop(mut live: BloodbenchLive) needs { std.sys.Fs, std.sys.Stdio }
     live.save_hashes = [0u64, 0u64]
     live.emu.bus.floppy.eject(0u64)
     live.emu.bus.floppy.eject(1u64)
+    live.emu.bus.floppy.eject(2u64)
     live.emu = create_emu_for_rom(live.rom_mode)?
     live.emu.cpu.trace_pcs = true
     live.emu_live = false
@@ -1926,6 +1931,7 @@ pub fn bloodbench_boot_dropped_adfs(mut live: BloodbenchLive, paths: Vec<str>) -
             let keep_pc = live.emu.cpu.break_pc
             live.emu.bus.floppy.eject(0u64)
             live.emu.bus.floppy.eject(1u64)
+            live.emu.bus.floppy.eject(2u64)
             live.save_paths = ["", ""]
             live.save_hashes = [0u64, 0u64]
             let (ok, title, is_whd) = boot_zip_into_emu(mut live.emu, paths[0u64].clone())?
@@ -1998,6 +2004,7 @@ pub fn bloodbench_boot_dropped_adfs(mut live: BloodbenchLive, paths: Vec<str>) -
     let keep_pc = live.emu.cpu.break_pc
     live.emu.bus.floppy.eject(0u64)
     live.emu.bus.floppy.eject(1u64)
+    live.emu.bus.floppy.eject(2u64)
     live.save_paths = ["", ""]
     live.save_hashes = [0u64, 0u64]
     let ok0 = load_disk_unit_persist(mut live.emu, 0u64, valid[0u64].clone(), live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
@@ -2008,6 +2015,9 @@ pub fn bloodbench_boot_dropped_adfs(mut live: BloodbenchLive, paths: Vec<str>) -
     }
     if valid.len() > 1u64 {
         let _ = load_disk_unit_persist(mut live.emu, 1u64, valid[1u64].clone(), live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
+    }
+    if valid.len() > 2u64 {
+        let _ = load_disk_unit_persist(mut live.emu, 2u64, valid[2u64].clone(), live.save_dir.clone(), mut live.save_paths, mut live.save_hashes)?
     }
     let (title, _) = adf_group_title_and_disk(valid[0u64].clone())
     std.sys.Stdio.eprintln("booted dropped ADF ${title} (${valid.len()} disk(s): DF0=${valid[0u64]})")
@@ -2647,6 +2657,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                     }
                     if disk_paths.len() > 1u64 {
                         let _ = load_disk_unit_persist(mut machine, 1u64, disk_paths[1u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
+                    }
+                    if disk_paths.len() > 2u64 {
+                        let _ = load_disk_unit_persist(mut machine, 2u64, disk_paths[2u64].clone(), save_dir.clone(), mut save_paths, mut save_hashes)?
                     }
                     machine.reset()
                 }

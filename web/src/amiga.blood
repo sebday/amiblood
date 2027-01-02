@@ -701,11 +701,20 @@ fn insert_loaded_disks(mut s: State) -> bool {
     let adf0 = load_adf(s.adf0_handle)
     if adf0.len() != ADF_BYTES { return false }
     let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return false }
+    emu.bus.floppy.eject(0u64)
+    emu.bus.floppy.eject(1u64)
+    emu.bus.floppy.eject(2u64)
     let ok0 = emu.insert_adf(0u64, move adf0, false)
     if s.adf1_handle != 0u64 && s.disk_count > 1u8 {
         let adf1 = load_adf(s.adf1_handle)
         if adf1.len() == ADF_BYTES {
             let _ = emu.insert_adf(1u64, move adf1, false)
+        }
+    }
+    if s.adf2_handle != 0u64 && s.disk_count > 2u8 {
+        let adf2 = load_adf(s.adf2_handle)
+        if adf2.len() == ADF_BYTES {
+            let _ = emu.insert_adf(2u64, move adf2, false)
         }
     }
     if ok0 {
@@ -742,6 +751,7 @@ fn stop_a1200(mut s: State) {
         let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
         emu.bus.floppy.eject(0u64)
         emu.bus.floppy.eject(1u64)
+        emu.bus.floppy.eject(2u64)
         let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
     }
     let emu = amiga_core.Amiga.new_bloodstart()

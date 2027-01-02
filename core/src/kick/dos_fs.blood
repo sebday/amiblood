@@ -12,6 +12,14 @@ pub const DOS_VOL_DF0: u32 = 0u32
 pub const DOS_VOL_DF1: u32 = 1u32
 pub const DOS_VOL_DH0: u32 = 2u32
 pub const DOS_VOL_RAM: u32 = 3u32
+pub const DOS_VOL_DF2: u32 = 5u32
+
+pub fn dos_vol_floppy_unit(vol: u32) -> i32 {
+    if vol == DOS_VOL_DF0 { return 0i32 }
+    if vol == DOS_VOL_DF1 { return 1i32 }
+    if vol == DOS_VOL_DF2 { return 2i32 }
+    -1i32
+}
 
 pub const ERROR_NO_FREE_STORE: u32 = 103u32
 pub const ERROR_OBJECT_IN_USE: u32 = 202u32
@@ -224,8 +232,9 @@ pub fn dos_scan_rdb(mut bus: Bus) -> bool {
 
 @overflow(wrap)
 pub fn dos_vol_blocks(mut bus: Bus, vol: u32) -> u32 {
-    if vol == DOS_VOL_DF0 || vol == DOS_VOL_DF1 {
-        let unit = vol.to_u64()
+    let fu = dos_vol_floppy_unit(vol)
+    if fu >= 0i32 {
+        let unit = fu.to_u64()
         if !dos_floppy_ready(bus, unit) { return 0u32 }
         (bus.floppy.drive[unit].data.len() / 512u64).to_u32()
     } else if vol == DOS_VOL_DH0 {
@@ -238,8 +247,9 @@ pub fn dos_vol_blocks(mut bus: Bus, vol: u32) -> u32 {
 @overflow(wrap)
 pub fn dos_vol_u8(mut bus: Bus, vol: u32, block: u32, off: u32) -> u8 {
     if off >= 512u32 { return 0u8 }
-    if vol == DOS_VOL_DF0 || vol == DOS_VOL_DF1 {
-        let unit = vol.to_u64()
+    let fu = dos_vol_floppy_unit(vol)
+    if fu >= 0i32 {
+        let unit = fu.to_u64()
         if !dos_floppy_ready(bus, unit) { return 0u8 }
         let at = block.to_u64() * 512u64 + off.to_u64()
         if at >= bus.floppy.drive[unit].data.len() { return 0u8 }
@@ -267,8 +277,9 @@ pub fn dos_vol_i32(mut bus: Bus, vol: u32, block: u32, off: u32) -> i32 {
 
 pub fn dos_vol_dostype(mut bus: Bus, vol: u32) -> u32 {
     if vol == DOS_VOL_DH0 { return dos_ws_r32(mut bus, DOS_W_DH0_TYPE) }
-    if vol == DOS_VOL_DF0 || vol == DOS_VOL_DF1 {
-        let unit = vol.to_u64()
+    let fu = dos_vol_floppy_unit(vol)
+    if fu >= 0i32 {
+        let unit = fu.to_u64()
         if !dos_floppy_is_dos(bus, unit) { return 0u32 }
         let d = bus.floppy.drive[unit].data.view_of()
         return 0x444F5300u32 | d[3u64].to_u32()
@@ -294,8 +305,9 @@ pub fn dos_vol_root(mut bus: Bus, vol: u32) -> u32 {
         if blocks != 0u32 { return blocks / 2u32 }
         return 0u32
     }
-    if vol == DOS_VOL_DF0 || vol == DOS_VOL_DF1 {
-        let unit = vol.to_u64()
+    let fu = dos_vol_floppy_unit(vol)
+    if fu >= 0i32 {
+        let unit = fu.to_u64()
         if !dos_floppy_ready(bus, unit) { return 0u32 }
         let d = bus.floppy.drive[unit].data.view_of()
         if d.len() >= 12u64 {
@@ -630,6 +642,9 @@ pub fn dos_resolve(mut bus: Bus, path: str) -> (bool, u32, u32, bool) {
         } else if dos_str_eq_ci(dev, "DF1") {
             vol = DOS_VOL_DF1
             key = dos_vol_root(mut bus, vol)
+        } else if dos_str_eq_ci(dev, "DF2") {
+            vol = DOS_VOL_DF2
+            key = dos_vol_root(mut bus, vol)
         } else if dos_str_eq_ci(dev, "DH0") {
             vol = DOS_VOL_DH0
             key = dos_vol_root(mut bus, vol)
@@ -641,6 +656,9 @@ pub fn dos_resolve(mut bus: Bus, path: str) -> (bool, u32, u32, bool) {
             key = dos_vol_root(mut bus, vol)
         } else if dos_vol_blocks(mut bus, DOS_VOL_DF1) != 0u32 && dos_name_eq_block(mut bus, DOS_VOL_DF1, dos_vol_root(mut bus, DOS_VOL_DF1), dev) {
             vol = DOS_VOL_DF1
+            key = dos_vol_root(mut bus, vol)
+        } else if dos_vol_blocks(mut bus, DOS_VOL_DF2) != 0u32 && dos_name_eq_block(mut bus, DOS_VOL_DF2, dos_vol_root(mut bus, DOS_VOL_DF2), dev) {
+            vol = DOS_VOL_DF2
             key = dos_vol_root(mut bus, vol)
         } else if dos_vol_blocks(mut bus, DOS_VOL_DH0) != 0u32 && dos_name_eq_block(mut bus, DOS_VOL_DH0, dos_vol_root(mut bus, DOS_VOL_DH0), dev) {
             vol = DOS_VOL_DH0
@@ -802,7 +820,8 @@ pub fn dos_fill_info(mut bus: Bus, info: u32, vol: u32) {
     let blocks = if vol == DOS_VOL_RAM { 1024u32 } else { dos_vol_blocks(mut bus, vol) }
     bus.write32(info + 4u32, vol)
     let disk_state = 80u32 // ID_WRITE_PROTECTED
-    if vol == DOS_VOL_RAM || ((vol == DOS_VOL_DF0 || vol == DOS_VOL_DF1) && !dos_vol_ffs(mut bus, vol) && dos_floppy_ready(bus, vol.to_u64()) && !bus.floppy.drive[vol.to_u64()].wprot) {
+    let fu = dos_vol_floppy_unit(vol)
+    if vol == DOS_VOL_RAM || (fu >= 0i32 && !dos_vol_ffs(mut bus, vol) && dos_floppy_ready(bus, fu.to_u64()) && !bus.floppy.drive[fu.to_u64()].wprot) {
         disk_state = 82u32 // ID_VALIDATED
     }
     bus.write32(info + 8u32, disk_state)
@@ -832,8 +851,9 @@ pub fn dos_bptr_addr(bptr: u32) -> u32 {
 @overflow(wrap)
 priv fn dos_vol_w8(mut bus: Bus, vol: u32, block: u32, off: u32, v: u8) {
     if off >= 512u32 { return }
-    if vol != DOS_VOL_DF0 && vol != DOS_VOL_DF1 { return }
-    let unit = vol.to_u64()
+    let fu = dos_vol_floppy_unit(vol)
+    if fu < 0i32 { return }
+    let unit = fu.to_u64()
     if !dos_floppy_ready(bus, unit) { return }
     let at = block.to_u64() * 512u64 + off.to_u64()
     if at >= bus.floppy.drive[unit].data.len() { return }
@@ -861,8 +881,9 @@ priv fn dos_ofs_checksum(mut bus: Bus, vol: u32, block: u32, sum_at: u32) {
 }
 
 priv fn dos_ofs_writable(mut bus: Bus, vol: u32) -> bool {
-    if vol != DOS_VOL_DF0 && vol != DOS_VOL_DF1 { return false }
-    let unit = vol.to_u64()
+    let fu = dos_vol_floppy_unit(vol)
+    if fu < 0i32 { return false }
+    let unit = fu.to_u64()
     if !dos_floppy_ready(bus, unit) || bus.floppy.drive[unit].wprot { return false }
     if dos_vol_ffs(mut bus, vol) { return false }
     dos_floppy_is_dos(bus, unit)
