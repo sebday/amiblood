@@ -162,7 +162,7 @@ test "bloodbench launch of Deluxe Galaga boots the live A1200" {
         assert live.screen_mode == 1u8
         assert live.active_title == "Deluxe Galaga"
         assert live.emu.bus.floppy.drive[0u64].inserted
-        assert live.os.vfs.find("DF0:", "GALAGA") is .Some(_)
+        assert live.os.vfs.find("DF0:", "GALAGA.AGA") is .Some(_)
         let i = 0u64
         while i < 8u64 {
             bloodbench_tick_desktop(mut live)
@@ -301,8 +301,8 @@ test "Deluxe Galaga boots straight to title with baked prefs and save overlay pe
         m1.reset()
         m1.run_frames(550u64)
         assert m1.bus.custom.fmode == 0x0003u16
-        assert m1.bus.custom.diwstrt == 0x057Eu16
-        assert m1.bus.custom.fb_vstart == 33u32
+        assert m1.bus.custom.diwstrt == 0x1D5Du16
+        assert m1.bus.custom.fb_vstart == 29u32
         assert m1.bus.bk.unimpl_seen == 0u32
 
         // Mutate a sector and verify save-overlay flush + reload round-trips cleanly.
