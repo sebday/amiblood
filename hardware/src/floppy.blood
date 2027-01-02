@@ -198,25 +198,14 @@ fn put_be16(mut buf: Vec<u8>, at: u64, val: u16) {
     buf[at + 1u64] = (val & 0xFFu16).to_u8()
 }
 
-// Fill MFM clock bits. Data bits already sit in the even positions.
+// Fill MFM clock bits in parallel. Data bits already sit in the even positions.
 // Clock is 1 when the previous data bit and the current data bit are both 0.
+@inline
 @overflow(wrap)
 fn mfm_clock_byte(packed: u8, prev_in: u8) -> (u8, u8) {
-    let prev = prev_in
-    let out: u8 = 0u8
-    // Data bits sit in packed bits 6,4,2,0. Walk them from the MSB.
-    let bp: u32 = 6u32
-    while bp <= 6u32 {
-        let data = (packed >> bp.to_u8()) & 1u8
-        let clock: u8 = if prev == 0u8 && data == 0u8 { 1u8 } else { 0u8 }
-        out = out | (clock << (bp.to_u8() + 1u8)) | (data << bp.to_u8())
-        prev = data
-        if bp == 0u32 {
-            break
-        }
-        bp = bp - 2u32
-    }
-    (out, prev)
+    let prev_bits = ((prev_in & 1u8) << 6u8) | (packed >> 2u8)
+    let clocks = ((0xFFu8 ^ (packed | prev_bits)) & 0x55u8) << 1u8
+    (packed | clocks, packed & 1u8)
 }
 
 // Encode `n` data bytes at src_off into 2*n MFM bytes at dst_off.
@@ -263,38 +252,50 @@ fn mfm_decode_block(src: [u8], at: u64, n: u64) -> Vec<u8> {
 // `prev_in` is the data bit preceding the preamble. Returns the last data bit.
 @overflow(wrap)
 pub fn mfm_encode_sector(mut dst: Vec<u8>, dst_off: u64, src: [u8], src_off: u64, track: u8, sector: u8, to_gap: u8, prev_in: u8) -> u8 {
-    let zeros = Vec.filled<u8>(2u64, 0u8)
-    let prev = mfm_encode_block(mut dst, dst_off, zeros.view_of(), 0u64, 2u64, prev_in)
+    // 2 zero bytes -> 4 MFM bytes (first byte's bit 7 depends on prev_in, rest are 0xAA)
+    dst[dst_off] = if (prev_in & 1u8) == 0u8 { 0xAAu8 } else { 0x2Au8 }
+    dst[dst_off + 1u64] = 0xAAu8
+    dst[dst_off + 2u64] = 0xAAu8
+    dst[dst_off + 3u64] = 0xAAu8
     put_be16(mut dst, dst_off + 4u64, MFM_SYNC)
     put_be16(mut dst, dst_off + 6u64, MFM_SYNC)
     // 0x4489 ends on data bit 1.
-    prev = 1u8
+    let prev = 1u8
 
-    let info = Vec.filled<u8>(4u64, 0u8)
-    info[0u64] = 0xFFu8
-    info[1u64] = track
-    info[2u64] = sector
-    info[3u64] = to_gap
-    prev = mfm_encode_block(mut dst, dst_off + 8u64, info.view_of(), 0u64, 4u64, prev)
+    let info: [u8; 4] = [0xFFu8, track, sector, to_gap]
+    prev = mfm_encode_block(mut dst, dst_off + 8u64, info, 0u64, 4u64, prev)
 
-    let label = Vec.filled<u8>(16u64, 0u8)
-    prev = mfm_encode_block(mut dst, dst_off + 16u64, label.view_of(), 0u64, 16u64, prev)
+    // 16 zero label bytes -> 32 MFM bytes
+    dst[dst_off + 16u64] = if (prev & 1u8) == 0u8 { 0xAAu8 } else { 0x2Au8 }
+    for li in 1u64..32u64 {
+        dst[dst_off + 16u64 + li] = 0xAAu8
+    }
+    prev = 0u8
 
     let hdr = mfm_checksum(dst.view_of(), dst_off + 8u64, 10u64)
-    let hdr_bytes = Vec.filled<u8>(4u64, 0u8)
-    put_be32(mut hdr_bytes, 0u64, hdr)
-    prev = mfm_encode_block(mut dst, dst_off + 48u64, hdr_bytes.view_of(), 0u64, 4u64, prev)
+    let hdr_bytes: [u8; 4] = [
+        ((hdr >> 24u32) & 0xFFu32).to_u8(),
+        ((hdr >> 16u32) & 0xFFu32).to_u8(),
+        ((hdr >> 8u32) & 0xFFu32).to_u8(),
+        (hdr & 0xFFu32).to_u8(),
+    ]
+    prev = mfm_encode_block(mut dst, dst_off + 48u64, hdr_bytes, 0u64, 4u64, prev)
 
-    // Data checksum is the XOR of the encoded data longs. Encode the payload
-    // once so those longs exist, then write the checksum and re-encode the
-    // payload so its clock bits follow the checksum's last data bit.
-    prev = mfm_encode_block(mut dst, dst_off + 64u64, src, src_off, 512u64, prev)
+    // Encode payload once, compute checksum, write checksum, then fix only bit 7 of
+    // dst[dst_off + 64] so it matches prev_sum (all subsequent clock bits depend only on src).
+    let end_prev = mfm_encode_block(mut dst, dst_off + 64u64, src, src_off, 512u64, prev)
     let data_sum = mfm_checksum(dst.view_of(), dst_off + 64u64, 256u64)
-    let sum_bytes = Vec.filled<u8>(4u64, 0u8)
-    put_be32(mut sum_bytes, 0u64, data_sum)
+    let sum_bytes: [u8; 4] = [
+        ((data_sum >> 24u32) & 0xFFu32).to_u8(),
+        ((data_sum >> 16u32) & 0xFFu32).to_u8(),
+        ((data_sum >> 8u32) & 0xFFu32).to_u8(),
+        (data_sum & 0xFFu32).to_u8(),
+    ]
     let prev_hdr = dst[dst_off + 55u64] & 1u8
-    let prev_sum = mfm_encode_block(mut dst, dst_off + 56u64, sum_bytes.view_of(), 0u64, 4u64, prev_hdr)
-    mfm_encode_block(mut dst, dst_off + 64u64, src, src_off, 512u64, prev_sum)
+    let prev_sum = mfm_encode_block(mut dst, dst_off + 56u64, sum_bytes, 0u64, 4u64, prev_hdr)
+    let b0 = dst[dst_off + 64u64] & 0x7Fu8
+    dst[dst_off + 64u64] = if (prev_sum & 1u8) == 0u8 && (b0 & 0x40u8) == 0u8 { b0 | 0x80u8 } else { b0 }
+    end_prev
 }
 
 @overflow(wrap)
@@ -496,7 +497,6 @@ pub fn Floppy.prb_write(mut f: Floppy, prb: u8) {
             if f.drive[u].inserted {
                 f.drive[u].change = false
             }
-            f.drive[u].mfm_valid = false
         }
         f.drive[u].sel_prev = selected
         f.drive[u].step_prev = step_now
@@ -758,19 +758,23 @@ pub fn Floppy.tick(mut f: Floppy, cpu_cycles: u32, cia_b_prb: u8, mut cia_a: Cia
 
     f.drive[unit].refresh_mfm(f.head)
     let nbits = MFM_TRACK.to_u32() * 8u32
+    let bp = f.drive[unit].bit_pos
+    if bp >= nbits { bp = bp % nbits }
 
     f.cycle_acc = f.cycle_acc + cpu_cycles
     while f.cycle_acc >= CYCLES_PER_MFM_BIT {
         f.cycle_acc = f.cycle_acc - CYCLES_PER_MFM_BIT
-        let bit = mfm_bit(f.drive[unit].mfm.view_of(), f.drive[unit].bit_pos)
-        f.drive[unit].bit_pos = f.drive[unit].bit_pos + 1u32
-        if f.drive[unit].bit_pos >= nbits {
-            f.drive[unit].bit_pos = 0u32
+        let bit = (f.drive[unit].mfm[(bp >> 3u32).to_u64()] >> (7u32 - (bp & 7u32)).to_u8()) & 1u8
+        bp = bp + 1u32
+        if bp >= nbits {
+            bp = 0u32
             cia_b.set_irq(CIA_FLAG)
             f.index_pulse = true
         }
+        f.drive[unit].bit_pos = bp
         f.feed_bit(bit, unit, mut custom, mut chip)
     }
+    f.drive[unit].bit_pos = bp
 }
 
 // Finish a pending read immediately. Trackdisk waits for DSKBLK, not for the
@@ -841,12 +845,27 @@ pub fn Floppy.turbo_read(mut f: Floppy, mut custom: Custom, mut chip: Vec<u8>) {
 // streaming loaders never overwrite live Chip RAM ahead of the soundtrack.
 @overflow(wrap)
 pub fn Floppy.tick_line(mut f: Floppy, cia_b_prb: u8, mut cia_a: Cia, mut cia_b: Cia, mut custom: Custom, mut chip: Vec<u8>) {
+    if !f.dma_on {
+        if cia_b_prb == f.prb {
+            f.index_pulse = false
+            let unit_opt = selected_unit(f.prb)
+            if unit_opt is .None {
+                return
+            }
+            let unit = unit_opt ?? 0u64
+            if !f.drive[unit].motor || !f.drive[unit].inserted {
+                return
+            }
+        }
+        f.tick(454u32, cia_b_prb, mut cia_a, mut cia_b, mut custom, mut chip)
+        return
+    }
     let audio_playing = (custom.dmacon & DMA_MASTER) != 0u16
         && (((custom.dmacon & 0x0001u16) != 0u16 && custom.audvol[0u64] > 0u16)
             || ((custom.dmacon & 0x0002u16) != 0u16 && custom.audvol[1u64] > 0u16)
             || ((custom.dmacon & 0x0004u16) != 0u16 && custom.audvol[2u64] > 0u16)
             || ((custom.dmacon & 0x0008u16) != 0u16 && custom.audvol[3u64] > 0u16))
-    if !f.dma_on || f.dma_write || f.dma_turbo <= 1u32 || audio_playing {
+    if f.dma_write || f.dma_turbo <= 1u32 || audio_playing {
         f.tick(454u32, cia_b_prb, mut cia_a, mut cia_b, mut custom, mut chip)
         return
     }
