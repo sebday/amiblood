@@ -468,19 +468,31 @@ fn vfs_has_volume(vfs: Vfs, volume: str) -> bool {
 }
 
 // Authentic Bloodbench 0.1 desktop icon arrangement inside the backdrop window.
-// Clean drawer layout: Drop ADF, Ram Disk, Bloodbench, Apps, Games, Demoscene (+ DF0/DH1).
-fn default_desktop_icons(vfs: Vfs, _fb_w: u64, _ui_mode: u8) -> Vec<DeskIcon> {
+// Clean single-column stack: Drop ADF, Ram Disk, Bloodbench, Apps, Demoscene, Games (+ DF0/DH1 in col 2).
+fn default_desktop_icons(vfs: Vfs, _fb_w: u64, ui_mode: u8) -> Vec<DeskIcon> {
     let icons: Vec<DeskIcon> = []
-    icons.push(DeskIcon { x: 26i32, y: 28i32,  kind: ICON_DROP_ADF, label: "Drop ADF",   volume: "",     app_id: APP_DROP_ADF, selected: false })
-    icons.push(DeskIcon { x: 26i32, y: 70i32,  kind: ICON_RAM,      label: "Ram Disk",   volume: "RAM:", app_id: APP_NONE,     selected: false })
-    icons.push(DeskIcon { x: 26i32, y: 112i32, kind: ICON_DISK,     label: "Bloodbench", volume: "SYS:", app_id: APP_NONE,     selected: false })
-    let ly = 154i32
+    let y0 = if ui_mode == MODE_CLASSIC { 20i32 } else { 28i32 }
+    let step = if ui_mode == MODE_CLASSIC { 39i32 } else { 42i32 }
+    let ly = y0
+    icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_DROP_ADF, label: "Drop ADF",   volume: "",     app_id: APP_DROP_ADF, selected: false })
+    ly += step
+    icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_RAM,      label: "Ram Disk",   volume: "RAM:", app_id: APP_NONE,     selected: false })
+    ly += step
+    icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_DISK,     label: "Bloodbench", volume: "SYS:", app_id: APP_NONE,     selected: false })
+    ly += step
     if vfs_has_volume(vfs, "Apps:") {
         icons.push(DeskIcon {
             x: 26i32, y: ly, kind: ICON_DRAWER, label: "Apps",
             volume: "Apps:", app_id: APP_NONE, selected: false,
         })
-        ly += 42i32
+        ly += step
+    }
+    if vfs_has_volume(vfs, "Demos:") {
+        icons.push(DeskIcon {
+            x: 26i32, y: ly, kind: ICON_DRAWER, label: "Demoscene",
+            volume: "Demos:", app_id: APP_NONE, selected: false,
+        })
+        ly += step
     }
     if vfs_has_volume(vfs, "Games:") {
         icons.push(DeskIcon {
@@ -489,17 +501,10 @@ fn default_desktop_icons(vfs: Vfs, _fb_w: u64, _ui_mode: u8) -> Vec<DeskIcon> {
         })
     }
     let rx = 152i32
-    let ry = 28i32
-    if vfs_has_volume(vfs, "Demos:") {
-        icons.push(DeskIcon {
-            x: rx, y: ry, kind: ICON_DRAWER, label: "Demoscene",
-            volume: "Demos:", app_id: APP_NONE, selected: false,
-        })
-        ry += 42i32
-    }
+    let ry = y0
     if vfs_has_volume(vfs, "DF0:") {
         icons.push(DeskIcon { x: rx, y: ry, kind: ICON_DISK, label: "DF0", volume: "DF0:", app_id: APP_NONE, selected: false })
-        ry += 42i32
+        ry += step
     }
     if vfs_has_volume(vfs, "DH1:") {
         icons.push(DeskIcon { x: rx, y: ry, kind: ICON_DISK, label: "DH1", volume: "DH1:", app_id: APP_NONE, selected: false })
@@ -1102,11 +1107,13 @@ fn AmigaBos.cleanup_desktop(mut os: AmigaBos) {
     }
 }
 
-fn AmigaBos.default_icon_slot(_os: AmigaBos, idx: u64) -> (i32, i32) {
+fn AmigaBos.default_icon_slot(os: AmigaBos, idx: u64) -> (i32, i32) {
     let slot = idx.to_i32()
-    let col = slot / 5i32
-    let row = slot % 5i32
-    (26i32 + col * 126i32, 28i32 + row * 42i32)
+    let col = slot / 6i32
+    let row = slot % 6i32
+    let y0 = if os.ui_mode == MODE_CLASSIC { 20i32 } else { 28i32 }
+    let step = if os.ui_mode == MODE_CLASSIC { 39i32 } else { 42i32 }
+    (26i32 + col * 126i32, y0 + row * step)
 }
 
 fn info_type_of(kind: u8, icon: u8) -> str {

@@ -64,6 +64,13 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert found_apps
     assert found_games
     assert found_demos
+    assert os.icons.len() == 6u64
+    assert os.icons[0u64].label == "Drop ADF" && os.icons[0u64].x == 26i32 && os.icons[0u64].y == 28i32
+    assert os.icons[1u64].label == "Ram Disk" && os.icons[1u64].x == 26i32 && os.icons[1u64].y == 70i32
+    assert os.icons[2u64].label == "Bloodbench" && os.icons[2u64].x == 26i32 && os.icons[2u64].y == 112i32
+    assert os.icons[3u64].label == "Apps" && os.icons[3u64].x == 26i32 && os.icons[3u64].y == 154i32
+    assert os.icons[4u64].label == "Demoscene" && os.icons[4u64].x == 26i32 && os.icons[4u64].y == 196i32
+    assert os.icons[5u64].label == "Games" && os.icons[5u64].x == 26i32 && os.icons[5u64].y == 238i32
     assert os.vfs.find("Apps:", "OctaMED") is .Some(_)
     assert os.vfs.find("Apps:", "DeluxePaint") is .Some(_)
     assert os.vfs.find("Games:", "Deluxe Galaga") is .Some(_)
