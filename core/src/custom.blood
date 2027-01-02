@@ -134,6 +134,7 @@ pub struct Custom {
     pub bltbdat: u16
     pub bltcdat: u16
     pub blt_busy: bool
+    pub blt_cycles_left: u32
     pub blt_zero: bool
     pub blt_pending: bool
     pub blt_w_words: u32
@@ -335,6 +336,7 @@ pub fn Custom.new() -> Custom {
         bltbdat: 0u16,
         bltcdat: 0u16,
         blt_busy: false,
+        blt_cycles_left: 0u32,
         blt_zero: true,
         blt_pending: false,
         blt_w_words: 0u32,

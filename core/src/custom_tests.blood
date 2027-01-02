@@ -66,6 +66,10 @@ test "custom blitter a to d copy" {
     bus.write16(0xDFF058u32, 0x0042u16) // 1 line, 2 words
     assert bus.read16(0x2100u32) == 0x1234u16
     assert bus.read16(0x2102u32) == 0xABCDu16
+    assert bus.custom.blt_busy
+    assert (bus.custom.intreq & INT_BLIT) == 0u16
+    bus.tick_cycles(32u32)
+    assert !bus.custom.blt_busy
     assert (bus.custom.intreq & INT_BLIT) != 0u16
     assert !bus.custom.blt_zero
 }
@@ -892,6 +896,7 @@ test "blitter line octant draws a horizontal span and sets BZERO clear" {
     bus.write16(0xDFF058u32, 0x0202u16) // height 8, width 2
     let drawn = bus.read16(0x3000u32)
     assert drawn != 0u16
+    bus.tick_cycles(128u32)
     assert (bus.custom.intreq & INT_BLIT) != 0u16
     assert !bus.custom.blt_zero
 }
@@ -1028,6 +1033,7 @@ test "blitter zero blit sets BZERO" {
     assert bus.read16(0x2100u32) == 0u16
     assert bus.custom.blt_zero
     assert (bus.read16(0xDFF002u32) & 0x2000u16) != 0u16
+    bus.tick_cycles(32u32)
     assert (bus.custom.intreq & INT_BLIT) != 0u16
 }
 

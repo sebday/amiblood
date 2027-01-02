@@ -688,6 +688,7 @@ pub fn Bus.write32(mut b: Bus, raw_addr: u32, val: u32) {
 // Tick CIA timers given `cpu_cycles` (7.09379 MHz -> E-clock = cpu_cycles / 10).
 @overflow(wrap)
 pub fn Bus.tick_cycles(mut b: Bus, cpu_cycles: u32) {
+    b.custom.tick_blitter(cpu_cycles)
     let total = b.e_clock_rem + cpu_cycles
     let e_clocks = total / 10u32
     b.e_clock_rem = total % 10u32

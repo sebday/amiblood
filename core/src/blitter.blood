@@ -51,6 +51,27 @@ fn blt_area_fill(res: u16, fill_inc: bool, fill_carry: bool) -> (u16, bool) {
     (filled, next_carry)
 }
 
+pub fn Custom.tick_blitter(mut c: Custom, chip_cycles: u32) {
+    if c.blt_cycles_left == 0u32 {
+        return
+    }
+    if chip_cycles >= c.blt_cycles_left {
+        c.blt_cycles_left = 0u32
+        c.blt_busy = false
+        c.intreq = c.intreq | INT_BLIT
+    } else {
+        c.blt_cycles_left = c.blt_cycles_left - chip_cycles
+    }
+}
+
+fn Custom.finish_blitter_start(mut c: Custom, chip_cycles: u32) {
+    if c.blt_cycles_left > 0u32 {
+        c.intreq = c.intreq | INT_BLIT
+    }
+    c.blt_busy = true
+    c.blt_cycles_left = if chip_cycles == 0u32 { 2u32 } else { chip_cycles }
+}
+
 // Execute a triggered Blitter operation against Chip RAM.
 // Supports full 256-minterm rectangular blits (ascending & descending, A/B shifts,
 // first/last word masks, area fill) AND Bresenham line-draw mode!
@@ -148,7 +169,7 @@ pub fn Custom.run_blitter(mut c: Custom, mut chip: Vec<u8>, chip_mask: u32) {
         if sign { c.bltcon1 = c.bltcon1 | 0x0040u16 } else { c.bltcon1 = c.bltcon1 & 0xFFBFu16 }
         c.bltcon0 = (c.bltcon0 & 0x0FFFu16) | ((mut_ash.to_u16() & 15u16) << 12u16)
         c.bltcon1 = (c.bltcon1 & 0x0FFFu16) | ((mut_bsh.to_u16() & 15u16) << 12u16)
-        c.intreq = c.intreq | INT_BLIT
+        c.finish_blitter_start(c.blt_h_lines * 8u32)
         return
     }
 
@@ -237,5 +258,10 @@ pub fn Custom.run_blitter(mut c: Custom, mut chip: Vec<u8>, chip_mask: u32) {
         if use_d { c.bltdpt = (c.bltdpt.to_i32() + dmod).to_u32() }
     }
 
-    c.intreq = c.intreq | INT_BLIT
+    let ch = (if use_a { 1u32 } else { 0u32 })
+        + (if use_b { 1u32 } else { 0u32 })
+        + (if use_c { 1u32 } else { 0u32 })
+        + (if use_d { 1u32 } else { 0u32 })
+    let slots = if ch < 2u32 { 2u32 } else { ch }
+    c.finish_blitter_start(c.blt_w_words * c.blt_h_lines * slots * 2u32)
 }
