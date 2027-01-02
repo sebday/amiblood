@@ -160,36 +160,111 @@ fn Custom.bitplane_dma_advance(mut c: Custom, chip: [u8], chip_mask: u32) {
     if c.cop_midline {
         let _ = c.copper_apply_upto(639i32, 0u32)
     }
-    if c.vpos < c.fb_vstart || c.vpos >= c.fb_vstart + 256u32 {
+    if c.vpos < c.fb_vstart || c.vpos >= c.fb_vstart + c.fb_h.to_u32() {
         c.dma_border_lines = c.dma_border_lines + 1u32
     }
     c.finish_copper_replay()
 }
 
-// Render one PAL scanline (`vpos`) into our 640x256 RGBA framebuffer!
-// Visible PAL lines: vpos 44..299 -> fb y = 0..255.
+fn resize_u32_vec(mut v: Vec<u32>, target_len: u64, fill: u32) {
+    while v.len() < target_len {
+        v.push(fill)
+    }
+    while v.len() > target_len {
+        let _ = v.pop() ?? 0u32
+    }
+}
+
+fn Custom.resize_fb_height(mut c: Custom, new_h: u64) {
+    let clamped = if new_h < FB_H { FB_H } else if new_h > FB_MAX_H { FB_MAX_H } else { new_h }
+    if clamped == c.fb_h && c.fb.len() == FB_W * clamped {
+        return
+    }
+    let target_len = FB_W * clamped
+    resize_u32_vec(mut c.fb, target_len, 0xFF000000u32)
+    resize_u32_vec(mut c.lace_long, target_len, 0xFF000000u32)
+    resize_u32_vec(mut c.lace_short, target_len, 0xFF000000u32)
+    c.fb_h = clamped
+}
+
+fn Custom.end_of_frame_fb_h(mut c: Custom) {
+    let rendered_h = if PAL_LINES > c.fb_vstart { (PAL_LINES - c.fb_vstart).to_u64() } else { 0u64 }
+    let max_h = if rendered_h < FB_MAX_H { rendered_h } else { FB_MAX_H }
+    if rendered_h < c.fb_h {
+        let idx = rendered_h * FB_W
+        let lim = c.fb.len()
+        while idx < lim {
+            c.fb[idx] = 0xFF000000u32
+            idx = idx + 1u64
+        }
+    }
+    let target = c.frame_active_h
+    if target > max_h {
+        target = max_h
+    }
+    if target < FB_H {
+        target = FB_H
+    }
+    if target < c.fb_h {
+        c.fb_h_shrink_hold = c.fb_h_shrink_hold + 1u32
+        if c.fb_h_shrink_hold >= 25u32 {
+            c.resize_fb_height(target)
+            c.fb_h_shrink_hold = 0u32
+        }
+    } else {
+        c.fb_h_shrink_hold = 0u32
+    }
+}
+
+// Render one PAL scanline (`vpos`) into our 640x(256..288) RGBA framebuffer!
+// Default visible PAL lines: vpos 44..299 -> fb y = 0..255; overscan expands dynamically.
 @overflow(wrap)
 pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
+    c.render_scanline_body(chip, chip_mask)
+    if c.vpos == PAL_LINES - 1u32 {
+        c.end_of_frame_fb_h()
+    }
+}
+
+@overflow(wrap)
+fn Custom.render_scanline_body(mut c: Custom, chip: [u8], chip_mask: u32) {
     let v = c.vpos
     c.pf_line_valid = false
     if v == 0u32 {
         c.fb_vstart = 44u32
-    }
-    // A window that opens above line 44 still fetches. Show that first picture
-    // line at framebuffer y=0 instead of slicing the top off the display.
-    if (c.dmacon & (DMA_MASTER | DMA_BPL)) == (DMA_MASTER | DMA_BPL) {
-        let bpu_now = (((c.bplcon0 >> 12u16) & 0x07u16) | (((c.bplcon0 >> 4u16) & 1u16) << 3u16)).to_u64()
-        if bpu_now != 0u64 && v >= c.diw_vstart() && v < c.diw_vstop() && v < c.fb_vstart {
-            c.fb_vstart = v
-        }
-    }
-    if v < c.fb_vstart || v >= c.fb_vstart + 256u32 {
-        c.bitplane_dma_advance(chip, chip_mask)
-        return
+        c.frame_active_h = FB_H
     }
     if c.cop_midline {
         c.copper_restore_snap()
         let _ = c.copper_apply_upto(0i32, 0u32)
+    }
+    // A window that opens above line 44 (from PAL line 24 onward) still fetches.
+    // Pull fb_vstart up so the top of the picture stays on screen, and expand
+    // fb_h dynamically up to FB_MAX_H when overscan reaches past 256 lines.
+    if (c.dmacon & (DMA_MASTER | DMA_BPL)) == (DMA_MASTER | DMA_BPL) {
+        let bpu_now = (((c.bplcon0 >> 12u16) & 0x07u16) | (((c.bplcon0 >> 4u16) & 1u16) << 3u16)).to_u64()
+        let diw_vs = c.diw_vstart()
+        let diw_ve = c.diw_vstop()
+        if bpu_now != 0u64 && v >= diw_vs && v < diw_ve {
+            if v >= 24u32 && v < c.fb_vstart {
+                c.fb_vstart = v
+            }
+            if v >= c.fb_vstart {
+                let active_y = (v - c.fb_vstart).to_u64()
+                if active_y < FB_MAX_H {
+                    if active_y + 1u64 > c.frame_active_h {
+                        c.frame_active_h = active_y + 1u64
+                    }
+                    if active_y >= c.fb_h {
+                        c.resize_fb_height(active_y + 1u64)
+                    }
+                }
+            }
+        }
+    }
+    if v < c.fb_vstart || v >= c.fb_vstart + c.fb_h.to_u32() {
+        c.bitplane_dma_advance(chip, chip_mask)
+        return
     }
     let fb_y = (v - c.fb_vstart).to_u64()
     let row_base = fb_y * FB_W
@@ -974,7 +1049,7 @@ fn sprite_colour(c: Custom, n: u64, pix: u16) -> u32 {
 @overflow(wrap)
 pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
     let v = c.vpos
-    let visible = v >= c.fb_vstart && v < c.fb_vstart + 256u32
+    let visible = v >= c.fb_vstart && v < c.fb_vstart + c.fb_h.to_u32()
     let fb_y = if visible { (v - c.fb_vstart).to_u64() } else { 0u64 }
     let row_base = fb_y * FB_W
     let any_spr_px = false
@@ -1210,7 +1285,8 @@ fn Custom.store_lace_line(mut c: Custom) {
         return
     }
     let v = c.vpos
-    if v < c.fb_vstart || v >= c.fb_vstart + 256u32 {
+    let fh = c.fb_h
+    if v < c.fb_vstart || v >= c.fb_vstart + fh.to_u32() {
         return
     }
     let fb_y = (v - c.fb_vstart).to_u64()
@@ -1225,9 +1301,11 @@ fn Custom.store_lace_line(mut c: Custom) {
         x = x + 1u64
     }
     if c.lof { c.lace_have_long = true } else { c.lace_have_short = true }
-    if v == c.fb_vstart + 255u32 && c.lace_have_long && c.lace_have_short {
+    let last_v = c.fb_vstart + fh.to_u32() - 1u32
+    let merge_v = if last_v >= PAL_LINES { PAL_LINES - 1u32 } else { last_v }
+    if v == merge_v && c.lace_have_long && c.lace_have_short {
         let y = 0u64
-        while y < FB_H {
+        while y < fh {
             let src_y = y >> 1u64
             let src_row = src_y * FB_W
             let dst = y * FB_W

@@ -161,8 +161,9 @@ priv fn menu_mouse_fb(mut bus: Bus) -> (i32, i32) {
     let sx = menu_scale_x(mut bus)
     let mx = bus.bk.intui_mouse_x * sx
     let my = bus.bk.intui_mouse_y
+    let fh = bus.custom.fb_h.to_i32()
     let cx = if mx < 0i32 { 0i32 } else if mx >= FB_W.to_i32() { FB_W.to_i32() - 1i32 } else { mx }
-    let cy = if my < 0i32 { 0i32 } else if my >= FB_H.to_i32() { FB_H.to_i32() - 1i32 } else { my }
+    let cy = if my < 0i32 { 0i32 } else if my >= fh { fh - 1i32 } else { my }
     (cx, cy)
 }
 
@@ -236,9 +237,8 @@ priv fn menu_collect_items(mut bus: Bus, first_item: u32, max_n: i32) -> (Vec<Me
 }
 
 @overflow(wrap)
-priv fn menu_clamp_box(x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
+priv fn menu_clamp_box(x: i32, y: i32, w: i32, h: i32, fh: i32) -> (i32, i32) {
     let fw = FB_W.to_i32()
-    let fh = FB_H.to_i32()
     let cx = if x + w > fw - 2i32 { fw - 2i32 - w } else { x }
     let cx2 = if cx < 0i32 { 0i32 } else { cx }
     let cy = if y + h > fh - 2i32 { fh - 2i32 - h } else { y }
@@ -363,7 +363,7 @@ priv fn intui_menu_update_hover(mut bus: Bus) {
     let items = collected.0
     let box_w = collected.1
     let box_h = collected.2
-    let clamped = menu_clamp_box(mslot.x, MENU_BAR_H, box_w, box_h)
+    let clamped = menu_clamp_box(mslot.x, MENU_BAR_H, box_w, box_h, bus.custom.fb_h.to_i32())
     let bx = clamped.0
     let by = clamped.1
 
@@ -382,7 +382,7 @@ priv fn intui_menu_update_hover(mut bus: Bus) {
             } else {
                 bx - sw + 2i32
             }
-            let scl = menu_clamp_box(raw_sx, by + cur_it.y - 2i32, sw, sh)
+            let scl = menu_clamp_box(raw_sx, by + cur_it.y - 2i32, sw, sh, bus.custom.fb_h.to_i32())
             let sx = scl.0
             let sy = scl.1
             if mx >= sx && mx < sx + sw && my >= sy && my < sy + sh {
@@ -518,16 +518,17 @@ priv fn intui_menu_commit_pick(mut bus: Bus) {
 
 @overflow(wrap)
 priv fn menu_fb_px(mut bus: Bus, x: i32, y: i32, col: u32) {
-    if x < 0i32 || y < 0i32 || x >= FB_W.to_i32() || y >= FB_H.to_i32() { return }
+    if x < 0i32 || y < 0i32 || x >= FB_W.to_i32() || y >= bus.custom.fb_h.to_i32() { return }
     bus.custom.fb[y.to_u64() * FB_W + x.to_u64()] = col
 }
 
 @overflow(wrap)
 priv fn menu_fb_rect(mut bus: Bus, x: i32, y: i32, w: i32, h: i32, col: u32) {
+    let fh = bus.custom.fb_h.to_i32()
     let x0 = if x < 0i32 { 0i32 } else { x }
     let y0 = if y < 0i32 { 0i32 } else { y }
     let x1 = if x + w > FB_W.to_i32() { FB_W.to_i32() } else { x + w }
-    let y1 = if y + h > FB_H.to_i32() { FB_H.to_i32() } else { y + h }
+    let y1 = if y + h > fh { fh } else { y + h }
     let yy = y0
     while yy < y1 {
         let row = yy.to_u64() * FB_W
@@ -706,7 +707,7 @@ pub fn intui_draw_menu_overlay(mut bus: Bus) {
         let box_w = collected.1
         let box_h = collected.2
         if items.len() > 0u64 {
-            let clamped = menu_clamp_box(mslot.x, MENU_BAR_H, box_w, box_h)
+            let clamped = menu_clamp_box(mslot.x, MENU_BAR_H, box_w, box_h, bus.custom.fb_h.to_i32())
             let bx = clamped.0
             let by = clamped.1
             menu_fb_panel(mut bus, bx, by, box_w, box_h, items.view_of(), bus.bk.menu_sel_i)
@@ -726,7 +727,7 @@ pub fn intui_draw_menu_overlay(mut bus: Bus) {
                         } else {
                             bx - sw + 2i32
                         }
-                        let scl = menu_clamp_box(raw_sx, by + cur_it.y - 2i32, sw, sh)
+                        let scl = menu_clamp_box(raw_sx, by + cur_it.y - 2i32, sw, sh, bus.custom.fb_h.to_i32())
                         menu_fb_panel(mut bus, scl.0, scl.1, sw, sh, subs.view_of(), bus.bk.menu_sel_s)
                     }
                 }

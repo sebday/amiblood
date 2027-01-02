@@ -7,6 +7,7 @@ namespace amiga_core
 
 pub const FB_W: u64 = 640u64
 pub const FB_H: u64 = 256u64
+pub const FB_MAX_H: u64 = 288u64
 pub const PAL_LINES: u32 = 312u32
 pub const HPOS_MAX: u32 = 227u32
 
@@ -149,8 +150,11 @@ pub struct Custom {
     pub joy1_state: u16
     pub potgor_rmb: bool
 
-    // Output framebuffer (640 x 256, 0xFFRRGGBB)
+    // Output framebuffer (640 x 256..288, 0xFFRRGGBB)
     pub fb: Vec<u32>
+    pub fb_h: u64
+    pub frame_active_h: u64
+    pub fb_h_shrink_hold: u32
     // Reused Paula mix buffer. mix_frame still returns an owned Vec<i16>.
     pub mix_buf: Vec<i16>
     priv lp_l: i32
@@ -343,6 +347,9 @@ pub fn Custom.new() -> Custom {
         joy1_state: 0u16,
         potgor_rmb: false,
         fb: Vec.filled<u32>(FB_W * FB_H, 0xFF000000u32),
+        fb_h: FB_H,
+        frame_active_h: FB_H,
+        fb_h_shrink_hold: 0u32,
         mix_buf: Vec.filled<i16>(882u64 * 2u64, 0i16),
         lp_l: 0i32,
         lp_r: 0i32,
