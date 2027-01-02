@@ -37,27 +37,39 @@ priv fn draw_mwb_grid(mut fb: Vec<u32>, x: i32, y: i32, rows: [str; 18], label: 
     }
     let ox = x + 4i32
     let oy = y + 3i32
+    let fw = fb_width_for(fb.len())
+    let fh = fb_height_for(fb.len()).to_i32()
+    let fwi = fw.to_i32()
     let r = 0u64
     while r < 18u64 {
-        let row = rows[r]
-        let c = 0u64
-        while c < row.len() && c < 36u64 {
-            let col = mwb_color(row.byte(c))
-            if (col & 0xFF000000u32) != 0u32 {
-                let draw_col = if selected {
-                    let cr = ((col >> 16u32) & 0xFFu32) * 3u32 / 4u32 + 24u32
-                    let cg = ((col >> 8u32) & 0xFFu32) * 3u32 / 4u32 + 32u32
-                    let cb = (col & 0xFFu32) * 3u32 / 4u32 + 60u32
-                    let rr = if cr > 255u32 { 255u32 } else { cr }
-                    let gg = if cg > 255u32 { 255u32 } else { cg }
-                    let bb = if cb > 255u32 { 255u32 } else { cb }
-                    0xFF000000u32 | (rr << 16u32) | (gg << 8u32) | bb
-                } else {
-                    col
+        let py = oy + r.to_i32()
+        if py >= 0i32 && py < fh {
+            let row = rows[r]
+            let row_base = py.to_u64() * fw
+            let rlen = row.len()
+            let max_c = if rlen < 36u64 { rlen } else { 36u64 }
+            let c = 0u64
+            while c < max_c {
+                let px = ox + c.to_i32()
+                if px >= 0i32 && px < fwi {
+                    let col = mwb_color(row.byte(c))
+                    if (col & 0xFF000000u32) != 0u32 {
+                        let draw_col = if selected {
+                            let cr = ((col >> 16u32) & 0xFFu32) * 3u32 / 4u32 + 24u32
+                            let cg = ((col >> 8u32) & 0xFFu32) * 3u32 / 4u32 + 32u32
+                            let cb = (col & 0xFFu32) * 3u32 / 4u32 + 60u32
+                            let rr = if cr > 255u32 { 255u32 } else { cr }
+                            let gg = if cg > 255u32 { 255u32 } else { cg }
+                            let bb = if cb > 255u32 { 255u32 } else { cb }
+                            0xFF000000u32 | (rr << 16u32) | (gg << 8u32) | bb
+                        } else {
+                            col
+                        }
+                        fb[row_base + px.to_u64()] = draw_col
+                    }
                 }
-                put_px(mut fb, ox + c.to_i32(), oy + r.to_i32(), draw_col)
+                c += 1u64
             }
-            c += 1u64
         }
         r += 1u64
     }

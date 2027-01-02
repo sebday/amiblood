@@ -191,6 +191,21 @@ pub struct AmigaBos {
 
     // Pending actions for host (SDL2 or blood-web)
     pub actions: Vec<OsAction>,
+
+    // Render dirty tracking (allows skipping software raster + GPU upload when idle)
+    pub dirty: bool,
+    last_render_pal: u8,
+    last_render_rom: u8,
+    last_render_booted: bool,
+    last_render_boot_frame: u64,
+    last_render_mx: i32,
+    last_render_my: i32,
+    last_render_a1200_live: bool,
+    last_render_a1200_audio: bool,
+    last_render_status_on: bool,
+    last_render_shell_blink: bool,
+    last_render_fb_w: u64,
+    last_render_fb_h: u64,
 }
 
 fn lower_str(s: str) -> str {
@@ -610,7 +625,24 @@ pub fn AmigaBos.new() -> AmigaBos {
         shell_hist_i: -1i32,
         shell_draft: "",
         actions: [],
+        dirty: true,
+        last_render_pal: 255u8,
+        last_render_rom: 255u8,
+        last_render_booted: false,
+        last_render_boot_frame: 999999u64,
+        last_render_mx: -1i32,
+        last_render_my: -1i32,
+        last_render_a1200_live: false,
+        last_render_a1200_audio: false,
+        last_render_status_on: false,
+        last_render_shell_blink: false,
+        last_render_fb_w: 0u64,
+        last_render_fb_h: 0u64,
     }
+}
+
+pub fn AmigaBos.mark_dirty(mut os: AmigaBos) {
+    os.dirty = true
 }
 
 /// Call after populating real games via `os.vfs.add_adf_game(...)` to lay them out on the Workbench.
@@ -645,6 +677,7 @@ pub fn AmigaBos.active_a1200_win(os: AmigaBos) -> bool {
 }
 
 pub fn AmigaBos.open_a1200_window(mut os: AmigaBos, title: str) {
+    os.dirty = true
     let clean = sanitize_ascii(title)
     for i in 0u64..os.windows.len() {
         if os.windows[i].kind == WIN_A1200 {
@@ -675,6 +708,7 @@ pub fn AmigaBos.open_a1200_window(mut os: AmigaBos, title: str) {
 }
 
 pub fn AmigaBos.close_a1200_window(mut os: AmigaBos) {
+    os.dirty = true
     let out: Vec<Window> = []
     let removed = false
     let closed_active = false
@@ -706,6 +740,7 @@ pub fn AmigaBos.close_a1200_window(mut os: AmigaBos) {
 
 pub fn AmigaBos.set_a1200_fb(mut os: AmigaBos, fb: [u32], w: u64, h: u64) {
     if fb.len() == 0u64 || w == 0u64 || h == 0u64 { return }
+    os.dirty = true
     if os.a1200_fb.len() != fb.len() {
         os.a1200_fb = Vec.filled<u32>(fb.len(), 0xFF000000u32)
     }
@@ -720,7 +755,10 @@ pub fn AmigaBos.set_a1200_fb(mut os: AmigaBos, fb: [u32], w: u64, h: u64) {
 }
 
 pub fn AmigaBos.set_a1200_has_pointer(mut os: AmigaBos, has: bool) {
-    os.a1200_has_pointer = has
+    if os.a1200_has_pointer != has {
+        os.a1200_has_pointer = has
+        os.dirty = true
+    }
 }
 
 fn kick_close_pending(os: AmigaBos, kick_win: u32) -> bool {
@@ -731,13 +769,24 @@ fn kick_close_pending(os: AmigaBos, kick_win: u32) -> bool {
 }
 
 pub fn AmigaBos.set_a1200_view(mut os: AmigaBos, live: bool, front: bool, title: str, audio: bool) {
-    os.a1200_live = live
-    os.a1200_front = front
-    os.a1200_title = title.clone()
-    os.a1200_audio = audio
+    if os.a1200_live != live || os.a1200_front != front || os.a1200_audio != audio || os.a1200_title != title {
+        os.a1200_live = live
+        os.a1200_front = front
+        os.a1200_title = title.clone()
+        os.a1200_audio = audio
+        os.dirty = true
+    }
 }
 
 pub fn AmigaBos.apply_68k_windows(mut os: AmigaBos, wins: [Host68kWin]) {
+    let had_68k = false
+    for i in 0u64..os.windows.len() {
+        if os.windows[i].kind == WIN_68K { had_68k = true; break }
+    }
+    if wins.len() == 0u64 && !had_68k {
+        return
+    }
+    os.dirty = true
     let kept: Vec<Window> = []
     for i in 0u64..os.windows.len() {
         if os.windows[i].kind != WIN_68K {
@@ -802,6 +851,7 @@ pub fn AmigaBos.apply_68k_windows(mut os: AmigaBos, wins: [Host68kWin]) {
 }
 
 pub fn AmigaBos.refresh_desktop_icons(mut os: AmigaBos) {
+    os.dirty = true
     let kept: Vec<DeskIcon> = []
     for i in 0u64..os.icons.len() {
         if os.icons[i].left_out {
@@ -831,17 +881,20 @@ pub fn AmigaBos.refresh_desktop_icons(mut os: AmigaBos) {
 pub fn AmigaBos.skip_boot(mut os: AmigaBos) {
     os.boot_frame = 80u64
     os.booted = true
+    os.dirty = true
 }
 
 pub fn AmigaBos.set_widescreen_pref(mut os: AmigaBos, enabled: bool) {
     os.widescreen_pref = enabled
     os.sync_resolution()
+    os.dirty = true
 }
 
 pub fn AmigaBos.set_ui_mode(mut os: AmigaBos, mode: u8) {
     os.ui_mode = mode
     os.sync_resolution()
     os.refresh_desktop_icons()
+    os.dirty = true
 }
 
 pub fn AmigaBos.sync_resolution(mut os: AmigaBos) {
@@ -897,6 +950,7 @@ pub fn AmigaBos.sync_resolution(mut os: AmigaBos) {
 }
 
 pub fn AmigaBos.cold_boot(mut os: AmigaBos) {
+    os.dirty = true
     os.windows.clear()
     os.active_win = 0u32
     os.next_win_id = 1u32
@@ -1022,6 +1076,7 @@ pub fn AmigaBos.set_status(mut os: AmigaBos, msg: str) {
     os.status_msg = msg.clone()
     os.last_msg = msg.clone()
     os.status_ttl = 120i32
+    os.dirty = true
 }
 
 fn AmigaBos.clear_desktop_sel(mut os: AmigaBos) {
@@ -1254,6 +1309,7 @@ fn AmigaBos.close_window(mut os: AmigaBos, id: u32) {
 }
 
 pub fn AmigaBos.close_volume_windows(mut os: AmigaBos, volume: str) {
+    os.dirty = true
     let is_root = volume.ends_with(":")
     let out: Vec<Window> = []
     let closed_active = false
@@ -1277,6 +1333,7 @@ pub fn AmigaBos.close_volume_windows(mut os: AmigaBos, volume: str) {
 }
 
 pub fn AmigaBos.open_drawer(mut os: AmigaBos, volume: str, x: i32, y: i32, w: i32, h: i32) {
+    os.dirty = true
     for i in 0u64..os.windows.len() {
         if os.windows[i].kind == WIN_DRAWER && os.windows[i].volume == volume {
             let id = os.windows[i].id
@@ -1326,6 +1383,7 @@ pub fn AmigaBos.open_drawer_list(mut os: AmigaBos, volume: str, select_name: str
 }
 
 pub fn AmigaBos.open_text(mut os: AmigaBos, title: str, slug: str, content: str) {
+    os.dirty = true
     let id = os.next_win_id
     os.next_win_id += 1u32
     let off = ((id % 4u32) * 10u32).to_i32()
@@ -1352,6 +1410,7 @@ pub fn AmigaBos.open_text(mut os: AmigaBos, title: str, slug: str, content: str)
 }
 
 pub fn AmigaBos.open_shell(mut os: AmigaBos, x: i32, y: i32) {
+    os.dirty = true
     for i in 0u64..os.windows.len() {
         if os.windows[i].kind == WIN_SHELL {
             let id = os.windows[i].id
@@ -1381,6 +1440,7 @@ pub fn AmigaBos.open_shell(mut os: AmigaBos, x: i32, y: i32) {
 }
 
 pub fn AmigaBos.open_prefs(mut os: AmigaBos) {
+    os.dirty = true
     for i in 0u64..os.windows.len() {
         if os.windows[i].kind == WIN_PREFS {
             let id = os.windows[i].id
@@ -1406,6 +1466,7 @@ pub fn AmigaBos.open_prefs(mut os: AmigaBos) {
 }
 
 pub fn AmigaBos.open_about_req(mut os: AmigaBos) {
+    os.dirty = true
     for i in 0u64..os.windows.len() {
         if os.windows[i].kind == WIN_ABOUT_REQ {
             let id = os.windows[i].id
@@ -2587,8 +2648,13 @@ pub fn AmigaBos.update_a1200_hover(mut os: AmigaBos) {
 }
 
 pub fn AmigaBos.on_pointer_move(mut os: AmigaBos, x: i32, y: i32) {
-    os.mx = if x < 0i32 { 0i32 } else if x >= os.fb_w.to_i32() { os.fb_w.to_i32() - 1i32 } else { x }
-    os.my = if y < 0i32 { 0i32 } else if y >= os.fb_h.to_i32() { os.fb_h.to_i32() - 1i32 } else { y }
+    let nmx = if x < 0i32 { 0i32 } else if x >= os.fb_w.to_i32() { os.fb_w.to_i32() - 1i32 } else { x }
+    let nmy = if y < 0i32 { 0i32 } else if y >= os.fb_h.to_i32() { os.fb_h.to_i32() - 1i32 } else { y }
+    if nmx != os.mx || nmy != os.my {
+        os.dirty = true
+    }
+    os.mx = nmx
+    os.my = nmy
     os.hover_kick_win()
     os.update_a1200_hover()
 
@@ -2664,6 +2730,7 @@ pub fn AmigaBos.on_pointer_move(mut os: AmigaBos, x: i32, y: i32) {
 }
 
 pub fn AmigaBos.on_pointer_down(mut os: AmigaBos, x: i32, y: i32, button: u8) {
+    os.dirty = true
     os.on_pointer_move(x, y)
 
     if !os.booted {
@@ -2963,6 +3030,7 @@ fn AmigaBos.click_prefs(mut os: AmigaBos, win: Window) {
 }
 
 pub fn AmigaBos.on_pointer_up(mut os: AmigaBos, button: u8) {
+    os.dirty = true
     if button == 2u8 {
         if os.a1200_capture && !os.menu_open {
             os.rmb = false
@@ -3091,6 +3159,7 @@ fn AmigaBos.shell_history_down(mut os: AmigaBos) {
 /// Handle ASCII printable char (`32..126`), Enter (`13`), Backspace (`8`), Up (`1`), Down (`2`),
 /// Left (`3`), Right (`4`), PageUp (`5`), PageDown (`6`), Ctrl+L (`12`), Esc (`27`).
 pub fn AmigaBos.on_key_ascii(mut os: AmigaBos, ch: u8) {
+    os.dirty = true
     if !os.booted {
         os.skip_boot()
         return
@@ -3180,6 +3249,7 @@ pub fn AmigaBos.on_wheel(mut os: AmigaBos, dy: i32) {
         return
     }
     if os.windows.len() == 0u64 { return }
+    os.dirty = true
 
     // Topmost window under the pointer, else the active/top window.
     let idx: i32 = -1i32
@@ -3216,7 +3286,53 @@ fn AmigaBos.draw_a1200_badge(mut os: AmigaBos, pal: Palette) {
     draw_text_clipped(mut os.fb, gx - 184i32, 1i32, badge, pal.bar_ink, gx - 4i32, TOPBAR_H)
 }
 
+fn AmigaBos.has_shell_window(os: AmigaBos) -> bool {
+    for i in 0u64..os.windows.len() {
+        if os.windows[i].kind == WIN_SHELL { return true }
+    }
+    false
+}
+
+/// Returns true and re-renders the Bloodbench framebuffer if any visible state
+/// changed since the previous render; returns false with zero raster work when idle.
+pub fn AmigaBos.render_if_dirty(mut os: AmigaBos) -> bool {
+    let status_on = os.status_ttl > 0i32 && os.status_msg.len() > 0u64
+    let shell_blink = os.has_shell_window() && (((os.tick / 18u64) & 1u64) == 0u64)
+    let needs = os.dirty
+        || os.palette_id != os.last_render_pal
+        || os.rom_id != os.last_render_rom
+        || os.booted != os.last_render_booted
+        || (!os.booted && os.boot_frame != os.last_render_boot_frame)
+        || os.mx != os.last_render_mx
+        || os.my != os.last_render_my
+        || os.a1200_live != os.last_render_a1200_live
+        || os.a1200_audio != os.last_render_a1200_audio
+        || status_on != os.last_render_status_on
+        || shell_blink != os.last_render_shell_blink
+        || os.fb_w != os.last_render_fb_w
+        || os.fb_h != os.last_render_fb_h
+    if !needs {
+        return false
+    }
+    os.render()
+    true
+}
+
 pub fn AmigaBos.render(mut os: AmigaBos) {
+    os.dirty = false
+    os.last_render_pal = os.palette_id
+    os.last_render_rom = os.rom_id
+    os.last_render_booted = os.booted
+    os.last_render_boot_frame = os.boot_frame
+    os.last_render_mx = os.mx
+    os.last_render_my = os.my
+    os.last_render_a1200_live = os.a1200_live
+    os.last_render_a1200_audio = os.a1200_audio
+    os.last_render_status_on = os.status_ttl > 0i32 && os.status_msg.len() > 0u64
+    os.last_render_shell_blink = os.has_shell_window() && (((os.tick / 18u64) & 1u64) == 0u64)
+    os.last_render_fb_w = os.fb_w
+    os.last_render_fb_h = os.fb_h
+
     let pal = make_palette(os.palette_id)
     let fw = os.fb_w.to_i32()
     let fh = os.fb_h.to_i32()
