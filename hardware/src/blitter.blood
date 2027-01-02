@@ -42,12 +42,7 @@ fn blt_area_fill(res: u16, fill_inc: bool, fill_carry: bool) -> (u16, bool) {
         x = x ^ 0xFFFFu16
     }
     let filled = if fill_inc { x | res } else { x }
-    let p = res
-    p = p ^ (p >> 8u16)
-    p = p ^ (p >> 4u16)
-    p = p ^ (p >> 2u16)
-    p = p ^ (p >> 1u16)
-    let next_carry = if (p & 1u16) != 0u16 { !fill_carry } else { fill_carry }
+    let next_carry = (x & 0x8000u16) != 0u16
     (filled, next_carry)
 }
 
@@ -187,78 +182,198 @@ pub fn Custom.run_blitter(mut c: Custom, mut chip: Vec<u8>, chip_mask: u32) {
     let cmod = if desc { -c.bltcmod.to_i32() } else { c.bltcmod.to_i32() }
     let dmod = if desc { -c.bltdmod.to_i32() } else { c.bltdmod.to_i32() }
 
-    let a_prev: u16 = 0u16
-    let b_prev: u16 = 0u16
+    let w_words = c.blt_w_words
+    let h_lines = c.blt_h_lines
+    let afwm = c.bltafwm
+    let alwm = c.bltalwm
+    let apt = c.bltapt
+    let bpt = c.bltbpt
+    let cpt = c.bltcpt
+    let dpt = c.bltdpt
+    let adat = c.bltadat
+    let bdat = c.bltbdat
+    let cdat = c.bltcdat
+    let acc_or: u16 = 0u16
 
-    for _ in 0u32..c.blt_h_lines {
-        let fill_carry = fci
-        for x in 0u32..c.blt_w_words {
-            let a_raw = if use_a {
-                let v = chip_r16(chip.view_of(), chip_mask, c.bltapt)
-                c.bltapt = (c.bltapt.to_i32() + step).to_u32()
-                c.bltadat = v
-                v
-            } else {
-                c.bltadat
+    if !fill_mode && lf == 0x00u8 && !use_a && !use_b && !use_c && use_d {
+        // Fast path 1: Clear D to 0 ($0100, minterm $00).
+        for _ in 0u32..h_lines {
+            for _ in 0u32..w_words {
+                chip_w16(mut chip, chip_mask, dpt, 0u16)
+                dpt = (dpt.to_i32() + step).to_u32()
             }
-            let b_raw = if use_b {
-                let v = chip_r16(chip.view_of(), chip_mask, c.bltbpt)
-                c.bltbpt = (c.bltbpt.to_i32() + step).to_u32()
-                c.bltbdat = v
-                v
-            } else {
-                c.bltbdat
-            }
-            let c_val = if use_c {
-                let v = chip_r16(chip.view_of(), chip_mask, c.bltcpt)
-                c.bltcpt = (c.bltcpt.to_i32() + step).to_u32()
-                c.bltcdat = v
-                v
-            } else {
-                c.bltcdat
-            }
-
-            let a_masked = a_raw
-            if x == 0u32 { a_masked = a_masked & c.bltafwm }
-            if x + 1u32 == c.blt_w_words { a_masked = a_masked & c.bltalwm }
-
-            let a_shifted = if ash == 0u32 {
-                a_masked
-            } else if desc {
-                ((a_masked.to_u32() << ash) | (a_prev.to_u32() >> (16u32 - ash))).to_u16()
-            } else {
-                ((a_prev.to_u32() << (16u32 - ash)) | (a_masked.to_u32() >> ash)).to_u16()
-            }
-            a_prev = a_masked
-
-            let b_shifted = if bsh == 0u32 {
-                b_raw
-            } else if desc {
-                ((b_raw.to_u32() << bsh) | (b_prev.to_u32() >> (16u32 - bsh))).to_u16()
-            } else {
-                ((b_prev.to_u32() << (16u32 - bsh)) | (b_raw.to_u32() >> bsh)).to_u16()
-            }
-            b_prev = b_raw
-
-            let res = blt_minterm(lf, a_shifted, b_shifted, c_val)
-
-            if fill_mode {
-                let filled = blt_area_fill(res, fill_inc, fill_carry)
-                res = filled.0
-                fill_carry = filled.1
-            }
-
-            if res != 0u16 { c.blt_zero = false }
-            if use_d {
-                chip_w16(mut chip, chip_mask, c.bltdpt, res)
-                c.bltdpt = (c.bltdpt.to_i32() + step).to_u32()
-            }
+            dpt = (dpt.to_i32() + dmod).to_u32()
         }
-        if use_a { c.bltapt = (c.bltapt.to_i32() + amod).to_u32() }
-        if use_b { c.bltbpt = (c.bltbpt.to_i32() + bmod).to_u32() }
-        if use_c { c.bltcpt = (c.bltcpt.to_i32() + cmod).to_u32() }
-        if use_d { c.bltdpt = (c.bltdpt.to_i32() + dmod).to_u32() }
+    } else if !fill_mode && lf == 0xF0u8 && use_a && !use_b && !use_c && use_d && ash == 0u32 && afwm == 0xFFFFu16 && alwm == 0xFFFFu16 {
+        // Fast path 2: Unshifted, unmasked A -> D direct copy ($09F0).
+        for _ in 0u32..h_lines {
+            for _ in 0u32..w_words {
+                let v = chip_r16(chip.view_of(), chip_mask, apt)
+                apt = (apt.to_i32() + step).to_u32()
+                adat = v
+                acc_or = acc_or | v
+                chip_w16(mut chip, chip_mask, dpt, v)
+                dpt = (dpt.to_i32() + step).to_u32()
+            }
+            apt = (apt.to_i32() + amod).to_u32()
+            dpt = (dpt.to_i32() + dmod).to_u32()
+        }
+    } else if !fill_mode && lf == 0xCAu8 && use_a && use_b && use_c && use_d {
+        // Fast path 3: Cookie-cut BOB ($xFCA, res = (A & B) | (~A & C)).
+        let a_prev: u16 = 0u16
+        let b_prev: u16 = 0u16
+        let ash_inv = 16u32 - ash
+        let bsh_inv = 16u32 - bsh
+        let last_x = if w_words > 0u32 { w_words - 1u32 } else { 0u32 }
+        for _ in 0u32..h_lines {
+            for x in 0u32..w_words {
+                let a_raw = chip_r16(chip.view_of(), chip_mask, apt)
+                apt = (apt.to_i32() + step).to_u32()
+                adat = a_raw
+                let b_raw = chip_r16(chip.view_of(), chip_mask, bpt)
+                bpt = (bpt.to_i32() + step).to_u32()
+                bdat = b_raw
+                let c_val = chip_r16(chip.view_of(), chip_mask, cpt)
+                cpt = (cpt.to_i32() + step).to_u32()
+                cdat = c_val
+
+                let a_masked = a_raw
+                if x == 0u32 { a_masked = a_masked & afwm }
+                if x == last_x { a_masked = a_masked & alwm }
+
+                let a_shifted = if ash == 0u32 {
+                    a_masked
+                } else if desc {
+                    ((a_masked.to_u32() << ash) | (a_prev.to_u32() >> ash_inv)).to_u16()
+                } else {
+                    ((a_prev.to_u32() << ash_inv) | (a_masked.to_u32() >> ash)).to_u16()
+                }
+                a_prev = a_masked
+
+                let b_shifted = if bsh == 0u32 {
+                    b_raw
+                } else if desc {
+                    ((b_raw.to_u32() << bsh) | (b_prev.to_u32() >> bsh_inv)).to_u16()
+                } else {
+                    ((b_prev.to_u32() << bsh_inv) | (b_raw.to_u32() >> bsh)).to_u16()
+                }
+                b_prev = b_raw
+
+                let res = (a_shifted & b_shifted) | ((a_shifted ^ 0xFFFFu16) & c_val)
+                acc_or = acc_or | res
+                chip_w16(mut chip, chip_mask, dpt, res)
+                dpt = (dpt.to_i32() + step).to_u32()
+            }
+            apt = (apt.to_i32() + amod).to_u32()
+            bpt = (bpt.to_i32() + bmod).to_u32()
+            cpt = (cpt.to_i32() + cmod).to_u32()
+            dpt = (dpt.to_i32() + dmod).to_u32()
+        }
+    } else {
+        // General rectangular blit with hoisted minterm masks and local pointers.
+        let m0 = (lf & 0x01u8).to_u16() * 0xFFFFu16
+        let m1 = ((lf >> 1u8) & 0x01u8).to_u16() * 0xFFFFu16
+        let m2 = ((lf >> 2u8) & 0x01u8).to_u16() * 0xFFFFu16
+        let m3 = ((lf >> 3u8) & 0x01u8).to_u16() * 0xFFFFu16
+        let m4 = ((lf >> 4u8) & 0x01u8).to_u16() * 0xFFFFu16
+        let m5 = ((lf >> 5u8) & 0x01u8).to_u16() * 0xFFFFu16
+        let m6 = ((lf >> 6u8) & 0x01u8).to_u16() * 0xFFFFu16
+        let m7 = ((lf >> 7u8) & 0x01u8).to_u16() * 0xFFFFu16
+        let ash_inv = 16u32 - ash
+        let bsh_inv = 16u32 - bsh
+        let last_x = if w_words > 0u32 { w_words - 1u32 } else { 0u32 }
+        let a_prev: u16 = 0u16
+        let b_prev: u16 = 0u16
+
+        for _ in 0u32..h_lines {
+            let fill_carry = fci
+            for x in 0u32..w_words {
+                let a_raw = if use_a {
+                    let v = chip_r16(chip.view_of(), chip_mask, apt)
+                    apt = (apt.to_i32() + step).to_u32()
+                    adat = v
+                    v
+                } else {
+                    adat
+                }
+                let b_raw = if use_b {
+                    let v = chip_r16(chip.view_of(), chip_mask, bpt)
+                    bpt = (bpt.to_i32() + step).to_u32()
+                    bdat = v
+                    v
+                } else {
+                    bdat
+                }
+                let c_val = if use_c {
+                    let v = chip_r16(chip.view_of(), chip_mask, cpt)
+                    cpt = (cpt.to_i32() + step).to_u32()
+                    cdat = v
+                    v
+                } else {
+                    cdat
+                }
+
+                let a_masked = a_raw
+                if x == 0u32 { a_masked = a_masked & afwm }
+                if x == last_x { a_masked = a_masked & alwm }
+
+                let a_shifted = if ash == 0u32 {
+                    a_masked
+                } else if desc {
+                    ((a_masked.to_u32() << ash) | (a_prev.to_u32() >> ash_inv)).to_u16()
+                } else {
+                    ((a_prev.to_u32() << ash_inv) | (a_masked.to_u32() >> ash)).to_u16()
+                }
+                a_prev = a_masked
+
+                let b_shifted = if bsh == 0u32 {
+                    b_raw
+                } else if desc {
+                    ((b_raw.to_u32() << bsh) | (b_prev.to_u32() >> bsh_inv)).to_u16()
+                } else {
+                    ((b_prev.to_u32() << bsh_inv) | (b_raw.to_u32() >> bsh)).to_u16()
+                }
+                b_prev = b_raw
+
+                let na = a_shifted ^ 0xFFFFu16
+                let nb = b_shifted ^ 0xFFFFu16
+                let nc = c_val ^ 0xFFFFu16
+                let res = (m0 & na & nb & nc)
+                    | (m1 & na & nb & c_val)
+                    | (m2 & na & b_shifted & nc)
+                    | (m3 & na & b_shifted & c_val)
+                    | (m4 & a_shifted & nb & nc)
+                    | (m5 & a_shifted & nb & c_val)
+                    | (m6 & a_shifted & b_shifted & nc)
+                    | (m7 & a_shifted & b_shifted & c_val)
+
+                if fill_mode {
+                    let filled = blt_area_fill(res, fill_inc, fill_carry)
+                    res = filled.0
+                    fill_carry = filled.1
+                }
+
+                acc_or = acc_or | res
+                if use_d {
+                    chip_w16(mut chip, chip_mask, dpt, res)
+                    dpt = (dpt.to_i32() + step).to_u32()
+                }
+            }
+            if use_a { apt = (apt.to_i32() + amod).to_u32() }
+            if use_b { bpt = (bpt.to_i32() + bmod).to_u32() }
+            if use_c { cpt = (cpt.to_i32() + cmod).to_u32() }
+            if use_d { dpt = (dpt.to_i32() + dmod).to_u32() }
+        }
     }
+
+    c.bltapt = apt
+    c.bltbpt = bpt
+    c.bltcpt = cpt
+    c.bltdpt = dpt
+    c.bltadat = adat
+    c.bltbdat = bdat
+    c.bltcdat = cdat
+    c.blt_zero = acc_or == 0u16
 
     let ch = (if use_a { 1u32 } else { 0u32 })
         + (if use_b { 1u32 } else { 0u32 })
