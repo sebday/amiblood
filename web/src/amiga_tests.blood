@@ -47,7 +47,7 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
         if os.icons[i].label == "Demoscene" {
             found_demos = true
             assert os.icons[i].volume == "Demos:"
-            assert os.icons[i].x == 26i32 && os.icons[i].y == 196i32
+            assert os.icons[i].x == 26i32 && os.icons[i].y == 154i32
         }
         if os.icons[i].label == "OctaMED" {
             found_octamed = true

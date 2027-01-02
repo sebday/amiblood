@@ -484,17 +484,23 @@ fn push_game_icon(mut icons: Vec<DeskIcon>, vfs: Vfs, x: i32, y: i32, label: str
 
 // Authentic Bloodbench 0.1 desktop icon arrangement inside the backdrop window.
 // Layout stays stable when DF0: is mounted so launch clicks keep hitting the same icons.
-fn default_desktop_icons(vfs: Vfs, fb_w: u64) -> Vec<DeskIcon> {
+fn default_desktop_icons(vfs: Vfs, fb_w: u64, ui_mode: u8) -> Vec<DeskIcon> {
     let icons: Vec<DeskIcon> = []
     icons.push(DeskIcon { x: 26i32, y: 28i32,  kind: ICON_DROP_ADF, label: "Drop ADF",   volume: "",     app_id: APP_DROP_ADF, selected: false })
-    icons.push(DeskIcon { x: 26i32, y: 70i32,  kind: ICON_RAM,      label: "Ram Disk",   volume: "RAM:", app_id: APP_NONE,     selected: false })
-    icons.push(DeskIcon { x: 26i32, y: 112i32, kind: ICON_DISK,     label: "Bloodbench", volume: "SYS:", app_id: APP_NONE,     selected: false })
+    let ly = 70i32
+    if ui_mode == MODE_CLASSIC {
+        icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_RAM, label: "Ram Disk", volume: "RAM:", app_id: APP_NONE, selected: false })
+        ly += 42i32
+    }
+    icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_DISK, label: "Bloodbench", volume: "SYS:", app_id: APP_NONE, selected: false })
+    ly += 42i32
     if vfs.find("SYS:", "ReadMe") is .Some(_) {
-        icons.push(DeskIcon { x: 26i32, y: 154i32, kind: ICON_DOC, label: "ReadMe", volume: "", app_id: APP_ABOUT, selected: false })
+        icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_DOC, label: "ReadMe", volume: "", app_id: APP_ABOUT, selected: false })
+        ly += 42i32
     }
     if vfs_has_volume(vfs, "Demos:") {
         icons.push(DeskIcon {
-            x: 26i32, y: 196i32, kind: ICON_DRAWER, label: "Demoscene",
+            x: 26i32, y: ly, kind: ICON_DRAWER, label: "Demoscene",
             volume: "Demos:", app_id: APP_NONE, selected: false,
         })
     }
@@ -541,7 +547,7 @@ fn default_desktop_icons(vfs: Vfs, fb_w: u64) -> Vec<DeskIcon> {
 
 pub fn AmigaBos.new() -> AmigaBos {
     let vfs = Vfs.new()
-    let icons = default_desktop_icons(vfs, OS_ENH_W)
+    let icons = default_desktop_icons(vfs, OS_ENH_W, MODE_ENHANCED)
     AmigaBos {
         fb: Vec.filled<u32>(OS_ENH_W * OS_ENH_H, 0xFF959595u32),
         fb_w: OS_ENH_W,
@@ -826,7 +832,7 @@ pub fn AmigaBos.refresh_desktop_icons(mut os: AmigaBos) {
             })
         }
     }
-    os.icons = default_desktop_icons(os.vfs, os.fb_w)
+    os.icons = default_desktop_icons(os.vfs, os.fb_w, os.ui_mode)
     for i in 0u64..kept.len() {
         os.icons.push(DeskIcon {
             x: kept[i].x, y: kept[i].y, kind: kept[i].kind,
@@ -847,6 +853,12 @@ pub fn AmigaBos.skip_boot(mut os: AmigaBos) {
 pub fn AmigaBos.set_widescreen_pref(mut os: AmigaBos, enabled: bool) {
     os.widescreen_pref = enabled
     os.sync_resolution()
+}
+
+pub fn AmigaBos.set_ui_mode(mut os: AmigaBos, mode: u8) {
+    os.ui_mode = mode
+    os.sync_resolution()
+    os.refresh_desktop_icons()
 }
 
 pub fn AmigaBos.sync_resolution(mut os: AmigaBos) {
@@ -905,7 +917,7 @@ pub fn AmigaBos.cold_boot(mut os: AmigaBos) {
     os.windows.clear()
     os.active_win = 0u32
     os.next_win_id = 1u32
-    os.icons = default_desktop_icons(os.vfs, os.fb_w)
+    os.icons = default_desktop_icons(os.vfs, os.fb_w, os.ui_mode)
     os.clear_desktop_sel()
     os.sel_box_active = false
     os.backdrop = true
@@ -2289,7 +2301,7 @@ fn AmigaBos.menu_reset_wb(mut os: AmigaBos) {
     os.windows.clear()
     os.active_win = 0u32
     os.next_win_id = 1u32
-    os.icons = default_desktop_icons(os.vfs, os.fb_w)
+    os.icons = default_desktop_icons(os.vfs, os.fb_w, os.ui_mode)
     os.clear_desktop_sel()
     os.sel_box_active = false
     os.backdrop = true
@@ -2369,8 +2381,8 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
             os.palette_id = if os.palette_id == PAL_LIGHT { PAL_DARK } else { PAL_LIGHT }
         }
         else if row == 3i32 {
-            os.ui_mode = if os.ui_mode == MODE_CLASSIC { MODE_ENHANCED } else { MODE_CLASSIC }
-            os.sync_resolution()
+            let next_mode = if os.ui_mode == MODE_CLASSIC { MODE_ENHANCED } else { MODE_CLASSIC }
+            os.set_ui_mode(next_mode)
         }
         else if row == 4i32 {
             os.set_widescreen_pref(!os.widescreen_pref)
@@ -2813,8 +2825,8 @@ fn AmigaBos.click_prefs(mut os: AmigaBos, win: Window) {
     let by = win.y + 16i32
     // Row 1: Mode (Classic 3.1 / Enhanced)
     if os.my >= by + 10i32 && os.my < by + 26i32 {
-        if os.mx >= bx && os.mx < bx + 150i32 { os.ui_mode = MODE_CLASSIC; os.sync_resolution() }
-        else if os.mx >= bx + 160i32 && os.mx < bx + 310i32 { os.ui_mode = MODE_ENHANCED; os.sync_resolution() }
+        if os.mx >= bx && os.mx < bx + 150i32 { os.set_ui_mode(MODE_CLASSIC) }
+        else if os.mx >= bx + 160i32 && os.mx < bx + 310i32 { os.set_ui_mode(MODE_ENHANCED) }
     }
     // Row 2: Palette (Light / Dark)
     if os.my >= by + 41i32 && os.my < by + 57i32 {
@@ -3885,11 +3897,18 @@ test "amigabos Window menu Select Contents, Clean Up, View By Name, and New Draw
 test "amigabos Icons Information opens WIN_INFO_REQ and Copy duplicates into RAM" {
     let os = AmigaBos.new()
     os.skip_boot()
+    // Enhanced mode hides Ram Disk from the desktop; Bloodbench is icons[1].
     os.icons[1u64].selected = true
     os.exec_menu_item(2i32, 2i32)
     assert os.windows[os.windows.len() - 1u64].kind == WIN_INFO_REQ
-    assert os.windows[os.windows.len() - 1u64].info_name == "Ram Disk"
+    assert os.windows[os.windows.len() - 1u64].info_name == "Bloodbench"
     os.render()
+
+    // Classic 3.1 mode shows Ram Disk on the desktop.
+    os.set_ui_mode(MODE_CLASSIC)
+    assert os.icons[1u64].label == "Ram Disk"
+    os.set_ui_mode(MODE_ENHANCED)
+    assert os.icons[1u64].label == "Bloodbench"
 
     os.open_drawer("SYS:", 80i32, 34i32, 440i32, 174i32)
     let di = os.windows.len() - 1u64
