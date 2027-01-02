@@ -1,0 +1,875 @@
+namespace amiga
+
+// Clean-room differential test harness comparing AmigaOS 3.1 Kickstart ROM
+// against Bloodstart side-by-side on identical in-memory 68000 probe binaries.
+//
+// Inspired by OpenKick's black-box *cmp methodology: zero Kickstart bytes are
+// inspected or disassembled. Both machines boot the exact same checksummed
+// DOS\0 bootblock probe, allocate a scratch/result buffer via AllocMem, run
+// identical library/device calls, and halt with A5 = result buffer and
+// D7 = 0x44494646 ("DIFF"). Every result slot is diffed field-by-field.
+//
+// If no local Kickstart ROM is present (e.g. clean open-source checkout / CI),
+// the differential tests skip gracefully rather than failing.
+
+const DIFF_MAGIC: u32 = 0x44494646u32 // "DIFF"
+const DIFF_BUF_SIZE: u32 = 4096u32
+const DIFF_ADF_SIZE: u64 = 901120u64
+
+const KS_CANDIDATES: [str; 2] = [
+    "/mnt/internal/Software/Amiga/ksroms/kick40068.A1200",
+    "/mnt/internal/Software/Amiga/ksroms/kick47102.A1200",
+]
+
+struct DiffFixup {
+    code_off: u64
+    str_id: u64
+}
+
+struct DiffAsm {
+    code: Vec<u8>
+    strs: Vec<str>
+    fixups: Vec<DiffFixup>
+}
+
+fn DiffAsm.new() -> DiffAsm {
+    DiffAsm {
+        code: Vec.new<u8>(),
+        strs: Vec.new<str>(),
+        fixups: Vec.new<DiffFixup>(),
+    }
+}
+
+fn DiffAsm.emit16(mut a: DiffAsm, w: u16) {
+    a.code.push(((w >> 8u16) & 0xFFu16).to_u8())
+    a.code.push((w & 0xFFu16).to_u8())
+}
+
+fn DiffAsm.emit32(mut a: DiffAsm, v: u32) {
+    a.emit16(((v >> 16u32) & 0xFFFFu32).to_u16())
+    a.emit16((v & 0xFFFFu32).to_u16())
+}
+
+fn DiffAsm.add_str(mut a: DiffAsm, s: str) -> u64 {
+    let id = a.strs.len()
+    a.strs.push(s.clone())
+    id
+}
+
+// MOVE.L (4).W, A6  (reload SysBase / ExecBase)
+fn DiffAsm.load_execbase(mut a: DiffAsm) {
+    a.emit16(0x2C78u16)
+    a.emit16(0x0004u16)
+}
+
+// JSR lvo(A6)
+@overflow(wrap)
+fn DiffAsm.jsr_lvo(mut a: DiffAsm, lvo: i32) {
+    a.emit16(0x4EAEu16)
+    a.emit16((lvo & 0xFFFFi32).to_u16())
+}
+
+// MOVE.L #imm32, Dn
+fn DiffAsm.mov_l_imm_dn(mut a: DiffAsm, imm: u32, dn: u16) {
+    a.emit16(0x203Cu16 | ((dn & 7u16) << 9u16))
+    a.emit32(imm)
+}
+
+// MOVEQ #imm8, Dn
+@overflow(wrap)
+fn DiffAsm.moveq(mut a: DiffAsm, imm: i32, dn: u16) {
+    a.emit16(0x7000u16 | ((dn & 7u16) << 9u16) | (imm & 0xFFi32).to_u16())
+}
+
+// CLR.L Dn
+fn DiffAsm.clr_l_dn(mut a: DiffAsm, dn: u16) {
+    a.emit16(0x4280u16 | (dn & 7u16))
+}
+
+// MOVEA.L Dn, An
+fn DiffAsm.mov_l_dn_an(mut a: DiffAsm, dn: u16, an: u16) {
+    a.emit16(0x2040u16 | ((an & 7u16) << 9u16) | (dn & 7u16))
+}
+
+// MOVE.L An, Dn
+fn DiffAsm.mov_l_an_dn(mut a: DiffAsm, an: u16, dn: u16) {
+    a.emit16(0x2008u16 | ((dn & 7u16) << 9u16) | (an & 7u16))
+}
+
+// MOVE.L Dn, d16(An)
+@overflow(wrap)
+fn DiffAsm.mov_l_dn_disp(mut a: DiffAsm, dn: u16, an: u16, disp: i32) {
+    a.emit16(0x2140u16 | ((an & 7u16) << 9u16) | (dn & 7u16))
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVE.L An_src, d16(An_dst)
+@overflow(wrap)
+fn DiffAsm.mov_l_an_disp(mut a: DiffAsm, src_an: u16, dst_an: u16, disp: i32) {
+    a.emit16(0x2148u16 | ((dst_an & 7u16) << 9u16) | (src_an & 7u16))
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVE.L d16(An), Dn
+@overflow(wrap)
+fn DiffAsm.mov_l_disp_dn(mut a: DiffAsm, an: u16, disp: i32, dn: u16) {
+    a.emit16(0x2028u16 | ((dn & 7u16) << 9u16) | (an & 7u16))
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVEA.L d16(An), An_dst
+@overflow(wrap)
+fn DiffAsm.mov_l_disp_an(mut a: DiffAsm, src_an: u16, disp: i32, dst_an: u16) {
+    a.emit16(0x2068u16 | ((dst_an & 7u16) << 9u16) | (src_an & 7u16))
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVE.W d16(An), Dn (zero-extended into Dn via CLR.L first)
+@overflow(wrap)
+fn DiffAsm.mov_w_disp_dn_zext(mut a: DiffAsm, an: u16, disp: i32, dn: u16) {
+    a.clr_l_dn(dn)
+    a.emit16(0x3028u16 | ((dn & 7u16) << 9u16) | (an & 7u16))
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVE.B d16(An), Dn (zero-extended into Dn via CLR.L first)
+@overflow(wrap)
+fn DiffAsm.mov_b_disp_dn_zext(mut a: DiffAsm, an: u16, disp: i32, dn: u16) {
+    a.clr_l_dn(dn)
+    a.emit16(0x1028u16 | ((dn & 7u16) << 9u16) | (an & 7u16))
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVE.L #imm32, d16(An)
+@overflow(wrap)
+fn DiffAsm.mov_l_imm_disp(mut a: DiffAsm, imm: u32, an: u16, disp: i32) {
+    a.emit16(0x217Cu16 | ((an & 7u16) << 9u16))
+    a.emit32(imm)
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVE.W #imm16, d16(An)
+@overflow(wrap)
+fn DiffAsm.mov_w_imm_disp(mut a: DiffAsm, imm: u16, an: u16, disp: i32) {
+    a.emit16(0x317Cu16 | ((an & 7u16) << 9u16))
+    a.emit16(imm)
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// MOVE.B #imm8, d16(An)
+@overflow(wrap)
+fn DiffAsm.mov_b_imm_disp(mut a: DiffAsm, imm: u8, an: u16, disp: i32) {
+    a.emit16(0x117Cu16 | ((an & 7u16) << 9u16))
+    a.emit16(imm.to_u16())
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// LEA d16(An_src), An_dst
+@overflow(wrap)
+fn DiffAsm.lea_disp(mut a: DiffAsm, src_an: u16, disp: i32, dst_an: u16) {
+    a.emit16(0x41E8u16 | ((dst_an & 7u16) << 9u16) | (src_an & 7u16))
+    a.emit16((disp & 0xFFFFi32).to_u16())
+}
+
+// LEA str(PC), An
+fn DiffAsm.lea_str(mut a: DiffAsm, str_id: u64, dst_an: u16) {
+    a.emit16(0x41FAu16 | ((dst_an & 7u16) << 9u16))
+    let off = a.code.len()
+    a.emit16(0u16)
+    a.fixups.push(DiffFixup { code_off: off, str_id: str_id })
+}
+
+// Store Dn into result slot `slot` (4 bytes each at A5 + slot * 4)
+fn DiffAsm.store_slot(mut a: DiffAsm, slot: i32, dn: u16) {
+    a.mov_l_dn_disp(dn, 5u16, slot * 4i32)
+}
+
+// Standard prologue: save bootblock A1 (IOStdReq) in A4, allocate 4 KB zeroed
+// buffer via Exec AllocMem(4096, MEMF_CHIP|MEMF_CLEAR) into A5.
+fn DiffAsm.emit_prologue(mut a: DiffAsm) {
+    // MOVEA.L A1, A4  (0x2849)
+    a.emit16(0x2849u16)
+    a.load_execbase()
+    a.mov_l_imm_dn(DIFF_BUF_SIZE, 0u16)
+    a.mov_l_imm_dn(0x00010002u32, 1u16) // MEMF_CLEAR | MEMF_CHIP
+    a.jsr_lvo(-198i32)                  // AllocMem
+    a.mov_l_dn_an(0u16, 5u16)           // A5 = result/scratch base
+}
+
+// OpenLibrary(name, 0) -> returns base in D0 and A6
+fn DiffAsm.open_lib(mut a: DiffAsm, name_id: u64) {
+    a.load_execbase()
+    a.lea_str(name_id, 1u16) // A1 = name
+    a.clr_l_dn(0u16)         // D0 = version 0
+    a.jsr_lvo(-552i32)       // OpenLibrary
+    a.mov_l_dn_an(0u16, 6u16)
+}
+
+// Epilogue: set D7 = "DIFF" and spin in place
+fn DiffAsm.emit_epilogue(mut a: DiffAsm) {
+    a.mov_l_imm_dn(DIFF_MAGIC, 7u16)
+    a.emit16(0x60FEu16) // BRA.S *
+}
+
+// Assemble into a valid checksummed 880 KB DOS\0 bootblock ADF.
+@overflow(wrap)
+fn DiffAsm.build_adf(mut a: DiffAsm) -> Vec<u8> {
+    // Pad code to even length before appending strings
+    if (a.code.len() & 1u64) != 0u64 {
+        a.code.push(0u8)
+    }
+    let str_offs = Vec.new<u64>()
+    let si = 0u64
+    while si < a.strs.len() {
+        str_offs.push(a.code.len())
+        let s = a.strs[si]
+        let bi = 0u64
+        while bi < s.len() {
+            a.code.push(s.byte(bi))
+            bi += 1u64
+        }
+        a.code.push(0u8)
+        if (a.code.len() & 1u64) != 0u64 {
+            a.code.push(0u8)
+        }
+        si += 1u64
+    }
+    // Patch PC-relative LEA fixups
+    let fi = 0u64
+    while fi < a.fixups.len() {
+        let fx = a.fixups[fi]
+        let target = str_offs[fx.str_id]
+        let disp = (target.to_i64() - fx.code_off.to_i64()).to_i32()
+        a.code[fx.code_off] = ((disp >> 8i32) & 0xFFi32).to_u8()
+        a.code[fx.code_off + 1u64] = (disp & 0xFFi32).to_u8()
+        fi += 1u64
+    }
+    assert a.code.len() + 12u64 <= 1024u64
+
+    let adf = Vec.new<u8>()
+    let zi = 0u64
+    while zi < DIFF_ADF_SIZE {
+        adf.push(0u8)
+        zi += 1u64
+    }
+    // DOS\0 header + rootblock 880
+    adf[0u64] = 68u8; adf[1u64] = 79u8; adf[2u64] = 83u8; adf[3u64] = 0u8
+    adf[8u64] = 0u8; adf[9u64] = 0u8; adf[10u64] = 3u8; adf[11u64] = 0x70u8
+    let ci = 0u64
+    while ci < a.code.len() {
+        adf[12u64 + ci] = a.code[ci]
+        ci += 1u64
+    }
+    // Compute Amiga bootblock 32-bit one's-complement checksum at bytes 4..7
+    let sum = 0u32
+    let wi = 0u64
+    while wi < 256u64 {
+        if wi != 1u64 {
+            let b0 = adf[wi * 4u64].to_u32()
+            let b1 = adf[wi * 4u64 + 1u64].to_u32()
+            let b2 = adf[wi * 4u64 + 2u64].to_u32()
+            let b3 = adf[wi * 4u64 + 3u64].to_u32()
+            let w = (b0 << 24u32) | (b1 << 16u32) | (b2 << 8u32) | b3
+            let next = sum + w
+            if next < sum {
+                sum = next + 1u32
+            } else {
+                sum = next
+            }
+        }
+        wi += 1u64
+    }
+    let csum = sum ^ 0xFFFFFFFFu32
+    adf[4u64] = ((csum >> 24u32) & 0xFFu32).to_u8()
+    adf[5u64] = ((csum >> 16u32) & 0xFFu32).to_u8()
+    adf[6u64] = ((csum >> 8u32) & 0xFFu32).to_u8()
+    adf[7u64] = (csum & 0xFFu32).to_u8()
+    adf
+}
+
+fn find_local_kickstart() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let i = 0u64
+    while i < KS_CANDIDATES.len() {
+        if std.sys.Fs.exists(KS_CANDIDATES[i])? {
+            return KS_CANDIDATES[i]
+        }
+        i += 1u64
+    }
+    ""
+}
+
+fn run_probe_machine(mut m: amiga_core.Amiga, adf: Vec<u8>, max_frames: u64, nslots: u64) -> (bool, Vec<u32>) {
+    assert m.insert_adf(0u64, adf.clone(), false)
+    m.reset()
+    let f = 0u64
+    while f < max_frames {
+        m.run_frame()
+        if m.cpu.d[7u64] == DIFF_MAGIC {
+            let base = m.cpu.a[5u64]
+            let out = Vec.new<u32>()
+            let i = 0u64
+            while i < nslots {
+                out.push(m.bus.read32(base + (i * 4u64).to_u32()))
+                i += 1u64
+            }
+            return (true, out)
+        }
+        f += 1u64
+    }
+    (false, Vec.new<u32>())
+}
+
+fn assert_kick_diff(suite: str, adf: Vec<u8>, labels: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let ks_path = find_local_kickstart()?
+    if ks_path.len() == 0u64 {
+        // Still verify the probe executes cleanly on Bloodstart even without a local Kickstart ROM.
+        let m_bs = amiga_core.Amiga.new_bloodstart()
+        let (ok_bs, _) = run_probe_machine(mut m_bs, adf, 120u64, labels.len())
+        assert ok_bs
+        return
+    }
+    let rom = std.sys.Fs.read(ks_path)?
+    let m_ks = amiga_core.Amiga.new(move rom)
+    let (ok_ks, res_ks) = run_probe_machine(mut m_ks, adf.clone(), 400u64, labels.len())
+    if !ok_ks {
+        std.sys.Stdio.eprintln("diff[$suite]: Kickstart did not finish (pc=${m_ks.cpu.pc}, d7=${m_ks.cpu.d[7u64]})")
+    }
+    assert ok_ks
+
+    let m_bs = amiga_core.Amiga.new_bloodstart()
+    let (ok_bs, res_bs) = run_probe_machine(mut m_bs, adf, 120u64, labels.len())
+    if !ok_bs {
+        std.sys.Stdio.eprintln("diff[$suite]: Bloodstart did not finish (pc=${m_bs.cpu.pc}, d7=${m_bs.cpu.d[7u64]})")
+    }
+    assert ok_bs
+
+    let diffs = 0u64
+    let i = 0u64
+    while i < labels.len() {
+        let kv = res_ks[i]
+        let bv = res_bs[i]
+        if kv != bv {
+            std.sys.Stdio.eprintln("DIFF [$suite] slot $i (${labels[i]}): KS=$kv BS=$bv")
+            diffs += 1u64
+        }
+        i += 1u64
+    }
+    assert diffs == 0u64
+}
+
+// ---- Suite 1: exec.library differential probe ----
+
+test "Kickstart vs Bloodstart: exec.library differential probe" {
+    provide { std.sys.Host } {
+        let a = DiffAsm.new()
+        let s_bogus = a.add_str("no_such_lib.library")
+        let s_n1 = a.add_str("alpha")
+        let s_n2 = a.add_str("beta")
+        a.emit_prologue()
+
+        // Slot 0: AllocMem(0, MEMF_ANY) -> must return 0
+        a.load_execbase()
+        a.moveq(0i32, 0u16)
+        a.moveq(0i32, 1u16)
+        a.jsr_lvo(-198i32)
+        a.store_slot(0i32, 0u16)
+
+        // Slot 1: TypeOfMem(A5) -> MEMF_CHIP bit (0x02) must be set
+        a.load_execbase()
+        a.mov_l_an_dn(5u16, 0u16)
+        a.mov_l_dn_an(0u16, 1u16) // A1 = A5
+        a.jsr_lvo(-534i32)        // TypeOfMem
+        a.emit16(0x0280u16); a.emit32(0x00000002u32) // ANDI.L #2, D0 (MEMF_CHIP)
+        a.store_slot(1i32, 0u16)
+
+        // Slot 2: OpenLibrary("no_such_lib.library", 0) -> must return 0
+        a.load_execbase()
+        a.lea_str(s_bogus, 1u16)
+        a.moveq(0i32, 0u16)
+        a.jsr_lvo(-552i32)
+        a.store_slot(2i32, 0u16)
+
+        // Slot 3: CopyMem 12 bytes from A5+512 to A5+544, read back middle longword
+        a.mov_l_imm_disp(0x11223344u32, 5u16, 512i32)
+        a.mov_l_imm_disp(0x55667788u32, 5u16, 516i32)
+        a.mov_l_imm_disp(0x99AABBCCu32, 5u16, 520i32)
+        a.load_execbase()
+        a.lea_disp(5u16, 512i32, 0u16) // A0 = src
+        a.lea_disp(5u16, 544i32, 1u16) // A1 = dst
+        a.moveq(12i32, 0u16)
+        a.jsr_lvo(-624i32)             // CopyMem
+        a.mov_l_disp_dn(5u16, 548i32, 0u16)
+        a.store_slot(3i32, 0u16)
+
+        // Slots 4..6: Exec List Enqueue + FindName + RemHead
+        // List header at A5+600 (14 bytes), Node1 at A5+640 (pri 5, "alpha"), Node2 at A5+680 (pri 10, "beta")
+        // NewList: lh_Head = &lh_Tail (604), lh_Tail = 0, lh_TailPred = &lh_Head (600)
+        a.lea_disp(5u16, 604i32, 0u16)
+        a.mov_l_an_disp(0u16, 5u16, 600i32) // lh_Head
+        a.mov_l_imm_disp(0u32, 5u16, 604i32) // lh_Tail
+        a.lea_disp(5u16, 600i32, 0u16)
+        a.mov_l_an_disp(0u16, 5u16, 608i32) // lh_TailPred
+        // Node1: ln_Pri = 5 at +9, ln_Name at +10
+        a.mov_b_imm_disp(5u8, 5u16, 649i32)
+        a.lea_str(s_n1, 0u16)
+        a.mov_l_an_disp(0u16, 5u16, 650i32)
+        // Node2: ln_Pri = 10 at +9, ln_Name at +10
+        a.mov_b_imm_disp(10u8, 5u16, 689i32)
+        a.lea_str(s_n2, 0u16)
+        a.mov_l_an_disp(0u16, 5u16, 690i32)
+        // Enqueue Node1, then Node2 (higher pri 10 must come BEFORE pri 5)
+        a.load_execbase()
+        a.lea_disp(5u16, 600i32, 0u16)
+        a.lea_disp(5u16, 640i32, 1u16)
+        a.jsr_lvo(-270i32) // Enqueue
+        a.lea_disp(5u16, 600i32, 0u16)
+        a.lea_disp(5u16, 680i32, 1u16)
+        a.jsr_lvo(-270i32) // Enqueue
+        // FindName(list, "alpha") -> D0 - A5 must equal 640
+        a.lea_disp(5u16, 600i32, 0u16)
+        a.lea_str(s_n1, 1u16)
+        a.jsr_lvo(-276i32) // FindName
+        a.mov_l_an_dn(5u16, 1u16)
+        a.emit16(0x9081u16) // SUB.L D1, D0
+        a.store_slot(4i32, 0u16)
+        // RemHead -> must return Node2 (offset 680), then Node1 (offset 640)
+        a.lea_disp(5u16, 600i32, 0u16)
+        a.jsr_lvo(-258i32) // RemHead
+        a.mov_l_an_dn(5u16, 1u16)
+        a.emit16(0x9081u16) // SUB.L D1, D0
+        a.store_slot(5i32, 0u16)
+        a.lea_disp(5u16, 600i32, 0u16)
+        a.jsr_lvo(-258i32) // RemHead
+        a.mov_l_an_dn(5u16, 1u16)
+        a.emit16(0x9081u16) // SUB.L D1, D0
+        a.store_slot(6i32, 0u16)
+        // Third RemHead on empty list -> must return 0
+        a.lea_disp(5u16, 600i32, 0u16)
+        a.jsr_lvo(-258i32)
+        a.store_slot(7i32, 0u16)
+
+        // Slot 8: AllocSignal(-1) returns valid bit in [16..31], FreeSignal cleans it up
+        a.load_execbase()
+        a.moveq(-1i32, 0u16)
+        a.jsr_lvo(-330i32) // AllocSignal
+        a.mov_l_dn_disp(0u16, 5u16, 720i32) // save sigbit
+        // FreeSignal(sigbit)
+        a.jsr_lvo(-336i32)
+        // Store (sigbit >= 16 && sigbit <= 31) as 1 if in user range
+        a.mov_l_disp_dn(5u16, 720i32, 0u16)
+        // Check >= 16 by shifting right 4: bit 4..0 -> 1 for 16..31
+        a.emit16(0xE888u16) // LSR.L #4, D0
+        a.store_slot(8i32, 0u16)
+
+        // Slot 9: CreatePool + AllocPooled + FreePooled + DeletePool -> non-zero alloc (store 1 if non-null)
+        a.load_execbase()
+        a.mov_l_imm_dn(0x00010002u32, 0u16) // MEMF_CLEAR | MEMF_CHIP
+        a.mov_l_imm_dn(1024u32, 1u16)
+        a.mov_l_imm_dn(512u32, 2u16)
+        a.jsr_lvo(-696i32) // CreatePool
+        a.mov_l_dn_an(0u16, 2u16) // A2 = pool
+        a.mov_l_an_dn(2u16, 0u16)
+        a.mov_l_dn_an(0u16, 0u16) // A0 = pool
+        a.moveq(32i32, 0u16)
+        a.jsr_lvo(-708i32) // AllocPooled
+        a.mov_l_dn_an(0u16, 3u16) // A3 = mem
+        // Store 1 if A3 != 0 else 0
+        a.mov_l_an_dn(3u16, 0u16)
+        a.emit16(0x4A80u16) // TST.L D0
+        a.emit16(0x56C0u16) // SNE D0
+        a.emit16(0x0280u16); a.emit32(1u32) // ANDI.L #1, D0
+        a.store_slot(9i32, 0u16)
+        // FreePooled(A2, A3, 32) + DeletePool(A2)
+        a.mov_l_an_dn(2u16, 0u16); a.mov_l_dn_an(0u16, 0u16) // A0 = A2
+        a.mov_l_an_dn(3u16, 0u16); a.mov_l_dn_an(0u16, 1u16) // A1 = A3
+        a.moveq(32i32, 0u16)
+        a.jsr_lvo(-714i32) // FreePooled
+        a.mov_l_an_dn(2u16, 0u16); a.mov_l_dn_an(0u16, 0u16) // A0 = A2
+        a.jsr_lvo(-702i32) // DeletePool
+
+        a.emit_epilogue()
+        let adf = a.build_adf()
+        let labels: Vec<str> = [
+            "AllocMem(0)",
+            "TypeOfMem(chip)&MEMF_CHIP",
+            "OpenLibrary(missing)",
+            "CopyMem mid-long",
+            "FindName(alpha)",
+            "RemHead#1(pri=10)",
+            "RemHead#2(pri=5)",
+            "RemHead#3(empty)",
+            "AllocSignal(-1)>>4",
+            "AllocPooled!=NULL",
+        ]
+        assert_kick_diff("exec", adf, labels)?
+    }
+}
+
+// ---- Suite 2: graphics.library differential probe ----
+
+test "Kickstart vs Bloodstart: graphics.library differential probe" {
+    provide { std.sys.Host } {
+        let a = DiffAsm.new()
+        let s_gfx = a.add_str("graphics.library")
+        a.emit_prologue()
+        a.open_lib(s_gfx) // A6 = GfxBase
+
+        // Slot 0: SetChipRev(0xFFFFFFFF) (LVO -888) enables AGA on both KS 3.1 and Bloodstart
+        a.mov_l_imm_dn(0xFFFFFFFFu32, 0u16)
+        a.jsr_lvo(-888i32)
+        a.store_slot(0i32, 0u16)
+
+        // Slot 1: GfxBase->ChipRevBits0 (+236) after SetChipRev(BEST) -> 0x1F on both
+        a.mov_b_disp_dn_zext(6u16, 236i32, 0u16)
+        a.store_slot(1i32, 0u16)
+
+        // Slots 2..5: InitRastPort(A5+512) — prefill tail byte +78 and +96 with 0xAA (OpenKick quirk!)
+        a.mov_b_imm_disp(0xAAu8, 5u16, 512i32 + 78i32)
+        a.mov_b_imm_disp(0xAAu8, 5u16, 512i32 + 96i32)
+        a.lea_disp(5u16, 512i32, 1u16) // A1 = rp
+        a.jsr_lvo(-198i32)            // InitRastPort
+        // Slot 2: rp->Mask (+24), FgPen (+25), BgPen (+26), AOlPen (+27) packed as u32
+        a.mov_l_disp_dn(5u16, 512i32 + 24i32, 0u16)
+        a.store_slot(2i32, 0u16)
+        // Slot 3: rp->DrawMode (+28)
+        a.mov_b_disp_dn_zext(5u16, 512i32 + 28i32, 0u16)
+        a.store_slot(3i32, 0u16)
+        // Slot 4: rp->LinePtrn (+34)
+        a.mov_w_disp_dn_zext(5u16, 512i32 + 34i32, 0u16)
+        a.store_slot(4i32, 0u16)
+        // Slot 5: tail byte +78 untouched (must remain 0xAA per OpenKick/3.1)
+        a.mov_b_disp_dn_zext(5u16, 512i32 + 78i32, 0u16)
+        a.store_slot(5i32, 0u16)
+
+        // Slots 6..8: InitBitMap(bm=A5+640, depth=4, width=17, height=100)
+        // BytesPerRow must round up to 16-bit word boundary (17 -> 4 bytes)
+        a.lea_disp(5u16, 640i32, 0u16) // A0 = bm
+        a.moveq(4i32, 0u16)            // D0 = depth
+        a.moveq(17i32, 1u16)           // D1 = width
+        a.moveq(100i32, 2u16)          // D2 = height
+        a.jsr_lvo(-390i32)            // InitBitMap
+        a.mov_w_disp_dn_zext(5u16, 640i32, 0u16)      // BytesPerRow
+        a.store_slot(6i32, 0u16)
+        a.mov_w_disp_dn_zext(5u16, 642i32, 0u16)      // Rows
+        a.store_slot(7i32, 0u16)
+        a.mov_b_disp_dn_zext(5u16, 645i32, 0u16)      // Depth
+        a.store_slot(8i32, 0u16)
+
+        // Slots 9..11: ScalerDiv(factor, num, denom) (LVO -684) — OpenKick rounding spec!
+        // Slot 9: ScalerDiv(100, 1, 3) (shrinking)
+        a.moveq(100i32, 0u16)
+        a.moveq(1i32, 1u16)
+        a.moveq(3i32, 2u16)
+        a.jsr_lvo(-684i32)
+        a.emit16(0x0280u16); a.emit32(0xFFFFu32)
+        a.store_slot(9i32, 0u16)
+        // Slot 10: ScalerDiv(100, 2, 3) (shrinking)
+        a.moveq(100i32, 0u16)
+        a.moveq(2i32, 1u16)
+        a.moveq(3i32, 2u16)
+        a.jsr_lvo(-684i32)
+        a.emit16(0x0280u16); a.emit32(0xFFFFu32)
+        a.store_slot(10i32, 0u16)
+        // Slot 11: ScalerDiv(100, 3, 2) (growing)
+        a.moveq(100i32, 0u16)
+        a.moveq(3i32, 1u16)
+        a.moveq(2i32, 2u16)
+        a.jsr_lvo(-684i32)
+        a.emit16(0x0280u16); a.emit32(0xFFFFu32)
+        a.store_slot(11i32, 0u16)
+
+        // Slots 12..13: NewRegion + OrRectRegion(10, 20, 50, 80) -> bounds MinX/MinY, MaxX/MaxY
+        a.jsr_lvo(-516i32) // NewRegion -> D0
+        a.mov_l_dn_an(0u16, 2u16) // A2 = region
+        // Rectangle at A5+700: MinX=10, MinY=20, MaxX=50, MaxY=80
+        a.mov_w_imm_disp(10u16, 5u16, 700i32)
+        a.mov_w_imm_disp(20u16, 5u16, 702i32)
+        a.mov_w_imm_disp(50u16, 5u16, 704i32)
+        a.mov_w_imm_disp(80u16, 5u16, 706i32)
+        a.mov_l_an_dn(2u16, 0u16); a.mov_l_dn_an(0u16, 0u16) // A0 = region
+        a.lea_disp(5u16, 700i32, 1u16)                       // A1 = rect
+        a.jsr_lvo(-510i32)                                   // OrRectRegion
+        a.mov_l_disp_dn(2u16, 0i32, 0u16)                    // bounds.MinX|MinY
+        a.store_slot(12i32, 0u16)
+        a.mov_l_disp_dn(2u16, 4i32, 0u16)                    // bounds.MaxX|MaxY
+        a.store_slot(13i32, 0u16)
+        a.mov_l_an_dn(2u16, 0u16); a.mov_l_dn_an(0u16, 0u16)
+        a.jsr_lvo(-534i32)                                   // DisposeRegion
+
+        a.emit_epilogue()
+        let adf = a.build_adf()
+        let labels: Vec<str> = [
+            "SetChipRev(-1)",
+            "GfxBase->ChipRevBits0 (post-SetChipRev)",
+            "InitRastPort Mask/Pens",
+            "InitRastPort DrawMode",
+            "InitRastPort LinePtrn",
+            "InitRastPort tail+78",
+            "InitBitMap(17) BytesPerRow",
+            "InitBitMap(100) Rows",
+            "InitBitMap(4) Depth",
+            "ScalerDiv(100,1,3)",
+            "ScalerDiv(100,2,3)",
+            "ScalerDiv(100,3,2)",
+            "Region bounds MinX/MinY",
+            "Region bounds MaxX/MaxY",
+        ]
+        assert_kick_diff("graphics", adf, labels)?
+    }
+}
+
+// ---- Suite 3: utility.library differential probe ----
+
+test "Kickstart vs Bloodstart: utility.library differential probe" {
+    provide { std.sys.Host } {
+        let a = DiffAsm.new()
+        let s_util = a.add_str("utility.library")
+        let s_hi = a.add_str("HelloWorld")
+        let s_lo = a.add_str("helloworld")
+        let s_diff = a.add_str("helloz")
+        a.emit_prologue()
+        a.open_lib(s_util) // A6 = UtilityBase
+
+        // Slot 0: UMult32(100000, 30000) -> 3000000000
+        a.mov_l_imm_dn(100000u32, 0u16)
+        a.mov_l_imm_dn(30000u32, 1u16)
+        a.jsr_lvo(-144i32) // UMult32
+        a.store_slot(0i32, 0u16)
+
+        // Slot 1: SMult32(-12345, 6789)
+        a.mov_l_imm_dn(0xFFFFCFC7u32, 0u16) // -12345
+        a.mov_l_imm_dn(6789u32, 1u16)
+        a.jsr_lvo(-138i32) // SMult32
+        a.store_slot(1i32, 0u16)
+
+        // Slots 2..3: SDivMod32(-100, 7) -> D0 = -14, D1 = -2
+        a.mov_l_imm_dn(0xFFFFFF9Cu32, 0u16) // -100
+        a.moveq(7i32, 1u16)
+        a.jsr_lvo(-150i32) // SDivMod32
+        a.store_slot(2i32, 0u16)
+        a.store_slot(3i32, 1u16)
+
+        // Slots 4..5: UDivMod32(0x80000005, 10) -> D0, D1
+        a.mov_l_imm_dn(0x80000005u32, 0u16)
+        a.moveq(10i32, 1u16)
+        a.jsr_lvo(-156i32) // UDivMod32
+        a.store_slot(4i32, 0u16)
+        a.store_slot(5i32, 1u16)
+
+        // Slot 6: ToUpper('a') -> 'A'
+        a.moveq(97i32, 0u16)
+        a.jsr_lvo(-174i32)
+        a.emit16(0x0280u16); a.emit32(0xFFu32)
+        a.store_slot(6i32, 0u16)
+
+        // Slot 7: ToLower('Z') -> 'z'
+        a.moveq(90i32, 0u16)
+        a.jsr_lvo(-180i32)
+        a.emit16(0x0280u16); a.emit32(0xFFu32)
+        a.store_slot(7i32, 0u16)
+
+        // Slot 8: Stricmp("HelloWorld", "helloworld") -> 0
+        a.lea_str(s_hi, 0u16)
+        a.lea_str(s_lo, 1u16)
+        a.jsr_lvo(-162i32)
+        a.store_slot(8i32, 0u16)
+
+        // Slot 9: Strnicmp("HelloWorld", "helloz", 5) -> 0
+        a.lea_str(s_hi, 0u16)
+        a.lea_str(s_diff, 1u16)
+        a.moveq(5i32, 0u16)
+        a.jsr_lvo(-168i32)
+        a.store_slot(9i32, 0u16)
+
+        // Slot 10: Stricmp("HelloWorld", "helloz") -> sign bit (negative: 'w' < 'z')
+        a.lea_str(s_hi, 0u16)
+        a.lea_str(s_diff, 1u16)
+        a.jsr_lvo(-162i32)
+        a.emit16(0x0280u16); a.emit32(0x80000000u32) // keep sign bit
+        a.store_slot(10i32, 0u16)
+
+        // Slot 11: GetTagData(0x80000002, 999, tags) with TAG_IGNORE(1) + target + TAG_DONE(0)
+        // Tags at A5+512:
+        a.mov_l_imm_disp(1u32, 5u16, 512i32)          // TAG_IGNORE
+        a.mov_l_imm_disp(111u32, 5u16, 516i32)
+        a.mov_l_imm_disp(0x80000002u32, 5u16, 520i32) // target tag
+        a.mov_l_imm_disp(4242u32, 5u16, 524i32)       // expected value
+        a.mov_l_imm_disp(0u32, 5u16, 528i32)          // TAG_DONE
+        a.mov_l_imm_dn(0x80000002u32, 0u16)
+        a.mov_l_imm_dn(999u32, 1u16)
+        a.lea_disp(5u16, 512i32, 0u16)
+        a.jsr_lvo(-36i32) // GetTagData
+        a.store_slot(11i32, 0u16)
+
+        a.emit_epilogue()
+        let adf = a.build_adf()
+        let labels: Vec<str> = [
+            "UMult32",
+            "SMult32",
+            "SDivMod32 quot",
+            "SDivMod32 rem",
+            "UDivMod32 quot",
+            "UDivMod32 rem",
+            "ToUpper('a')",
+            "ToLower('Z')",
+            "Stricmp equal",
+            "Strnicmp prefix",
+            "Stricmp('HelloWorld','helloz')<0",
+            "GetTagData",
+        ]
+        assert_kick_diff("utility", adf, labels)?
+    }
+}
+
+// ---- Suite 4: trackdisk.device differential probe ----
+
+test "Kickstart vs Bloodstart: trackdisk.device differential probe" {
+    provide { std.sys.Host } {
+        let a = DiffAsm.new()
+        a.emit_prologue() // A4 = bootblock IOStdReq* for DF0:
+
+        // Slots 0..1: TD_CHANGESTATE (14) -> io_Error == 0, io_Actual == 0 (disk present)
+        a.load_execbase()
+        a.mov_w_imm_disp(14u16, 4u16, 28i32) // io_Command = TD_CHANGESTATE
+        a.mov_l_an_dn(4u16, 0u16); a.mov_l_dn_an(0u16, 1u16) // A1 = A4
+        a.jsr_lvo(-456i32) // DoIO
+        a.mov_b_disp_dn_zext(4u16, 31i32, 0u16) // io_Error
+        a.store_slot(0i32, 0u16)
+        a.mov_l_disp_dn(4u16, 32i32, 0u16)      // io_Actual
+        a.store_slot(1i32, 0u16)
+
+        // Slots 2..3: TD_PROTSTATUS (15) -> io_Error == 0, io_Actual == 0 (writable)
+        a.mov_w_imm_disp(15u16, 4u16, 28i32) // TD_PROTSTATUS
+        a.mov_l_an_dn(4u16, 0u16); a.mov_l_dn_an(0u16, 1u16)
+        a.jsr_lvo(-456i32)
+        a.mov_b_disp_dn_zext(4u16, 31i32, 0u16)
+        a.store_slot(2i32, 0u16)
+        a.mov_l_disp_dn(4u16, 32i32, 0u16)
+        a.store_slot(3i32, 0u16)
+
+        // Slots 4..6: CMD_READ (2) 512 bytes at offset 0 into A5+1024 -> "DOS\0"
+        a.mov_w_imm_disp(2u16, 4u16, 28i32)  // io_Command = CMD_READ
+        a.mov_l_imm_disp(512u32, 4u16, 36i32) // io_Length = 512
+        a.lea_disp(5u16, 1024i32, 0u16)
+        a.mov_l_an_disp(0u16, 4u16, 40i32)    // io_Data = A5+1024
+        a.mov_l_imm_disp(0u32, 4u16, 44i32)   // io_Offset = 0
+        a.mov_l_an_dn(4u16, 0u16); a.mov_l_dn_an(0u16, 1u16)
+        a.jsr_lvo(-456i32)
+        a.mov_b_disp_dn_zext(4u16, 31i32, 0u16) // io_Error
+        a.store_slot(4i32, 0u16)
+        a.mov_l_disp_dn(4u16, 32i32, 0u16)      // io_Actual
+        a.store_slot(5i32, 0u16)
+        a.mov_l_disp_dn(5u16, 1024i32, 0u16)    // first 4 bytes == "DOS\0"
+        a.store_slot(6i32, 0u16)
+
+        // Slot 7: ETD_READ (0x8002) with stale iotd_Count (0 < changenum) -> io_Error == 29 (TDERR_DiskChanged)
+        a.mov_w_imm_disp(0x8002u16, 4u16, 28i32) // ETD_READ
+        a.mov_l_imm_disp(512u32, 4u16, 36i32)
+        a.lea_disp(5u16, 1536i32, 0u16)
+        a.mov_l_an_disp(0u16, 4u16, 40i32)
+        a.mov_l_imm_disp(0u32, 4u16, 44i32)
+        a.mov_l_imm_disp(0u32, 4u16, 48i32)      // iotd_Count = 0 (stale!)
+        a.mov_l_an_dn(4u16, 0u16); a.mov_l_dn_an(0u16, 1u16)
+        a.jsr_lvo(-456i32)
+        a.mov_b_disp_dn_zext(4u16, 31i32, 0u16)  // io_Error == 29
+        a.store_slot(7i32, 0u16)
+
+        // Slot 8: ETD_READ (0x8002) with iotd_Count >= changenum (999) -> io_Error == 0
+        a.mov_w_imm_disp(0x8002u16, 4u16, 28i32) // ETD_READ
+        a.mov_l_imm_disp(512u32, 4u16, 36i32)
+        a.lea_disp(5u16, 1536i32, 0u16)
+        a.mov_l_an_disp(0u16, 4u16, 40i32)
+        a.mov_l_imm_disp(0u32, 4u16, 44i32)
+        a.mov_l_imm_disp(999u32, 4u16, 48i32)    // iotd_Count = 999 (>= changenum)
+        a.mov_l_an_dn(4u16, 0u16); a.mov_l_dn_an(0u16, 1u16)
+        a.jsr_lvo(-456i32)
+        a.mov_b_disp_dn_zext(4u16, 31i32, 0u16)  // io_Error == 0
+        a.store_slot(8i32, 0u16)
+
+        // Turn motor off cleanly (TD_MOTOR = 9, io_Length = 0)
+        a.mov_w_imm_disp(9u16, 4u16, 28i32)
+        a.mov_l_imm_disp(0u32, 4u16, 36i32)
+        a.mov_l_an_dn(4u16, 0u16); a.mov_l_dn_an(0u16, 1u16)
+        a.jsr_lvo(-456i32)
+
+        a.emit_epilogue()
+        let adf = a.build_adf()
+        let labels: Vec<str> = [
+            "TD_CHANGESTATE err",
+            "TD_CHANGESTATE actual",
+            "TD_PROTSTATUS err",
+            "TD_PROTSTATUS actual",
+            "CMD_READ err",
+            "CMD_READ actual",
+            "CMD_READ DOS\\0 magic",
+            "ETD_READ stale count=0 err",
+            "ETD_READ valid count=999 err",
+        ]
+        assert_kick_diff("trackdisk", adf, labels)?
+    }
+}
+
+// ---- Suite 5: layers.library + intuition.library differential probe ----
+
+test "Kickstart vs Bloodstart: layers and intuition differential probe" {
+    provide { std.sys.Host } {
+        let a = DiffAsm.new()
+        let s_layers = a.add_str("layers.library")
+        let s_intui = a.add_str("intuition.library")
+        let s_hello = a.add_str("Hello")
+        let s_topaz = a.add_str("topaz.font")
+        a.emit_prologue()
+
+        // Slot 0: layers.library NewLayerInfo -> non-NULL (1), then DisposeLayerInfo
+        a.open_lib(s_layers)
+        a.jsr_lvo(-144i32) // NewLayerInfo
+        a.mov_l_dn_an(0u16, 2u16)
+        a.emit16(0x4A80u16) // TST.L D0
+        a.emit16(0x56C0u16) // SNE D0
+        a.emit16(0x0280u16); a.emit32(1u32)
+        a.store_slot(0i32, 0u16)
+        a.mov_l_an_dn(2u16, 0u16); a.mov_l_dn_an(0u16, 0u16)
+        a.jsr_lvo(-150i32) // DisposeLayerInfo
+
+        // Slot 1: intuition.library IntuiTextLength("Hello") with explicit Topaz 8 TextAttr (5 * 8 = 40 px)
+        // TextAttr at A5+580 (8 bytes): ta_Name (+0) = "topaz.font", ta_YSize (+4) = 8
+        // IntuiText at A5+600 (20 bytes): ITextFont (+8) = A5+580, IText (+12) = "Hello"
+        a.open_lib(s_intui)
+        a.lea_str(s_topaz, 0u16)
+        a.mov_l_an_disp(0u16, 5u16, 580i32) // ta_Name = "topaz.font"
+        a.mov_w_imm_disp(8u16, 5u16, 584i32) // ta_YSize = 8
+        a.lea_disp(5u16, 580i32, 0u16)
+        a.mov_l_an_disp(0u16, 5u16, 608i32) // ITextFont = &TextAttr
+        a.lea_str(s_hello, 0u16)
+        a.mov_l_an_disp(0u16, 5u16, 612i32) // IText = "Hello"
+        a.lea_disp(5u16, 600i32, 0u16)      // A0 = &IntuiText
+        a.jsr_lvo(-330i32)                  // IntuiTextLength
+        a.store_slot(1i32, 0u16)
+
+        // Slot 2: AllocRemember(key=A5+640, size=64, flags=MEMF_CHIP|MEMF_CLEAR) != NULL, then FreeRemember
+        a.lea_disp(5u16, 640i32, 0u16)      // A0 = &rememberKey
+        a.mov_l_imm_dn(64u32, 0u16)
+        a.mov_l_imm_dn(0x00010002u32, 1u16) // MEMF_CLEAR | MEMF_CHIP
+        a.jsr_lvo(-396i32)                  // AllocRemember
+        a.emit16(0x4A80u16)
+        a.emit16(0x56C0u16)
+        a.emit16(0x0280u16); a.emit32(1u32)
+        a.store_slot(2i32, 0u16)
+        a.lea_disp(5u16, 640i32, 0u16)
+        a.moveq(1i32, 0u16)                 // reallyForget = TRUE
+        a.jsr_lvo(-408i32)                  // FreeRemember
+        // Slot 3: *rememberKey cleared to 0 after FreeRemember
+        a.mov_l_disp_dn(5u16, 640i32, 0u16)
+        a.store_slot(3i32, 0u16)
+
+        a.emit_epilogue()
+        let adf = a.build_adf()
+        let labels: Vec<str> = [
+            "NewLayerInfo!=NULL",
+            "IntuiTextLength('Hello')",
+            "AllocRemember!=NULL",
+            "FreeRemember clears key",
+        ]
+        assert_kick_diff("layers_intui", adf, labels)?
+    }
+}
