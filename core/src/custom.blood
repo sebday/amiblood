@@ -90,6 +90,14 @@ pub struct Custom {
     // A 0,0 terminator leaves the channel idle until the next field.
     pub spr_ctl_loaded: [bool; 8]
     pub spr_dma_done: [bool; 8]
+    // Framebuffer geometry of hardware Sprite 0 (standard Amiga mouse pointer),
+    // latched once per frame when channel 0 draws a single non-multiplexed sprite.
+    pub spr0_valid: bool
+    pub spr0_x: i32
+    pub spr0_y: i32
+    pub spr0_w: i32
+    pub spr0_h: i32
+    pub spr0_loads: u32
 
     // Paula audio channels.
     pub audlc: [u32; 4]
@@ -299,6 +307,12 @@ pub fn Custom.new() -> Custom {
         spr_armed: [false; 8],
         spr_ctl_loaded: [false; 8],
         spr_dma_done: [false; 8],
+        spr0_valid: false,
+        spr0_x: 0i32,
+        spr0_y: 0i32,
+        spr0_w: 0i32,
+        spr0_h: 0i32,
+        spr0_loads: 0u32,
         audlc: [0u32; 4],
         audlen: [0u16; 4],
         audper: [0u16; 4],

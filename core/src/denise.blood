@@ -214,6 +214,9 @@ fn Custom.end_of_frame_fb_h(mut c: Custom) {
     } else {
         c.fb_h_shrink_hold = 0u32
     }
+    if c.spr0_valid {
+        c.spr0_y = c.spr0_y - c.fb_vstart.to_i32()
+    }
 }
 
 // Render one PAL scanline (`vpos`) into our 640x(256..288) RGBA framebuffer!
@@ -233,6 +236,8 @@ fn Custom.render_scanline_body(mut c: Custom, chip: [u8], chip_mask: u32) {
     if v == 0u32 {
         c.fb_vstart = 44u32
         c.frame_active_h = FB_H
+        c.spr0_valid = false
+        c.spr0_loads = 0u32
     }
     if c.cop_midline {
         c.copper_restore_snap()
@@ -998,6 +1003,19 @@ fn Custom.load_sprite_ctl(mut c: Custom, chip: [u8], chip_mask: u32, n: u64) {
     // Two zero control words end this channel for the rest of the field.
     if pos == 0u16 && ctl == 0u16 {
         c.spr_dma_done[n] = true
+    } else if n == 0u64 && c.spr_vstop[0u64] > c.spr_vstart[0u64] {
+        c.spr0_loads = c.spr0_loads + 1u32
+        let sh = (c.spr_vstop[0u64] - c.spr_vstart[0u64]).to_i32()
+        if c.spr0_loads == 1u32 && sh <= 64i32 {
+            let hstart = (((pos & 0xFFu16).to_u32()) << 1u32) | ((ctl & 1u16).to_u32())
+            c.spr0_x = (hstart.to_i32() - 0x81i32) * 2i32
+            c.spr0_y = c.spr_vstart[0u64].to_i32()
+            c.spr0_w = (words * 32u32).to_i32()
+            c.spr0_h = sh
+            c.spr0_valid = true
+        } else {
+            c.spr0_valid = false
+        }
     }
 }
 

@@ -1055,6 +1055,21 @@ test "The Settlers expands PAL overscan to 273 lines and renders bottom toolbar"
                 i += 1u64
             }
             assert overscan_lit > 5000u64
+            // Hardware Sprite 0 crosshair position is latched in framebuffer coords and tracks JOY0DAT 1:1 in Y
+            assert m.bus.custom.spr0_valid
+            assert m.bus.custom.spr0_h > 0i32 && m.bus.custom.spr0_h <= 32i32
+            // First mouse move wakes the cursor from Settlers's parked title position
+            m.set_mouse(20i32, 40i32, false, false)
+            m.run_frames(4u64)
+            let x0 = m.bus.custom.spr0_x
+            let y0 = m.bus.custom.spr0_y
+            m.set_mouse(20i32, 40i32, false, false)
+            m.run_frames(4u64)
+            assert m.bus.custom.spr0_valid
+            let dx = m.bus.custom.spr0_x - x0
+            let dy = m.bus.custom.spr0_y - y0
+            assert dx >= 35i32 && dx <= 45i32
+            assert dy >= 35i32 && dy <= 45i32
         }
     }
 }
