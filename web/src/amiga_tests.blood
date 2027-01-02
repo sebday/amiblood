@@ -257,11 +257,7 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert joy1_dat(false, true, false, false) == 0x0001u16
     assert os.shader_id == amigabos.SHADER_CRT
     assert os.palette_id == amigabos.PAL_LIGHT
-    assert os.windows.len() == 1u64
-    assert os.windows[0u64].volume == "Demos:"
-    assert os.windows[0u64].view_by_name
-    assert os.windows[0u64].selected_item >= 0i32
-    assert os.vfs.entries[os.windows[0u64].selected_item.to_u64()].name == "Jesus on E's"
+    assert os.windows.len() == 0u64
 
     // Normalized pointer mapping reaches full 0..639 x 0..255 range
     let st = State { shader_id: amigabos.SHADER_SHARP }

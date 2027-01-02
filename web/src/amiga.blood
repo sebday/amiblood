@@ -190,7 +190,6 @@ fn populate_web_os(mut os: amigabos.AmigaBos, _posts: Vec<PostDoc>, _about: str)
     add_demo_entry(mut os, "State of the Art", 7u8)
     add_demo_entry(mut os, "World of Commodore", 19u8)
     refresh_web_icons(mut os)
-    os.open_drawer_list("Demos:", "Jesus on E's", 248i32, 26i32, 468i32, 174i32)
 }
 
 fn add_demo_entry(mut os: amigabos.AmigaBos, title: str, idx: u8) {
