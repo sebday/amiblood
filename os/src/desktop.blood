@@ -485,23 +485,14 @@ fn push_game_icon(mut icons: Vec<DeskIcon>, vfs: Vfs, x: i32, y: i32, label: str
 
 // Authentic Bloodbench 0.1 desktop icon arrangement inside the backdrop window.
 // Layout stays stable when DF0: is mounted so launch clicks keep hitting the same icons.
-fn default_desktop_icons(vfs: Vfs, fb_w: u64, ui_mode: u8) -> Vec<DeskIcon> {
+fn default_desktop_icons(vfs: Vfs, fb_w: u64, _ui_mode: u8) -> Vec<DeskIcon> {
     let icons: Vec<DeskIcon> = []
     icons.push(DeskIcon { x: 26i32, y: 28i32,  kind: ICON_DROP_ADF, label: "Drop ADF",   volume: "",     app_id: APP_DROP_ADF, selected: false })
-    let ly = 70i32
-    if ui_mode == MODE_CLASSIC {
-        icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_RAM, label: "Ram Disk", volume: "RAM:", app_id: APP_NONE, selected: false })
-        ly += 42i32
-    }
-    icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_DISK, label: "Bloodbench", volume: "SYS:", app_id: APP_NONE, selected: false })
-    ly += 42i32
-    if vfs.find("SYS:", "ReadMe") is .Some(_) {
-        icons.push(DeskIcon { x: 26i32, y: ly, kind: ICON_DOC, label: "ReadMe", volume: "", app_id: APP_ABOUT, selected: false })
-        ly += 42i32
-    }
+    icons.push(DeskIcon { x: 26i32, y: 70i32,  kind: ICON_RAM,      label: "Ram Disk",   volume: "RAM:", app_id: APP_NONE,     selected: false })
+    icons.push(DeskIcon { x: 26i32, y: 112i32, kind: ICON_DISK,     label: "Bloodbench", volume: "SYS:", app_id: APP_NONE,     selected: false })
     if vfs_has_volume(vfs, "Demos:") {
         icons.push(DeskIcon {
-            x: 26i32, y: ly, kind: ICON_DRAWER, label: "Demoscene",
+            x: 26i32, y: 154i32, kind: ICON_DRAWER, label: "Demoscene",
             volume: "Demos:", app_id: APP_NONE, selected: false,
         })
     }
@@ -3927,18 +3918,11 @@ test "amigabos Window menu Select Contents, Clean Up, View By Name, and New Draw
 test "amigabos Icons Information opens WIN_INFO_REQ and Copy duplicates into RAM" {
     let os = AmigaBos.new()
     os.skip_boot()
-    // Enhanced mode hides Ram Disk from the desktop; Bloodbench is icons[1].
     os.icons[1u64].selected = true
     os.exec_menu_item(2i32, 2i32)
     assert os.windows[os.windows.len() - 1u64].kind == WIN_INFO_REQ
-    assert os.windows[os.windows.len() - 1u64].info_name == "Bloodbench"
+    assert os.windows[os.windows.len() - 1u64].info_name == "Ram Disk"
     os.render()
-
-    // Classic 3.1 mode shows Ram Disk on the desktop.
-    os.set_ui_mode(MODE_CLASSIC)
-    assert os.icons[1u64].label == "Ram Disk"
-    os.set_ui_mode(MODE_ENHANCED)
-    assert os.icons[1u64].label == "Bloodbench"
 
     os.open_drawer("SYS:", 80i32, 34i32, 440i32, 174i32)
     let di = os.windows.len() - 1u64
