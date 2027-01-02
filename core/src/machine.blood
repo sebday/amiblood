@@ -64,6 +64,8 @@ pub fn Amiga.hard_reset(mut m: Amiga) {
     let df0_in = m.bus.floppy.drive[0u64].inserted
     let df1 = m.bus.floppy.drive[1u64].data.clone()
     let df1_in = m.bus.floppy.drive[1u64].inserted
+    let df2 = if m.bus.floppy.drive.len() > 2u64 { m.bus.floppy.drive[2u64].data.clone() } else { Vec.new<u8>() }
+    let df2_in = m.bus.floppy.drive.len() > 2u64 && m.bus.floppy.drive[2u64].inserted
     let ide_image = m.bus.ide.image.clone()
     let ide_present = m.bus.ide.present
     let ide_path = m.bus.ide.path.clone()
@@ -82,6 +84,10 @@ pub fn Amiga.hard_reset(mut m: Amiga) {
     if df1_in {
         let _ = m.bus.floppy.insert_adf(1u64, move df1)
         m.bus.floppy.set_write_protect(1u64, false)
+    }
+    if df2_in {
+        let _ = m.bus.floppy.insert_adf(2u64, move df2)
+        m.bus.floppy.set_write_protect(2u64, false)
     }
     m.cpu = Cpu.new()
     m.reset()
