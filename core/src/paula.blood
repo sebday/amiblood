@@ -2,6 +2,37 @@ namespace amiga_core
 
 // Paula audio: AUDxDAT interrupt mode, LED low-pass filter, stereo mix.
 
+// AUDxPER write: update period and tighten any in-flight DMA-stop completion timer.
+@overflow(wrap)
+fn Custom.write_audper(mut c: Custom, ch: u64, val: u16) {
+    c.audper[ch] = val
+    if c.aud_stop_cycles[ch] > 0u32 {
+        let per = if val == 0u16 { 65536u32 } else { val.to_u32() }
+        let cap = per * 4u32
+        if c.aud_stop_cycles[ch] > cap {
+            c.aud_stop_cycles[ch] = cap
+        }
+    }
+}
+
+// Advance DMA-stop completion timers so channels finishing their final word assert INT_AUDx.
+@overflow(wrap)
+pub fn Custom.tick_audio_stop(mut c: Custom, cpu_cycles: u32) {
+    let ch = 0u64
+    while ch < 4u64 {
+        let rem = c.aud_stop_cycles[ch]
+        if rem > 0u32 {
+            if cpu_cycles >= rem {
+                c.aud_stop_cycles[ch] = 0u32
+                c.intreq = c.intreq | (INT_AUD0 << ch.to_u16())
+            } else {
+                c.aud_stop_cycles[ch] = rem - cpu_cycles
+            }
+        }
+        ch = ch + 1u64
+    }
+}
+
 // AUDxDAT write. With DMA off, Paula enters interrupt mode and requests AUDx.
 @overflow(wrap)
 fn Custom.audio_dat(mut c: Custom, ch: u64, val: u16) {

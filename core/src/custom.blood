@@ -112,6 +112,8 @@ pub struct Custom {
     // CPU-driven audio. A write to AUDxDAT starts this mode and requests the channel interrupt.
     pub aud_manual: [bool; 4]
     pub aud_manual_cnt: [u32; 4]
+    // Cycles remaining for a disabled audio channel to finish its current word and assert INT_AUDx.
+    pub aud_stop_cycles: [u32; 4]
 
     // Copper
     pub copcon: u16
@@ -343,6 +345,7 @@ pub fn Custom.new() -> Custom {
         audsamp: [0i16; 4],
         aud_manual: [false; 4],
         aud_manual_cnt: [0u32; 4],
+        aud_stop_cycles: [0u32; 4],
         copcon: 0u16,
         cop1lc: 0u32,
         cop2lc: 0u32,
@@ -741,11 +744,18 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
                 let now_on = (c.dmacon & (DMA_MASTER | bit)) == (DMA_MASTER | bit)
                 if !was_on && now_on {
                     c.aud_manual[ch] = false
+                    c.aud_stop_cycles[ch] = 0u32
                     c.audptr[ch] = c.audlc[ch]
                     let len = if c.audlen[ch] == 0u16 { 65536u32 } else { c.audlen[ch].to_u32() }
                     c.audleft[ch] = len * 2u32
                     c.audcnt[ch] = 0u32
                     c.intreq = c.intreq | (INT_AUD0 << ch.to_u16())
+                } else if was_on && !now_on {
+                    // HRM Paula audio state machine (010 -> 011 -> 000): disabling DMA finishes
+                    // the current 2-byte word (2 * AUDxPER colour clocks = 4 * AUDxPER CPU cycles)
+                    // and raises INT_AUDx upon returning to idle.
+                    let per = if c.audper[ch] == 0u16 { 65536u32 } else { c.audper[ch].to_u32() }
+                    c.aud_stop_cycles[ch] = per * 4u32
                 }
                 ch = ch + 1u64
             }
@@ -786,22 +796,22 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
         0x0A0u16 => { c.audlc[0u64] = (c.audlc[0u64] & 0x0000FFFFu32) | ((val.to_u32() & 0x1Fu32) << 16u32) },
         0x0A2u16 => { c.audlc[0u64] = (c.audlc[0u64] & 0xFFFF0000u32) | (val.to_u32() & 0xFFFEu32) },
         0x0A4u16 => { c.audlen[0u64] = val },
-        0x0A6u16 => { c.audper[0u64] = val },
+        0x0A6u16 => { c.write_audper(0u64, val) },
         0x0A8u16 => { c.audvol[0u64] = val & 0x7Fu16 },
         0x0B0u16 => { c.audlc[1u64] = (c.audlc[1u64] & 0x0000FFFFu32) | ((val.to_u32() & 0x1Fu32) << 16u32) },
         0x0B2u16 => { c.audlc[1u64] = (c.audlc[1u64] & 0xFFFF0000u32) | (val.to_u32() & 0xFFFEu32) },
         0x0B4u16 => { c.audlen[1u64] = val },
-        0x0B6u16 => { c.audper[1u64] = val },
+        0x0B6u16 => { c.write_audper(1u64, val) },
         0x0B8u16 => { c.audvol[1u64] = val & 0x7Fu16 },
         0x0C0u16 => { c.audlc[2u64] = (c.audlc[2u64] & 0x0000FFFFu32) | ((val.to_u32() & 0x1Fu32) << 16u32) },
         0x0C2u16 => { c.audlc[2u64] = (c.audlc[2u64] & 0xFFFF0000u32) | (val.to_u32() & 0xFFFEu32) },
         0x0C4u16 => { c.audlen[2u64] = val },
-        0x0C6u16 => { c.audper[2u64] = val },
+        0x0C6u16 => { c.write_audper(2u64, val) },
         0x0C8u16 => { c.audvol[2u64] = val & 0x7Fu16 },
         0x0D0u16 => { c.audlc[3u64] = (c.audlc[3u64] & 0x0000FFFFu32) | ((val.to_u32() & 0x1Fu32) << 16u32) },
         0x0D2u16 => { c.audlc[3u64] = (c.audlc[3u64] & 0xFFFF0000u32) | (val.to_u32() & 0xFFFEu32) },
         0x0D4u16 => { c.audlen[3u64] = val },
-        0x0D6u16 => { c.audper[3u64] = val },
+        0x0D6u16 => { c.write_audper(3u64, val) },
         0x0D8u16 => { c.audvol[3u64] = val & 0x7Fu16 },
         0x0AAu16 => { c.audio_dat(0u64, val) },
         0x0BAu16 => { c.audio_dat(1u64, val) },

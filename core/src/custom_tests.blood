@@ -1623,3 +1623,31 @@ test "SERDAT write clears TBE/TSRE until transmit completes and raises one-shot 
     bus.tick_cycles(10000u32)
     assert (bus.custom.intreq & INT_TBE) == 0u16
 }
+
+test "Paula disabling audio DMA finishes current word and asserts INT_AUDx once" {
+    let bus = custom_bus()
+    bus.write16(0xDFF0A0u32, 0x0000u16) // AUD0LCH
+    bus.write16(0xDFF0A2u32, 0x4000u16) // AUD0LCL
+    bus.write16(0xDFF0A4u32, 0x1000u16) // AUD0LEN = 4096 words
+    bus.write16(0xDFF0A6u32, 0x0100u16) // AUD0PER = 256
+    bus.write16(0xDFF0A8u32, 0x0040u16) // AUD0VOL = 64
+    // Enable DMA_MASTER + DMA_AUD0 -> latches initial INT_AUD0
+    bus.write16(0xDFF096u32, 0x8201u16)
+    assert (bus.custom.intreq & INT_AUD0) == INT_AUD0
+
+    // Classic Paula DMA-stop sync (Worms DC): set AUD0PER=1, clear INT_AUD0, disable DMA_AUD0.
+    bus.write16(0xDFF0A6u32, 0x0001u16)
+    bus.write16(0xDFF09Cu32, INT_AUD0)
+    assert (bus.custom.intreq & INT_AUD0) == 0u16
+    bus.write16(0xDFF096u32, 0x0001u16) // disable AUD0 DMA
+    assert (bus.custom.intreq & INT_AUD0) == 0u16
+
+    // After 2 colour clocks (4 CPU cycles), Paula finishes the final word and sets INT_AUD0.
+    bus.tick_cycles(4u32)
+    assert (bus.custom.intreq & INT_AUD0) == INT_AUD0
+
+    // Clearing INT_AUD0 stays clear once idle (no spurious re-trigger).
+    bus.write16(0xDFF09Cu32, INT_AUD0)
+    bus.tick_cycles(1000u32)
+    assert (bus.custom.intreq & INT_AUD0) == 0u16
+}

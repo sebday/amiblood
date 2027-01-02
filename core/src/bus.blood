@@ -690,6 +690,7 @@ pub fn Bus.write32(mut b: Bus, raw_addr: u32, val: u32) {
 pub fn Bus.tick_cycles(mut b: Bus, cpu_cycles: u32) {
     b.custom.tick_blitter(cpu_cycles)
     b.custom.tick_serial(cpu_cycles)
+    b.custom.tick_audio_stop(cpu_cycles)
     let total = b.e_clock_rem + cpu_cycles
     let e_clocks = total / 10u32
     b.e_clock_rem = total % 10u32
