@@ -30,7 +30,7 @@ Amiblood is a five-package Blood workspace:
 - **`native/` (`amiblood`)** — SDL2 + OpenGL 3.3 Core host with subtle 1084S CRT / Sharp / Smooth HD shaders, live audio, multi-disk swapping, and an autonomous headless testbench.
 - **`web/` (`amiblood_web` -> `amiblood-web.wasm`)** — Pure Blood `blood-web` WebAssembly island (WebGL2 + WebAudio PCM, zero user JS) with the Commodore 1084S CRT monitor layout, quick-launch swatches, fullscreen mode, and drag-and-drop `.adf` support.
 
-Subsystem documentation lives in [`docs/`](docs/README.md) ([architecture](docs/architecture.md), [bloodstart](docs/bloodstart.md), [exec](docs/exec.md), [dos](docs/dos.md), [graphics](docs/graphics.md), [intuition](docs/intuition.md), [devices](docs/devices.md), [whdload](docs/whdload.md), [differential testing](docs/differential_testing.md)).
+Subsystem documentation lives in [`docs/`](docs/) ([architecture](docs/architecture.md), [bloodstart](docs/bloodstart.md), [exec](docs/exec.md), [dos](docs/dos.md), [graphics](docs/graphics.md), [intuition](docs/intuition.md), [devices](docs/devices.md), [whdload](docs/whdload.md), [differential testing](docs/differential_testing.md)).
 
 ---
 
