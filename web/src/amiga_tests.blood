@@ -348,6 +348,7 @@ test "Monitor chrome renders swatches and theme/shader/faq handlers update state
     assert html.contains("crt-bezel")
     assert !html.contains("crt-status")
     assert html.contains("DF0: · EMPTY")
+    assert !html.contains("Swap floppy disk")
     assert !html.contains("Try it out here")
     assert !html.contains("df0-slot-row")
     assert html.contains("Games")

@@ -135,7 +135,6 @@ pub enum Msg {
     ToggleCrt
     ToggleMute
     ToggleAutofire
-    SwapDisk(bool)
     ToggleFaq(u8)
     SetRackTab(u8)
     ToggleFullscreen
@@ -818,27 +817,6 @@ fn flip_a1200(mut s: State) {
     }
 }
 
-fn swap_disk(mut s: State, next: bool) {
-    if s.mode != MODE_KICK { return }
-    if s.disk_count < 2u8 { return }
-    if next {
-        s.disk_slot = if s.disk_slot + 1u8 >= s.disk_count { 0u8 } else { s.disk_slot + 1u8 }
-    } else if s.disk_slot == 0u8 {
-        s.disk_slot = s.disk_count - 1u8
-    } else {
-        s.disk_slot = s.disk_slot - 1u8
-    }
-    let handle = disk_handle(s, s.disk_slot)
-    let adf = load_adf(handle)
-    if adf.len() != ADF_BYTES { return }
-    ensure_emu(mut s)
-    if s.emu_handle == 0u64 { return }
-    let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return }
-    let _ = emu.insert_adf(0u64, move adf, false)
-    let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
-    mount_live_df0(mut s)
-}
-
 fn apply_joy_key(mut s: State, key: str, down: bool) -> bool {
     if key == "ArrowUp" { s.joy_up = down; return false }
     if key == "ArrowDown" { s.joy_down = down; return false }
@@ -1166,7 +1144,7 @@ fn control_hint(s: State) -> str {
         return "Right-Alt+L: Art · Shift+Esc: Quit"
     }
     if s.disk_idx == 0u8 {
-        return "Alt+[/]: Disks · Shift+Esc: Quit"
+        return "DF0/DF1/DF2 Mounted · Shift+Esc: Quit"
     }
     if s.disk_idx >= 7u8 && s.disk_idx <= 20u8 {
         return "Shift+Esc: Quit"
@@ -1997,13 +1975,6 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             s.autofire = !s.autofire
             s.autofire_phase = 0u32
         },
-        .SwapDisk(next) => {
-            if s.mode == MODE_KICK {
-                swap_disk(mut s, next)
-            } else {
-                cmds.skip_draw()
-            }
-        },
         .ToggleFaq(idx) => {
             s.faq_open = if s.faq_open == idx { 0u8 } else { idx }
         },
@@ -2128,12 +2099,6 @@ fn bind_amiga_keys(mut v: web.View<Msg>) {
     }
     v.on_shortcut("k-alt-c", "c", web.ShortcutOptions { alt: true, prevent: true, ignore_inputs: true, repeat: false, keyup: false }) { move _ =>
         .ToggleCrt
-    }
-    v.on_shortcut("k-alt-lb", "[", web.ShortcutOptions { alt: true, prevent: true, ignore_inputs: true, repeat: false, keyup: false }) { move _ =>
-        .SwapDisk(false)
-    }
-    v.on_shortcut("k-alt-rb", "]", web.ShortcutOptions { alt: true, prevent: true, ignore_inputs: true, repeat: false, keyup: false }) { move _ =>
-        .SwapDisk(true)
     }
     bind_key("k-esc", "Escape", mut v)
     v.on_shortcut("k-esc-shift", "Escape", web.ShortcutOptions { shift: true, prevent: true, ignore_inputs: true, repeat: false, keyup: false }) { move ev =>
@@ -2302,10 +2267,6 @@ priv fn df0_status_label(s: State) -> str {
         return "DF0: · LOADING ${s.load_title}..."
     }
     if s.emu_live {
-        if s.disk_count > 1u8 {
-            let n = s.disk_slot + 1u8
-            return "DF0: · ${s.active_title} (DISK ${n}/${s.disk_count})"
-        }
         return "DF0: · ${s.active_title}"
     }
     "DF0: · EMPTY"
@@ -2436,7 +2397,6 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                                     v.el("tbody") { v =>
                                         draw_ctrl_row("Arrows / Ctrl", "Move & fire", mut v)
                                         draw_ctrl_row("F1 – F10", "Amiga function keys", mut v)
-                                        draw_ctrl_row("Alt+[ / Alt+]", "Swap floppy disk", mut v)
                                         draw_ctrl_row("Alt+A / Alt+M", "Autofire · Mute", mut v)
                                         draw_ctrl_row("Alt+C / Alt+F", "1084S CRT · Fullscreen", mut v)
                                         draw_ctrl_row("Esc / Shift+Esc", "Desk · Quit", mut v)
