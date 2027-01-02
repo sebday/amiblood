@@ -103,66 +103,94 @@ pub fn Custom.mix_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
         c.mix_buf = Vec.filled<i16>(882u64 * 2u64, 0i16)
     }
     c.mix_acc = c.mix_acc + 882u32
-    let any_dma = (c.dmacon & DMA_MASTER) != 0u16 && (c.dmacon & 0x000Fu16) != 0u16
-    if !any_dma && c.lp_l == 0i32 && c.lp_r == 0i32 {
-        while c.mix_acc >= PAL_LINES && c.mix_sample < 882u64 {
-            c.mix_acc = c.mix_acc - PAL_LINES
-            c.mix_buf[c.mix_sample * 2u64] = 0i16
-            c.mix_buf[c.mix_sample * 2u64 + 1u64] = 0i16
-            c.mix_sample = c.mix_sample + 1u64
-        }
+    let rem_samples = 882u64 - c.mix_sample
+    if rem_samples == 0u64 || c.mix_acc < PAL_LINES {
         return
     }
-    while c.mix_acc >= PAL_LINES && c.mix_sample < 882u64 {
-        c.mix_acc = c.mix_acc - PAL_LINES
-        let left = 0i32
-        let right = 0i32
-        let ch = 0u64
-        while ch < 4u64 {
-            let mask = DMA_MASTER | (1u16 << ch.to_u16())
-            let dma = (c.dmacon & mask) == mask
-            if dma {
-                let per = if c.audper[ch] < 124u16 { 124u32 } else { c.audper[ch].to_u32() }
-                c.audcnt[ch] = c.audcnt[ch] + 3546895u32
-                while c.audcnt[ch] >= per * 44100u32 {
-                    c.audcnt[ch] = c.audcnt[ch] - per * 44100u32
-                    if c.audleft[ch] == 0u32 {
-                        c.audptr[ch] = c.audlc[ch]
-                        let len = if c.audlen[ch] == 0u16 { 65536u32 } else { c.audlen[ch].to_u32() }
-                        c.audleft[ch] = len * 2u32
-                        c.intreq = c.intreq | (INT_AUD0 << ch.to_u16())
-                    }
-                    let addr = c.audptr[ch] & chip_mask
-                    let raw = chip[addr.to_u64()]
-                    c.audsamp[ch] = if raw >= 128u8 { ((raw.to_i16()) - 256i16) } else { raw.to_i16() }
-                    c.audptr[ch] = (c.audptr[ch] + 1u32) & chip_mask
-                    c.audleft[ch] = c.audleft[ch] - 1u32
-                }
-                let raw_vol = c.audvol[ch].to_i32()
-                let vol = if raw_vol > 64i32 { 64i32 } else { raw_vol }
-                let s = c.audsamp[ch].to_i32() * vol
-                if ch == 0u64 || ch == 3u64 { left = left + s } else { right = right + s }
-            }
-            ch = ch + 1u64
+    let n = (c.mix_acc / PAL_LINES).to_u64()
+    if n > rem_samples { n = rem_samples }
+    c.mix_acc = c.mix_acc - n.to_u32() * PAL_LINES
+    let dma_mask: u16 = if (c.dmacon & DMA_MASTER) != 0u16 { c.dmacon & 0x000Fu16 } else { 0u16 }
+    if dma_mask == 0u16 && c.lp_l == 0i32 && c.lp_r == 0i32 {
+        let base = c.mix_sample * 2u64
+        let i = 0u64
+        while i < n {
+            c.mix_buf[base + i * 2u64] = 0i16
+            c.mix_buf[base + i * 2u64 + 1u64] = 0i16
+            i = i + 1u64
         }
-        if left > 32767i32 { left = 32767i32 }
-        if left < -32768i32 { left = -32768i32 }
-        if right > 32767i32 { right = 32767i32 }
-        if right < -32768i32 { right = -32768i32 }
-        if c.audio_filter {
-            // One-pole ~3.3 kHz low-pass at 44100 Hz.
-            c.lp_l = c.lp_l + (((left - c.lp_l) * 82i32) / 256i32)
-            c.lp_r = c.lp_r + (((right - c.lp_r) * 82i32) / 256i32)
-            left = c.lp_l
-            right = c.lp_r
-        } else {
-            c.lp_l = left
-            c.lp_r = right
-        }
-        c.mix_buf[c.mix_sample * 2u64] = left.to_i16()
-        c.mix_buf[c.mix_sample * 2u64 + 1u64] = right.to_i16()
-        c.mix_sample = c.mix_sample + 1u64
+        c.mix_sample = c.mix_sample + n
+        return
     }
+    // n is always 2 or 3 on PAL (882 / 312 = 2.827). Channel-outer loop hoists
+    // audper, audvol, audlc, audlen and keeps cnt/left/ptr/samp in registers.
+    let ls: [i32; 4] = [0i32; 4]
+    let rs: [i32; 4] = [0i32; 4]
+    let ch = 0u64
+    while ch < 4u64 {
+        if (dma_mask & (1u16 << ch.to_u16())) != 0u16 {
+            let per = if c.audper[ch] < 124u16 { 124u32 } else { c.audper[ch].to_u32() }
+            let step_thresh = per * 44100u32
+            let raw_vol = c.audvol[ch].to_i32()
+            let vol = if raw_vol > 64i32 { 64i32 } else { raw_vol }
+            let len_bytes = (if c.audlen[ch] == 0u16 { 65536u32 } else { c.audlen[ch].to_u32() }) * 2u32
+            let lc = c.audlc[ch]
+            let int_bit = INT_AUD0 << ch.to_u16()
+            let cnt = c.audcnt[ch]
+            let left = c.audleft[ch]
+            let ptr = c.audptr[ch]
+            let samp = c.audsamp[ch]
+            let is_left = ch == 0u64 || ch == 3u64
+            let si = 0u64
+            while si < n {
+                cnt = cnt + 3546895u32
+                while cnt >= step_thresh {
+                    cnt = cnt - step_thresh
+                    if left == 0u32 {
+                        ptr = lc
+                        left = len_bytes
+                        c.intreq = c.intreq | int_bit
+                    }
+                    let raw = chip[(ptr & chip_mask).to_u64()]
+                    samp = if raw >= 128u8 { raw.to_i16() - 256i16 } else { raw.to_i16() }
+                    ptr = (ptr + 1u32) & chip_mask
+                    left = left - 1u32
+                }
+                let s = samp.to_i32() * vol
+                if is_left { ls[si] = ls[si] + s } else { rs[si] = rs[si] + s }
+                si = si + 1u64
+            }
+            c.audcnt[ch] = cnt
+            c.audleft[ch] = left
+            c.audptr[ch] = ptr
+            c.audsamp[ch] = samp
+        }
+        ch = ch + 1u64
+    }
+    let base = c.mix_sample * 2u64
+    let lp_l = c.lp_l
+    let lp_r = c.lp_r
+    let filt = c.audio_filter
+    let si = 0u64
+    while si < n {
+        let l = ls[si]
+        let r = rs[si]
+        if filt {
+            lp_l = lp_l + (((l - lp_l) * 82i32) / 256i32)
+            lp_r = lp_r + (((r - lp_r) * 82i32) / 256i32)
+            l = lp_l
+            r = lp_r
+        } else {
+            lp_l = l
+            lp_r = r
+        }
+        c.mix_buf[base + si * 2u64] = l.to_i16()
+        c.mix_buf[base + si * 2u64 + 1u64] = r.to_i16()
+        si = si + 1u64
+    }
+    c.lp_l = lp_l
+    c.lp_r = lp_r
+    c.mix_sample = c.mix_sample + n
 }
 
 @overflow(wrap)
