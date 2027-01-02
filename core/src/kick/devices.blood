@@ -214,7 +214,7 @@ priv fn td_execute(mut cpu: Cpu, mut bus: Bus, req: u32) {
     if ext {
         let want = bus.read32(req + IOTD_COUNT)
         let have = td_changenum_of(mut bus, unit)
-        if have != want {
+        if have > want {
             td_fail(mut cpu, mut bus, req, TDERR_DiskChanged)
             return
         }

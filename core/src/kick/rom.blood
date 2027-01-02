@@ -454,6 +454,14 @@ pub const TRAP_GFX_SETSOFT: u16        = 0x2A7u16
 pub const TRAP_INTUI_SHOWTITLE: u16    = 0x2A8u16
 pub const TRAP_INTUI_SETPOINTER: u16   = 0x2A9u16
 
+pub const TRAP_INTUI_ALLOCREMEMBER: u16 = 0x2C6u16
+pub const TRAP_GFX_SCALERDIV: u16      = 0x2C0u16
+pub const TRAP_GFX_NEWREGION: u16      = 0x2C1u16
+pub const TRAP_GFX_ORRECTREGION: u16   = 0x2C2u16
+pub const TRAP_GFX_CLEARRECTREGION: u16 = 0x2C3u16
+pub const TRAP_GFX_CLEARREGION: u16    = 0x2C4u16
+pub const TRAP_GFX_DISPOSEREGION: u16  = 0x2C5u16
+
 // iffparse.library
 pub const TRAP_IFF_ALLOC: u16          = 0x250u16
 pub const TRAP_IFF_OPEN: u16           = 0x251u16
@@ -579,6 +587,10 @@ pub const TRAP_UTIL_UMULT32: u16     = 0x0A4u16
 pub const TRAP_UTIL_SDIVMOD32: u16   = 0x0A5u16
 pub const TRAP_UTIL_UDIVMOD32: u16   = 0x0A6u16
 pub const TRAP_UTIL_PACKBOOLTAGS: u16 = 0x0A7u16
+pub const TRAP_UTIL_STRICMP: u16     = 0x0A8u16
+pub const TRAP_UTIL_STRNICMP: u16    = 0x0A9u16
+pub const TRAP_UTIL_TOUPPER: u16     = 0x0AAu16
+pub const TRAP_UTIL_TOLOWER: u16     = 0x0ABu16
 
 // ciaa/ciab.resource
 pub const TRAP_CIA_ADDICR_A: u16     = 0x0B0u16
@@ -1806,11 +1818,17 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_GFX_BASE, 462u32, TRAP_GFX_DISOWNBLIT)
     install_lvo(mut bus, BK_GFX_BASE, 492u32, TRAP_GFX_ALLOCRASTER)
     install_lvo(mut bus, BK_GFX_BASE, 498u32, TRAP_GFX_FREERASTER)
+    install_lvo(mut bus, BK_GFX_BASE, 510u32, TRAP_GFX_ORRECTREGION)
+    install_lvo(mut bus, BK_GFX_BASE, 516u32, TRAP_GFX_NEWREGION)
+    install_lvo(mut bus, BK_GFX_BASE, 522u32, TRAP_GFX_CLEARRECTREGION)
+    install_lvo(mut bus, BK_GFX_BASE, 528u32, TRAP_GFX_CLEARREGION)
+    install_lvo(mut bus, BK_GFX_BASE, 534u32, TRAP_GFX_DISPOSEREGION)
     install_lvo(mut bus, BK_GFX_BASE, 552u32, TRAP_GFX_CLIPBLIT)
     install_lvo(mut bus, BK_GFX_BASE, 570u32, TRAP_GFX_GETCOLORMAP)
     install_lvo(mut bus, BK_GFX_BASE, 576u32, TRAP_GFX_FREECOLORMAP)
     install_lvo(mut bus, BK_GFX_BASE, 582u32, TRAP_GFX_GETRGB4)
     install_lvo(mut bus, BK_GFX_BASE, 606u32, TRAP_GFX_BLTBITMAPRP)
+    install_lvo(mut bus, BK_GFX_BASE, 684u32, TRAP_GFX_SCALERDIV)
     install_lvo(mut bus, BK_GFX_BASE, 708u32, TRAP_GFX_VIDEOCONTROL)
     install_lvo(mut bus, BK_GFX_BASE, 714u32, TRAP_GFX_OPENMONITOR)
     install_lvo(mut bus, BK_GFX_BASE, 720u32, TRAP_GFX_CLOSEMONITOR)
@@ -1962,6 +1980,7 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_INTUI_BASE, 378u32, TRAP_INTUI_MAKESCREEN)
     install_lvo(mut bus, BK_INTUI_BASE, 384u32, TRAP_INTUI_RETHINK)
     install_lvo(mut bus, BK_INTUI_BASE, 390u32, TRAP_INTUI_RETHINK)
+    install_lvo(mut bus, BK_INTUI_BASE, 396u32, TRAP_INTUI_ALLOCREMEMBER)
     install_lvo(mut bus, BK_INTUI_BASE, 408u32, TRAP_INTUI_FREEREMEMBER)
     install_lvo(mut bus, BK_INTUI_BASE, 426u32, TRAP_INTUI_GETSCREENDATA)
     install_lvo(mut bus, BK_INTUI_BASE, 432u32, TRAP_INTUI_REFRESHGLIST)
@@ -1999,7 +2018,11 @@ fn setup_libraries(mut bus: Bus) {
     install_lvo(mut bus, BK_UTIL_BASE, 144u32, TRAP_UTIL_UMULT32)
     install_lvo(mut bus, BK_UTIL_BASE, 150u32, TRAP_UTIL_SDIVMOD32)
     install_lvo(mut bus, BK_UTIL_BASE, 156u32, TRAP_UTIL_UDIVMOD32)
-    init_library_node(mut bus, BK_UTIL_BASE, BK_NAME_TAB + 78u32, 40u16, 68u16, 156u16, 34u16)
+    install_lvo(mut bus, BK_UTIL_BASE, 162u32, TRAP_UTIL_STRICMP)
+    install_lvo(mut bus, BK_UTIL_BASE, 168u32, TRAP_UTIL_STRNICMP)
+    install_lvo(mut bus, BK_UTIL_BASE, 174u32, TRAP_UTIL_TOUPPER)
+    install_lvo(mut bus, BK_UTIL_BASE, 180u32, TRAP_UTIL_TOLOWER)
+    init_library_node(mut bus, BK_UTIL_BASE, BK_NAME_TAB + 78u32, 40u16, 68u16, 180u16, 34u16)
 
     install_lvo(mut bus, BK_TIMER_DEV, 30u32, TRAP_TIMER_BEGINIO)
     install_lvo(mut bus, BK_TIMER_DEV, 36u32, TRAP_TIMER_ABORTIO)

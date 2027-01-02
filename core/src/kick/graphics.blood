@@ -1110,6 +1110,160 @@ pub fn graphics_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             cpu.d[0u64] = 1u32
             8u32
         },
+        TRAP_GFX_SCALERDIV => {
+            // ScalerDiv(factor=d0:u16, numerator=d1:u16, denominator=d2:u16) -> u16
+            let factor = cpu.d[0u64] & 0xFFFFu32
+            let num = cpu.d[1u64] & 0xFFFFu32
+            let denom = cpu.d[2u64] & 0xFFFFu32
+            if denom == 0u32 {
+                cpu.d[0u64] = 0u32
+            } else {
+                let adj = if num < denom { denom - 1u32 - (num / 2u32) } else { denom / 2u32 }
+                cpu.d[0u64] = ((factor * num + adj) / denom) & 0xFFFFu32
+            }
+            8u32
+        },
+        TRAP_GFX_NEWREGION => {
+            // NewRegion() -> Region* (12 bytes: Rectangle bounds + RegionRectangle*)
+            cpu.d[0u64] = bk_alloc(mut bus, 12u32, MEMF_PUBLIC | MEMF_CLEAR)
+            16u32
+        },
+        TRAP_GFX_ORRECTREGION => {
+            // OrRectRegion(region=a0, rectangle=a1) -> BOOL
+            let reg = cpu.a[0u64]
+            let rect = cpu.a[1u64]
+            if reg == 0u32 || rect == 0u32 {
+                cpu.d[0u64] = 0u32
+            } else {
+                let rx0 = gfx_rword(mut bus, rect)
+                let ry0 = gfx_rword(mut bus, rect + 2u32)
+                let rx1 = gfx_rword(mut bus, rect + 4u32)
+                let ry1 = gfx_rword(mut bus, rect + 6u32)
+                if rx0 > rx1 || ry0 > ry1 {
+                    cpu.d[0u64] = 1u32
+                } else {
+                    let rr = bk_alloc(mut bus, 16u32, MEMF_PUBLIC | MEMF_CLEAR)
+                    if rr == 0u32 {
+                        cpu.d[0u64] = 0u32
+                    } else {
+                        let head = bus.read32(reg + 8u32)
+                        if head == 0u32 {
+                            gfx_wword(mut bus, reg, rx0)
+                            gfx_wword(mut bus, reg + 2u32, ry0)
+                            gfx_wword(mut bus, reg + 4u32, rx1)
+                            gfx_wword(mut bus, reg + 6u32, ry1)
+                            gfx_wword(mut bus, rr + 8u32, 0i32)
+                            gfx_wword(mut bus, rr + 10u32, 0i32)
+                            gfx_wword(mut bus, rr + 12u32, rx1 - rx0)
+                            gfx_wword(mut bus, rr + 14u32, ry1 - ry0)
+                            bus.write32(reg + 8u32, rr)
+                        } else {
+                            let old_x0 = gfx_rword(mut bus, reg)
+                            let old_y0 = gfx_rword(mut bus, reg + 2u32)
+                            let old_x1 = gfx_rword(mut bus, reg + 4u32)
+                            let old_y1 = gfx_rword(mut bus, reg + 6u32)
+                            let nx0 = if rx0 < old_x0 { rx0 } else { old_x0 }
+                            let ny0 = if ry0 < old_y0 { ry0 } else { old_y0 }
+                            let nx1 = if rx1 > old_x1 { rx1 } else { old_x1 }
+                            let ny1 = if ry1 > old_y1 { ry1 } else { old_y1 }
+                            let dx = old_x0 - nx0
+                            let dy = old_y0 - ny0
+                            if dx != 0i32 || dy != 0i32 {
+                                let cur = head
+                                let lim = 0u32
+                                while cur != 0u32 && lim < 1024u32 {
+                                    gfx_wword(mut bus, cur + 8u32, gfx_rword(mut bus, cur + 8u32) + dx)
+                                    gfx_wword(mut bus, cur + 10u32, gfx_rword(mut bus, cur + 10u32) + dy)
+                                    gfx_wword(mut bus, cur + 12u32, gfx_rword(mut bus, cur + 12u32) + dx)
+                                    gfx_wword(mut bus, cur + 14u32, gfx_rword(mut bus, cur + 14u32) + dy)
+                                    cur = bus.read32(cur)
+                                    lim += 1u32
+                                }
+                            }
+                            gfx_wword(mut bus, reg, nx0)
+                            gfx_wword(mut bus, reg + 2u32, ny0)
+                            gfx_wword(mut bus, reg + 4u32, nx1)
+                            gfx_wword(mut bus, reg + 6u32, ny1)
+                            gfx_wword(mut bus, rr + 8u32, rx0 - nx0)
+                            gfx_wword(mut bus, rr + 10u32, ry0 - ny0)
+                            gfx_wword(mut bus, rr + 12u32, rx1 - nx0)
+                            gfx_wword(mut bus, rr + 14u32, ry1 - ny0)
+                            bus.write32(rr, head)
+                            bus.write32(head + 4u32, rr)
+                            bus.write32(reg + 8u32, rr)
+                        }
+                        cpu.d[0u64] = 1u32
+                    }
+                }
+            }
+            20u32
+        },
+        TRAP_GFX_CLEARRECTREGION => {
+            // ClearRectRegion(region=a0, rectangle=a1) -> BOOL
+            let reg = cpu.a[0u64]
+            let rect = cpu.a[1u64]
+            if reg != 0u32 && rect != 0u32 {
+                let rx0 = gfx_rword(mut bus, rect)
+                let ry0 = gfx_rword(mut bus, rect + 2u32)
+                let rx1 = gfx_rword(mut bus, rect + 4u32)
+                let ry1 = gfx_rword(mut bus, rect + 6u32)
+                let bx0 = gfx_rword(mut bus, reg)
+                let by0 = gfx_rword(mut bus, reg + 2u32)
+                let bx1 = gfx_rword(mut bus, reg + 4u32)
+                let by1 = gfx_rword(mut bus, reg + 6u32)
+                if rx0 <= bx0 && ry0 <= by0 && rx1 >= bx1 && ry1 >= by1 {
+                    let cur = bus.read32(reg + 8u32)
+                    let lim = 0u32
+                    while cur != 0u32 && lim < 1024u32 {
+                        let nxt = bus.read32(cur)
+                        mem_free_pub(mut bus, cur, 16u32)
+                        cur = nxt
+                        lim += 1u32
+                    }
+                    bus.write32(reg, 0u32)
+                    bus.write32(reg + 4u32, 0u32)
+                    bus.write32(reg + 8u32, 0u32)
+                }
+                cpu.d[0u64] = 1u32
+            } else {
+                cpu.d[0u64] = 0u32
+            }
+            16u32
+        },
+        TRAP_GFX_CLEARREGION => {
+            // ClearRegion(region=a0)
+            let reg = cpu.a[0u64]
+            if reg != 0u32 {
+                let cur = bus.read32(reg + 8u32)
+                let lim = 0u32
+                while cur != 0u32 && lim < 1024u32 {
+                    let nxt = bus.read32(cur)
+                    mem_free_pub(mut bus, cur, 16u32)
+                    cur = nxt
+                    lim += 1u32
+                }
+                bus.write32(reg, 0u32)
+                bus.write32(reg + 4u32, 0u32)
+                bus.write32(reg + 8u32, 0u32)
+            }
+            16u32
+        },
+        TRAP_GFX_DISPOSEREGION => {
+            // DisposeRegion(region=a0)
+            let reg = cpu.a[0u64]
+            if reg != 0u32 {
+                let cur = bus.read32(reg + 8u32)
+                let lim = 0u32
+                while cur != 0u32 && lim < 1024u32 {
+                    let nxt = bus.read32(cur)
+                    mem_free_pub(mut bus, cur, 16u32)
+                    cur = nxt
+                    lim += 1u32
+                }
+                mem_free_pub(mut bus, reg, 12u32)
+            }
+            16u32
+        },
         _ => { 0u32 },
     }
 }

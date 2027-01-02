@@ -79,6 +79,41 @@ priv fn next_tag_item(mut bus: Bus, tag_list_ptr: u32) -> u32 {
 }
 
 @overflow(wrap)
+priv fn util_to_upper(ch: u8) -> u8 {
+    if (ch >= 0x61u8 && ch <= 0x7Au8) || (ch >= 0xE0u8 && ch <= 0xFEu8 && ch != 0xF7u8) {
+        ch - 32u8
+    } else {
+        ch
+    }
+}
+
+@overflow(wrap)
+priv fn util_to_lower(ch: u8) -> u8 {
+    if (ch >= 0x41u8 && ch <= 0x5Au8) || (ch >= 0xC0u8 && ch <= 0xDEu8 && ch != 0xD7u8) {
+        ch + 32u8
+    } else {
+        ch
+    }
+}
+
+@overflow(wrap)
+priv fn util_strnicmp(mut bus: Bus, s1: u32, s2: u32, max_len: u32) -> i32 {
+    let i = 0u32
+    while i < max_len {
+        let c1 = util_to_lower(bus.read8(s1 + i))
+        let c2 = util_to_lower(bus.read8(s2 + i))
+        if c1 != c2 {
+            return c1.to_i32() - c2.to_i32()
+        }
+        if c1 == 0u8 {
+            return 0i32
+        }
+        i += 1u32
+    }
+    0i32
+}
+
+@overflow(wrap)
 pub fn utility_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
     match trap_id {
         TRAP_UTIL_FINDTAG => {
@@ -159,6 +194,22 @@ pub fn utility_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
                 cpu.d[0u64] = dividend / divisor
                 cpu.d[1u64] = dividend % divisor
             }
+            8u32
+        },
+        TRAP_UTIL_STRICMP => {
+            cpu.d[0u64] = util_strnicmp(mut bus, cpu.a[0u64], cpu.a[1u64], 0x7FFFFFFFu32).to_u32()
+            16u32
+        },
+        TRAP_UTIL_STRNICMP => {
+            cpu.d[0u64] = util_strnicmp(mut bus, cpu.a[0u64], cpu.a[1u64], cpu.d[0u64]).to_u32()
+            16u32
+        },
+        TRAP_UTIL_TOUPPER => {
+            cpu.d[0u64] = util_to_upper((cpu.d[0u64] & 0xFFu32).to_u8()).to_u32()
+            8u32
+        },
+        TRAP_UTIL_TOLOWER => {
+            cpu.d[0u64] = util_to_lower((cpu.d[0u64] & 0xFFu32).to_u8()).to_u32()
             8u32
         },
         _ => { 0u32 },

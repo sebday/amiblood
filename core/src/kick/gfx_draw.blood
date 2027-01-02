@@ -318,15 +318,17 @@ pub fn gfx_rassize(width: u32, height: u32) -> u32 {
 @overflow(wrap)
 pub fn gfx_init_rastport(mut bus: Bus, rp: u32) {
     if rp == 0u32 { return }
+    // Kickstart 3.1 only clears the original 78-byte RastPort prefix; bytes
+    // 78..99 are reserved tail fields that pre-2.0 programs may not allocate.
     let i = 0u32
-    while i < RASTPORT_SIZE {
+    while i < 78u32 {
         bus.write8(rp + i, 0u8)
         i += 1u32
     }
     bus.write8(rp + RP_MASK, 0xFFu8)
-    bus.write8(rp + RP_FGPEN, 1u8)
+    bus.write8(rp + RP_FGPEN, 0xFFu8)
     bus.write8(rp + RP_BGPEN, 0u8)
-    bus.write8(rp + RP_AOLPEN, 1u8)
+    bus.write8(rp + RP_AOLPEN, 0xFFu8)
     bus.write8(rp + RP_DRAWMODE, JAM2)
     bus.write16(rp + RP_LINEPTRN, 0xFFFFu16)
     let font = gfx_install_topaz(mut bus)

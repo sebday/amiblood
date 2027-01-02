@@ -1268,7 +1268,53 @@ pub fn intuition_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             intui_init_pointer_sprite(mut bus)
             8u32
         },
-        TRAP_INTUI_ENDREQUEST | TRAP_INTUI_FREEREMEMBER | TRAP_INTUI_SETWINPTR | TRAP_INTUI_FREEDRAWINFO | TRAP_INTUI_DISPOSEOBJ | TRAP_INTUI_SETGADATTRS | TRAP_INTUI_BEGINREFRESH | TRAP_INTUI_ENDREFRESH => { 8u32 },
+        TRAP_INTUI_ALLOCREMEMBER => {
+            // AllocRemember(rememberKey=a0, size=d0, flags=d1) -> APTR
+            let key_ptr = cpu.a[0u64]
+            let size = cpu.d[0u64]
+            let flags = cpu.d[1u64]
+            if key_ptr == 0u32 || size == 0u32 {
+                cpu.d[0u64] = 0u32
+            } else {
+                let node = bk_alloc(mut bus, 12u32, MEMF_PUBLIC | MEMF_CLEAR)
+                let mem = if node != 0u32 { bk_alloc(mut bus, size, flags) } else { 0u32 }
+                if node != 0u32 && mem != 0u32 {
+                    let prev = bus.read32(key_ptr)
+                    bus.write32(node, prev)
+                    bus.write32(node + 4u32, size)
+                    bus.write32(node + 8u32, mem)
+                    bus.write32(key_ptr, node)
+                    cpu.d[0u64] = mem
+                } else {
+                    if node != 0u32 { mem_free_pub(mut bus, node, 12u32) }
+                    cpu.d[0u64] = 0u32
+                }
+            }
+            20u32
+        },
+        TRAP_INTUI_FREEREMEMBER => {
+            // FreeRemember(rememberKey=a0, reallyForget=d0)
+            let key_ptr = cpu.a[0u64]
+            let forget = cpu.d[0u64] != 0u32
+            if key_ptr != 0u32 {
+                let cur = bus.read32(key_ptr)
+                let lim = 0u32
+                while cur != 0u32 && lim < 1024u32 {
+                    let nxt = bus.read32(cur)
+                    let sz = bus.read32(cur + 4u32)
+                    let mem = bus.read32(cur + 8u32)
+                    if forget && mem != 0u32 && sz != 0u32 {
+                        mem_free_pub(mut bus, mem, sz)
+                    }
+                    mem_free_pub(mut bus, cur, 12u32)
+                    cur = nxt
+                    lim += 1u32
+                }
+                bus.write32(key_ptr, 0u32)
+            }
+            16u32
+        },
+        TRAP_INTUI_ENDREQUEST | TRAP_INTUI_SETWINPTR | TRAP_INTUI_FREEDRAWINFO | TRAP_INTUI_DISPOSEOBJ | TRAP_INTUI_SETGADATTRS | TRAP_INTUI_BEGINREFRESH | TRAP_INTUI_ENDREFRESH => { 8u32 },
         TRAP_INTUI_MAKESCREEN => {
             if cpu.a[0u64] != 0u32 && bus.bk.intui_screen == cpu.a[0u64] {
                 intui_show_screen(mut bus, cpu.a[0u64])
