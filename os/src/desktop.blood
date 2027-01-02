@@ -423,15 +423,29 @@ fn vec_i32_clone(v: Vec<i32>) -> Vec<i32> {
     out
 }
 
-fn parent_volume(volume: str) -> str {
-    let cut: i32 = -1i32
-    for i in 0u64..volume.len() {
-        if volume.byte(i) == 58u8 { cut = i.to_i32() }
+fn child_volume(parent: str, name: str) -> str {
+    if parent.ends_with(":") {
+        cat2(parent, name)
+    } else {
+        cat2(cat2(parent, "/"), name)
     }
-    if cut < 0i32 { return "" }
-    let after = cut + 1i32
+}
+
+fn parent_volume(volume: str) -> str {
+    let colon: i32 = -1i32
+    let last_slash: i32 = -1i32
+    for i in 0u64..volume.len() {
+        let c = volume.byte(i)
+        if c == 58u8 && colon < 0i32 { colon = i.to_i32() }
+        if c == 47u8 { last_slash = i.to_i32() }
+    }
+    if colon < 0i32 { return "" }
+    if last_slash > colon {
+        return volume[0u64..last_slash.to_u64()].clone()
+    }
+    let after = colon + 1i32
     if after.to_u64() >= volume.len() { return "" }
-    volume[0u64..(cut + 1i32).to_u64()].clone()
+    volume[0u64..after.to_u64()].clone()
 }
 
 fn clamp_icon_x(x: i32, fb_w: u64) -> i32 {
@@ -461,8 +475,10 @@ fn format_commas(n: u64) -> str {
 }
 
 fn vfs_has_volume(vfs: Vfs, volume: str) -> bool {
+    let is_root = volume.ends_with(":")
     for i in 0u64..vfs.entries.len() {
-        if vfs.entries[i].volume == volume { return true }
+        let ev = vfs.entries[i].volume
+        if ev == volume || (is_root && ev.starts_with(volume)) { return true }
     }
     false
 }
@@ -1238,10 +1254,13 @@ fn AmigaBos.close_window(mut os: AmigaBos, id: u32) {
 }
 
 pub fn AmigaBos.close_volume_windows(mut os: AmigaBos, volume: str) {
+    let is_root = volume.ends_with(":")
     let out: Vec<Window> = []
     let closed_active = false
     for i in 0u64..os.windows.len() {
-        if os.windows[i].kind == WIN_DRAWER && os.windows[i].volume == volume {
+        let wv = os.windows[i].volume
+        let hit = os.windows[i].kind == WIN_DRAWER && (wv == volume || (is_root && wv.starts_with(volume)))
+        if hit {
             if os.windows[i].id == os.active_win { closed_active = true }
         } else {
             out.push(clone_window(os.windows[i]))
@@ -1535,6 +1554,69 @@ fn split_vol_name(arg: str, default_vol: str) -> (str, str) {
     (default_vol.clone(), arg.clone())
 }
 
+fn strip_trailing_slashes(s: str) -> str {
+    let end = s.len()
+    while end > 0u64 && s.byte(end - 1u64) == 47u8 {
+        end -= 1u64
+    }
+    s[0u64..end].clone()
+}
+
+fn resolve_existing_volume(vfs: Vfs, cand: str) -> str {
+    let cand_lo = lower_str(cand)
+    for i in 0u64..vfs.entries.len() {
+        if lower_str(vfs.entries[i].volume) == cand_lo {
+            return vfs.entries[i].volume.clone()
+        }
+    }
+    for i in 0u64..vfs.entries.len() {
+        let e = vfs.entries[i]
+        if e.kind == ENTRY_DIR {
+            let cv = child_volume(e.volume, e.name)
+            if lower_str(cv) == cand_lo {
+                return cv
+            }
+        }
+    }
+    cand.clone()
+}
+
+fn resolve_shell_dir(vfs: Vfs, arg: str, cwd: str) -> str {
+    let t = trim_str(arg)
+    if t.len() == 0u64 { return cwd.clone() }
+    if t == "/" || t == ".." {
+        let p = parent_volume(cwd)
+        return if p.len() > 0u64 { p } else { cwd.clone() }
+    }
+    let (vol, rest) = split_vol_name(t, cwd)
+    let clean = strip_trailing_slashes(rest)
+    if clean.len() == 0u64 {
+        return vol
+    }
+    let cand = child_volume(vol, clean)
+    resolve_existing_volume(vfs, cand)
+}
+
+fn resolve_shell_file(vfs: Vfs, arg: str, cwd: str) -> (str, str) {
+    let (vol, name) = split_vol_name(arg, cwd)
+    let last_slash: i64 = -1i64
+    for i in 0u64..name.len() {
+        if name.byte(i) == 47u8 { last_slash = i.to_i64() }
+    }
+    if last_slash < 0i64 {
+        return (vol, name)
+    }
+    let k = last_slash.to_u64()
+    let dir = name[0u64..k].clone()
+    let base = name[k + 1u64..name.len()].clone()
+    let subvol = if dir.len() == 0u64 {
+        vol
+    } else {
+        resolve_existing_volume(vfs, child_volume(vol, dir))
+    }
+    (subvol, base)
+}
+
 pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
     let prompt = "1.${os.shell_cwd}> ${raw}"
     os.shell_println(prompt)
@@ -1611,13 +1693,11 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
         if rest.len() == 0u64 {
             os.shell_println(os.shell_cwd)
         } else {
-            let (vol, _) = split_vol_name(rest, os.shell_cwd)
-            os.shell_cwd = vol
+            os.shell_cwd = resolve_shell_dir(os.vfs, rest, os.shell_cwd)
         }
     } else if cmd == "dir" || cmd == "list" || cmd == "ls" {
         let target_vol = if rest.len() > 0u64 {
-            let (v, _) = split_vol_name(rest, os.shell_cwd)
-            v
+            resolve_shell_dir(os.vfs, rest, os.shell_cwd)
         } else {
             os.shell_cwd.clone()
         }
@@ -1662,33 +1742,26 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
         if rest.len() == 0u64 {
             os.shell_println("Usage: type [VOL:]filename")
         } else {
-            let (vol, name) = split_vol_name(rest, os.shell_cwd)
+            let (vol, name) = resolve_shell_file(os.vfs, rest, os.shell_cwd)
             let found = os.vfs.find(vol, name)
             if found is .None && vol == "DF0:" {
                 for i in 0u64..os.vfs.entries.len() {
                     let e = os.vfs.entries[i]
-                    if e.volume != "DF0:" { continue }
-                    let base = e.name.clone()
-                    let slash = 0u64
-                    let k = 0u64
-                    while k < e.name.len() {
-                        if e.name.byte(k) == 47u8 { slash = k + 1u64 }
-                        k += 1u64
-                    }
-                    if slash > 0u64 { base = e.name[slash..e.name.len()].clone() }
-                    if lower_str(base) == lower_str(name) {
+                    if !e.volume.starts_with("DF0:") || e.kind == ENTRY_DIR { continue }
+                    if lower_str(e.name) == lower_str(name) {
                         found = .Some(i)
                         break
                     }
                 }
             }
+            let disp = if vol.ends_with(":") { "${vol}${name}" } else { "${vol}/${name}" }
             match found {
                 .Some(idx) => {
                     let e = os.vfs.entries[idx]
                     if e.slug.starts_with("68k:") {
                         os.shell_println("${e.name} is a 68k hunk. Use: run ${e.name}")
                     } else if e.content.len() == 0u64 {
-                        os.shell_println("${vol}${name} is empty or binary")
+                        os.shell_println("${disp} is empty or binary")
                     } else {
                         let body = e.content.clone()
                         let ls = wrap_text(body, 52u64)
@@ -1697,7 +1770,7 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
                         }
                     }
                 },
-                .None => os.shell_println("Can't open ${vol}${name}"),
+                .None => os.shell_println("Can't open ${disp}"),
             }
         }
     } else if cmd == "copy" || cmd == "cp" {
@@ -1705,12 +1778,13 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
         if src_raw.len() == 0u64 || dst_raw.len() == 0u64 {
             os.shell_println("Usage: copy [VOL:]source [RAM:]dest")
         } else {
-            let (src_vol, src_name) = split_vol_name(src_raw, os.shell_cwd)
+            let (src_vol, src_name) = resolve_shell_file(os.vfs, src_raw, os.shell_cwd)
             let (_, dst_name) = split_vol_name(dst_raw, "RAM:")
+            let src_disp = if src_vol.ends_with(":") { "${src_vol}${src_name}" } else { "${src_vol}/${src_name}" }
             if os.vfs.copy_to_ram(src_vol, src_name, dst_name.clone()) {
-                os.shell_println("Copied ${src_vol}${src_name} to RAM:${dst_name}")
+                os.shell_println("Copied ${src_disp} to RAM:${dst_name}")
             } else {
-                os.shell_println("Can't open ${src_vol}${src_name}")
+                os.shell_println("Can't open ${src_disp}")
             }
         }
     } else if cmd == "echo" {
@@ -1766,17 +1840,29 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
             os.shell_println("Usage: run <game name|DF0:file> (see: dir Games:)")
         } else {
             let launched = false
-            let (vol, name) = split_vol_name(rest, os.shell_cwd)
-            if vol == "DF0:" && name.len() > 0u64 {
-                match os.vfs.find("DF0:", name) {
+            let (vol, name) = resolve_shell_file(os.vfs, rest, os.shell_cwd)
+            if vol.starts_with("DF0:") && name.len() > 0u64 {
+                let df0_found = os.vfs.find(vol, name)
+                if df0_found is .None && vol == "DF0:" {
+                    for i in 0u64..os.vfs.entries.len() {
+                        let e = os.vfs.entries[i]
+                        if e.volume.starts_with("DF0:") && e.kind == ENTRY_FILE && lower_str(e.name) == lower_str(name) {
+                            df0_found = .Some(i)
+                            break
+                        }
+                    }
+                }
+                match df0_found {
                     .Some(idx) => {
                         let e = os.vfs.entries[idx]
                         if e.slug.starts_with("68k:") {
-                            os.shell_println("LoadSeg DF0:${e.name}")
-                            os.actions.push(.LoadPath(e.slug[4..].clone()))
+                            let path = e.slug[4..].clone()
+                            os.shell_println("LoadSeg ${path}")
+                            os.actions.push(.LoadPath(path))
                             launched = true
                         } else {
-                            os.shell_println("DF0:${e.name} is not a 68k hunk")
+                            let disp = if e.volume.ends_with(":") { "${e.volume}${e.name}" } else { "${e.volume}/${e.name}" }
+                            os.shell_println("${disp} is not a 68k hunk")
                             launched = true
                         }
                     },
@@ -1796,12 +1882,24 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
                 }
             }
             if !launched {
-                match os.vfs.find("DF0:", rest) {
+                let (fvol, fname) = resolve_shell_file(os.vfs, rest, "DF0:")
+                let df0_found = os.vfs.find(fvol, fname)
+                if df0_found is .None && fvol == "DF0:" {
+                    for i in 0u64..os.vfs.entries.len() {
+                        let e = os.vfs.entries[i]
+                        if e.volume.starts_with("DF0:") && e.kind == ENTRY_FILE && lower_str(e.name) == lower_str(fname) {
+                            df0_found = .Some(i)
+                            break
+                        }
+                    }
+                }
+                match df0_found {
                     .Some(idx) => {
                         let e = os.vfs.entries[idx]
                         if e.slug.starts_with("68k:") {
-                            os.shell_println("LoadSeg DF0:${e.name}")
-                            os.actions.push(.LoadPath(e.slug[4..].clone()))
+                            let path = e.slug[4..].clone()
+                            os.shell_println("LoadSeg ${path}")
+                            os.actions.push(.LoadPath(path))
                             launched = true
                         }
                     },
@@ -1961,7 +2059,7 @@ fn AmigaBos.open_icon_target(mut os: AmigaBos, ic: DeskIcon) {
                 if e.kind == ENTRY_APP { os.launch_app(e.app_id) }
                 else if e.kind == ENTRY_FILE { os.open_text(e.name.clone(), e.slug.clone(), e.content.clone()) }
                 else if e.kind == ENTRY_DIR {
-                    os.open_drawer(cat2(ic.origin_vol, e.name), 92i32, 42i32, 390i32, 146i32)
+                    os.open_drawer(child_volume(ic.origin_vol, e.name), 92i32, 42i32, 390i32, 146i32)
                 }
             },
             .None => {},
@@ -1981,7 +2079,7 @@ fn AmigaBos.open_drawer_entry(mut os: AmigaBos, idx: u64) {
             os.open_text(e.name.clone(), e.slug.clone(), e.content.clone())
         }
     } else if e.kind == ENTRY_DIR {
-        let vol = if e.volume == "RAM:" { cat2("RAM:", e.name) } else { cat2(e.volume, e.name) }
+        let vol = child_volume(e.volume, e.name)
         os.open_drawer(vol, 92i32, 42i32, 390i32, 146i32)
     }
 }
@@ -4243,4 +4341,89 @@ test "amigabos WIN_A1200 renders 1:1 native 640x256, routes RMB, flips on zoom, 
         if a is .StopA1200 { saw_stop = true }
     }
     assert saw_stop
+}
+
+test "amigabos DF0 nested folders open cleanly as sub-drawers, walk parents, work in shell, and clear recursively" {
+    let os = AmigaBos.new()
+    os.skip_boot()
+    os.vfs.add_df0_file("OctaMED", true, "")
+    os.vfs.add_df0_dir("S")
+    os.vfs.add_df0_file("S/Startup-Sequence", false, "OctaMED\n")
+    os.vfs.add_df0_file("S/SubProg", true, "")
+    os.vfs.add_df0_dir("Fonts")
+    os.vfs.add_df0_file("Fonts/octamed", false, "fontdata")
+    os.vfs.add_df0_dir("Fonts/_bullet")
+    os.vfs.add_df0_file("Fonts/_bullet/x", false, "bullet-x\n")
+    os.refresh_desktop_icons()
+
+    // Root DF0: contains only top-level entries (OctaMED, S, Fonts)
+    assert os.drawer_count("DF0:") == 3i32
+    assert os.vfs.find("DF0:", "OctaMED") is .Some(_)
+    assert os.vfs.find("DF0:", "S") is .Some(_)
+    assert os.vfs.find("DF0:", "Fonts") is .Some(_)
+    assert os.vfs.find("DF0:", "Startup-Sequence") is .None
+    assert os.vfs.find("DF0:", "_bullet") is .None
+    assert os.vfs.find("DF0:", "x") is .None
+
+    // Nested volumes hold only their direct children
+    assert os.drawer_count("DF0:S") == 2i32
+    assert os.drawer_count("DF0:Fonts") == 2i32
+    assert os.drawer_count("DF0:Fonts/_bullet") == 1i32
+
+    // Opening S from DF0: opens DF0:S; opening Fonts -> _bullet opens DF0:Fonts/_bullet
+    os.open_drawer("DF0:", 84i32, 34i32, 390i32, 146i32)
+    let .Some(s_idx) = os.vfs.find("DF0:", "S") else { assert false; return }
+    os.open_drawer_entry(s_idx)
+    assert os.windows[os.window_index(os.active_win).to_u64()].volume == "DF0:S"
+
+    let .Some(sub_idx) = os.vfs.find("DF0:S", "SubProg") else { assert false; return }
+    os.open_drawer_entry(sub_idx)
+    let sub_acts = os.take_actions()
+    assert actions_have_load(sub_acts.view_of(), "DF0:S/SubProg")
+
+    let .Some(fonts_idx) = os.vfs.find("DF0:", "Fonts") else { assert false; return }
+    os.open_drawer_entry(fonts_idx)
+    assert os.windows[os.window_index(os.active_win).to_u64()].volume == "DF0:Fonts"
+
+    let .Some(bullet_idx) = os.vfs.find("DF0:Fonts", "_bullet") else { assert false; return }
+    os.open_drawer_entry(bullet_idx)
+    assert os.windows[os.window_index(os.active_win).to_u64()].volume == "DF0:Fonts/_bullet"
+
+    // Open Parent walks cleanly back up: DF0:Fonts/_bullet -> DF0:Fonts -> DF0: -> Workbench
+    os.menu_open_parent()
+    assert os.windows[os.window_index(os.active_win).to_u64()].volume == "DF0:Fonts"
+    os.menu_open_parent()
+    assert os.windows[os.window_index(os.active_win).to_u64()].volume == "DF0:"
+    os.menu_open_parent()
+    assert os.active_win == 0u32
+
+    // AmigaShell supports nested DF0 paths, dir/list/cd, fallback basename type, and nested run
+    os.open_shell(86i32, 84i32)
+    os.exec_shell_cmd("dir DF0:S")
+    assert shell_lines_contain(os, "Directory of DF0:S")
+    assert shell_lines_contain(os, "Startup-Sequence")
+    os.exec_shell_cmd("list df0:fonts/_bullet")
+    assert shell_lines_contain(os, "Directory \"DF0:Fonts/_bullet\"")
+    os.exec_shell_cmd("type DF0:S/Startup-Sequence")
+    assert shell_lines_contain(os, "OctaMED")
+    os.exec_shell_cmd("clear")
+    os.exec_shell_cmd("type DF0:Startup-Sequence")
+    assert shell_lines_contain(os, "OctaMED")
+    os.exec_shell_cmd("cd DF0:Fonts")
+    assert os.shell_cwd == "DF0:Fonts"
+    os.exec_shell_cmd("cd _bullet")
+    assert os.shell_cwd == "DF0:Fonts/_bullet"
+    os.exec_shell_cmd("type x")
+    assert shell_lines_contain(os, "bullet-x")
+    os.exec_shell_cmd("cd /")
+    assert os.shell_cwd == "DF0:Fonts"
+    os.exec_shell_cmd("run DF0:S/SubProg")
+    let run_acts = os.take_actions()
+    assert actions_have_load(run_acts.view_of(), "DF0:S/SubProg")
+
+    // clear_volume("DF0:") removes root AND all nested DF0: entries
+    os.vfs.clear_volume("DF0:")
+    for i in 0u64..os.vfs.entries.len() {
+        assert !os.vfs.entries[i].volume.starts_with("DF0:")
+    }
 }

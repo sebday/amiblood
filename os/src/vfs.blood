@@ -190,9 +190,12 @@ pub fn Vfs.add_post(mut vfs: Vfs, title: str, slug: str, body: str) {
 }
 
 pub fn Vfs.clear_volume(mut vfs: Vfs, volume: str) {
+    let is_root = volume.ends_with(":")
     let kept: Vec<VfsEntry> = []
     for i in 0u64..vfs.entries.len() {
-        if vfs.entries[i].volume != volume {
+        let ev = vfs.entries[i].volume
+        let drop = ev == volume || (is_root && ev.starts_with(volume))
+        if !drop {
             kept.push(VfsEntry {
                 volume: vfs.entries[i].volume.clone(),
                 name: vfs.entries[i].name.clone(),
@@ -209,11 +212,28 @@ pub fn Vfs.clear_volume(mut vfs: Vfs, volume: str) {
     vfs.entries = move kept
 }
 
+fn split_df0_path(full: str) -> (str, str) {
+    let last_slash: i64 = -1i64
+    for i in 0u64..full.len() {
+        if full.byte(i) == 47u8 {
+            last_slash = i.to_i64()
+        }
+    }
+    if last_slash < 0i64 {
+        return ("DF0:", full.clone())
+    }
+    let k = last_slash.to_u64()
+    let dir = full[0u64..k].clone()
+    let base = full[k + 1u64..full.len()].clone()
+    ("DF0:${dir}", base)
+}
+
 pub fn Vfs.add_df0_file(mut vfs: Vfs, name: str, hunk: bool, content: str) {
+    let (volume, base) = split_df0_path(name)
     let slug = if hunk { "68k:DF0:${name}" } else { "" }
     vfs.entries.push(VfsEntry {
-        volume: "DF0:",
-        name: name.clone(),
+        volume,
+        name: base,
         kind: ENTRY_FILE,
         icon: ICON_DOC,
         app_id: APP_NONE,
@@ -223,9 +243,10 @@ pub fn Vfs.add_df0_file(mut vfs: Vfs, name: str, hunk: bool, content: str) {
 }
 
 pub fn Vfs.add_df0_dir(mut vfs: Vfs, name: str) {
+    let (volume, base) = split_df0_path(name)
     vfs.entries.push(VfsEntry {
-        volume: "DF0:",
-        name: name.clone(),
+        volume,
+        name: base,
         kind: ENTRY_DIR,
         icon: ICON_DRAWER,
         app_id: APP_NONE,
