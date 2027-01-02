@@ -154,6 +154,11 @@ pub struct Custom {
     pub dsklen: u16
     pub dsksync: u16
 
+    // Serial port (Paula SERPER / SERDAT / SERDATR)
+    pub serper: u16
+    pub serdat: u16
+    pub ser_tx_cycles: u32
+
     // Mouse / Joystick counters
     pub mouse_x: u8
     pub mouse_y: u8
@@ -373,6 +378,9 @@ pub fn Custom.new() -> Custom {
         dskpt: 0u32,
         dsklen: 0u16,
         dsksync: 0x4489u16,
+        serper: 0u16,
+        serdat: 0u16,
+        ser_tx_cycles: 0u32,
         mouse_x: 0u8,
         mouse_y: 0u8,
         joy1_state: 0u16,
@@ -529,7 +537,10 @@ pub fn Custom.read16(c: Custom, reg: u16) -> u16 {
             if c.potgor_rmb { v = v & 0xFBFFu16 }
             v
         },
-        0x018u16 => 0x3800u16, // SERDATR: TBE + TSRE ready
+        0x018u16 => {
+            // SERDATR: bit 13 = TBE, bit 12 = TSRE, bit 11 = RXD (idle high)
+            if c.ser_tx_cycles > 0u32 { 0x0800u16 } else { 0x3800u16 }
+        },
         0x01Au16 => 0u16,      // DSKBYTR
         0x01Cu16 => c.intena,
         0x01Eu16 => c.intreq,
@@ -635,6 +646,17 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
             c.hpos = (val & 0xFFu16).to_u32()
         },
         0x02Eu16 => { c.copcon = val },
+        0x030u16 => {
+            // SERDAT: non-zero write (data + stop bit) shifts out a frame and asserts INT_TBE when empty.
+            c.serdat = val
+            if val != 0u16 {
+                let rate = (c.serper & 0x7FFFu16).to_u32() + 1u32
+                let bits = if (c.serper & 0x8000u16) != 0u16 { 11u32 } else { 10u32 }
+                let cyc = rate * 2u32 * bits
+                c.ser_tx_cycles = if cyc < 64u32 { 64u32 } else if cyc > 32000u32 { 32000u32 } else { cyc }
+            }
+        },
+        0x032u16 => { c.serper = val },
         0x040u16 => { c.bltcon0 = val },
         0x042u16 => { c.bltcon1 = val },
         0x044u16 => { c.bltafwm = val },
@@ -788,6 +810,19 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
         0x108u16 => { c.bpl1mod = (val & 0xFFFEu16).to_i16() },
         0x10Au16 => { c.bpl2mod = (val & 0xFFFEu16).to_i16() },
         _ => {},
+    }
+}
+
+// Advance Paula serial transmit timer and assert INT_TBE when the shift completes.
+pub fn Custom.tick_serial(mut c: Custom, cpu_cycles: u32) {
+    if c.ser_tx_cycles == 0u32 {
+        return
+    }
+    if cpu_cycles >= c.ser_tx_cycles {
+        c.ser_tx_cycles = 0u32
+        c.intreq = c.intreq | INT_TBE
+    } else {
+        c.ser_tx_cycles = c.ser_tx_cycles - cpu_cycles
     }
 }
 

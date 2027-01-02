@@ -1587,3 +1587,39 @@ test "unaligned AGA FMODE=3 DDFSTRT applies Lisa shifter phase offset to BPLCON1
     assert pf_scroll_px(0xAA88u16, false, 0x000Fu16, false, beam_48) == 17i32
     assert pf_scroll_px(0xAAEEu16, false, 0x000Fu16, false, beam_48) == 29i32
 }
+
+test "SERDAT write clears TBE/TSRE until transmit completes and raises one-shot INT_TBE" {
+    let bus = custom_bus()
+    // Idle state: TBE (0x2000) + TSRE (0x1000) + RXD (0x0800) set, no INT_TBE pending.
+    assert bus.read16(0xDFF018u32) == 0x3800u16
+    assert (bus.custom.intreq & INT_TBE) == 0u16
+
+    // Configure 9600 baud (SERPER=368 -> 369*2*10 = 7380 chip cycles) and transmit 'A' with stop bit.
+    bus.write16(0xDFF032u32, 368u16)
+    bus.write16(0xDFF030u32, 0x0141u16)
+    // While shifting, TBE and TSRE clear while RXD stays high, and INT_TBE is not yet asserted.
+    assert bus.read16(0xDFF018u32) == 0x0800u16
+    assert (bus.custom.intreq & INT_TBE) == 0u16
+
+    // Halfway through transmission, still busy.
+    bus.tick_cycles(3000u32)
+    assert bus.read16(0xDFF018u32) == 0x0800u16
+    assert (bus.custom.intreq & INT_TBE) == 0u16
+
+    // Completing transmission restores TBE+TSRE and latches INT_TBE (Level 1).
+    bus.tick_cycles(5000u32)
+    assert bus.read16(0xDFF018u32) == 0x3800u16
+    assert (bus.custom.intreq & INT_TBE) == INT_TBE
+
+    // Clearing INT_TBE must NOT re-trigger until another SERDAT write occurs.
+    bus.write16(0xDFF09Cu32, INT_TBE)
+    assert (bus.custom.intreq & INT_TBE) == 0u16
+    bus.tick_cycles(10000u32)
+    assert (bus.custom.intreq & INT_TBE) == 0u16
+
+    // Writing 0x0000 (no stop bit) does not start a transmission.
+    bus.write16(0xDFF030u32, 0x0000u16)
+    assert bus.read16(0xDFF018u32) == 0x3800u16
+    bus.tick_cycles(10000u32)
+    assert (bus.custom.intreq & INT_TBE) == 0u16
+}
