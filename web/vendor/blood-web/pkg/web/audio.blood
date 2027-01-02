@@ -43,6 +43,14 @@ pub fn AudioBuf.new() -> AudioBuf {
     }
 }
 
+pub fn AudioBuf.with_data_capacity(cap: u64) -> AudioBuf {
+    AudioBuf {
+        ops: std.bytes.Bytes.with_capacity(64u64),
+        data: std.bytes.Bytes.with_capacity(cap),
+        count: 0u32,
+    }
+}
+
 pub fn AudioBuf.clear(mut b: AudioBuf) {
     b.ops.clear()
     b.data.clear()
@@ -119,6 +127,24 @@ pub fn AudioBuf.load_pcm_f32(mut b: AudioBuf, id: u32, sample_rate: u32, channel
     aud_var(mut b, sample_rate)
     aud_var(mut b, channels.to_u32())
     aud_var(mut b, samples.len().to_u32())
+    aud_var(mut b, off)
+    b.count += 1u32
+}
+
+/// Interleaved `i16` PCM samples converted directly to `f32` in `[-1, 1]` without an intermediate Vec.
+pub fn AudioBuf.load_pcm_i16(mut b: AudioBuf, id: u32, sample_rate: u32, channels: u16, samples: [i16]) {
+    let off = b.data.len().to_u32()
+    let i = 0u64
+    let n = samples.len()
+    while i < n {
+        b.data.push_u32_le(std.f32.to_bits(samples[i].to_f32() * 0.000030517578125f32))
+        i += 1u64
+    }
+    b.ops.push_byte(AUD_OP_LOAD_PCM)
+    aud_var(mut b, id)
+    aud_var(mut b, sample_rate)
+    aud_var(mut b, channels.to_u32())
+    aud_var(mut b, n.to_u32())
     aud_var(mut b, off)
     b.count += 1u32
 }

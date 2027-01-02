@@ -71,6 +71,14 @@ pub fn GpuBuf.new() -> GpuBuf {
     }
 }
 
+pub fn GpuBuf.with_data_capacity(cap: u64) -> GpuBuf {
+    GpuBuf {
+        ops: std.bytes.Bytes.with_capacity(128u64),
+        data: std.bytes.Bytes.with_capacity(cap),
+        count: 0u32,
+    }
+}
+
 pub fn GpuBuf.clear(mut b: GpuBuf) {
     b.ops.clear()
     b.data.clear()
@@ -181,12 +189,43 @@ pub fn GpuBuf.update_buffer(mut b: GpuBuf, id: u32, offset: u32, bytes: [u8]) {
     b.count += 1u32
 }
 
+priv fn GpuBuf.push_argb_u32_as_rgba_ref(mut b: GpuBuf, fb: [u32], w: u32, h: u32) {
+    let off = b.data.len().to_u32()
+    let total = w.to_u64() * h.to_u64()
+    let fb_n = if total < fb.len() { total } else { fb.len() }
+    let i = 0u64
+    while i < fb_n {
+        let px = fb[i]
+        // ARGB 0xAARRGGBB -> little-endian RGBA bytes [R, G, B, 0xFF] in one u32 store.
+        let rgba = 0xFF000000u32 | ((px & 0xFFu32) << 16u32) | (px & 0xFF00u32) | ((px >> 16u32) & 0xFFu32)
+        b.data.push_u32_le(rgba)
+        i += 1u64
+    }
+    while i < total {
+        b.data.push_u32_le(0xFF000000u32)
+        i += 1u64
+    }
+    b.push_var(off)
+    b.push_var((total * 4u64).to_u32())
+}
+
 pub fn GpuBuf.create_texture_rgba(mut b: GpuBuf, id: u32, w: u32, h: u32, rgba: [u8], linear: bool, repeat: bool) {
     b.ops.push_byte(GPU_OP_CREATE_TEXTURE_RGBA)
     b.push_var(id)
     b.push_var(w)
     b.push_var(h)
     b.push_bytes_ref(rgba)
+    b.ops.push_byte(if linear { 1u8 } else { 0u8 })
+    b.ops.push_byte(if repeat { 1u8 } else { 0u8 })
+    b.count += 1u32
+}
+
+pub fn GpuBuf.create_texture_argb_u32(mut b: GpuBuf, id: u32, w: u32, h: u32, fb: [u32], linear: bool, repeat: bool) {
+    b.ops.push_byte(GPU_OP_CREATE_TEXTURE_RGBA)
+    b.push_var(id)
+    b.push_var(w)
+    b.push_var(h)
+    b.push_argb_u32_as_rgba_ref(fb, w, h)
     b.ops.push_byte(if linear { 1u8 } else { 0u8 })
     b.ops.push_byte(if repeat { 1u8 } else { 0u8 })
     b.count += 1u32
@@ -211,6 +250,15 @@ pub fn GpuBuf.update_texture_rgba(mut b: GpuBuf, id: u32, w: u32, h: u32, rgba: 
     b.push_var(w)
     b.push_var(h)
     b.push_bytes_ref(rgba)
+    b.count += 1u32
+}
+
+pub fn GpuBuf.update_texture_argb_u32(mut b: GpuBuf, id: u32, w: u32, h: u32, fb: [u32]) {
+    b.ops.push_byte(GPU_OP_UPDATE_TEXTURE_RGBA)
+    b.push_var(id)
+    b.push_var(w)
+    b.push_var(h)
+    b.push_argb_u32_as_rgba_ref(fb, w, h)
     b.count += 1u32
 }
 
