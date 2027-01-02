@@ -824,3 +824,47 @@ test "Bloodstart Supervisor from user mode returns on the user stack" {
     assert m.cpu.pc == 0x00023200u32 || m.cpu.pc == 0x00023202u32
     assert m.cpu.a[7u64] == 0x00006004u32
 }
+
+test "Bloodstart cold boot enables CIA-A SP keyboard IRQ for Level-2 ISRs" {
+    let m = kick_boot()
+    assert (m.bus.cia_a.icr_mask & 0x08u8) != 0u8
+    assert (m.bus.custom.intena & INT_PORTS) != 0u16
+
+    // Install a bare-metal Level-2 ($68) ISR that reads CIA-A ICR ($BFED01) and
+    // SDR ($BFEC01), decodes the raw keycode, writes it to `out_key`, clears
+    // INT_PORTS in INTREQ, and RTEs — just like Pinball Dreams / Fantasies / Lemmings.
+    let isr = 0x00023400u32
+    let out_key = 0x00023480u32
+    let loop_pc = 0x00023490u32
+    m.bus.write8(out_key, 0xFFu8)
+    // move.b $00BFED01,d0      ; 1039 00BF ED01
+    m.bus.write16(isr, 0x1039u16)
+    m.bus.write32(isr + 2u32, 0x00BFED01u32)
+    // move.b $00BFEC01,d0      ; 1039 00BF EC01
+    m.bus.write16(isr + 6u32, 0x1039u16)
+    m.bus.write32(isr + 8u32, 0x00BFEC01u32)
+    // not.b d0                 ; 4600
+    m.bus.write16(isr + 12u32, 0x4600u16)
+    // ror.b #1,d0              ; E218
+    m.bus.write16(isr + 14u32, 0xE218u16)
+    // move.b d0,out_key        ; 13C0 out_key
+    m.bus.write16(isr + 16u32, 0x13C0u16)
+    m.bus.write32(isr + 18u32, out_key)
+    // move.w #$0008,$00DFF09C  ; 33FC 0008 00DF F09C
+    m.bus.write16(isr + 22u32, 0x33FCu16)
+    m.bus.write16(isr + 24u32, 0x0008u16)
+    m.bus.write32(isr + 26u32, 0x00DFF09Cu32)
+    // rte                      ; 4E73
+    m.bus.write16(isr + 30u32, 0x4E73u16)
+
+    // bra.s *                  ; 60FE
+    m.bus.write16(loop_pc, 0x60FEu16)
+    m.bus.write32(0x00000068u32, isr)
+    m.cpu.a[7u64] = 0x00007FF0u32
+    m.cpu.pc = loop_pc
+    m.cpu.sr = 0x2000u16
+
+    m.push_key(0x60u8) // Left Shift
+    m.run_frames(2u64)
+    assert m.bus.read8(out_key) == 0x60u8
+}
