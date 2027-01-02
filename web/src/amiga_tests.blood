@@ -172,6 +172,16 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert found_enigma
     assert found_woc
     assert found_242
+    let demo_names: Vec<str> = []
+    for i in 0u64..os.vfs.entries.len() {
+        if os.vfs.entries[i].volume == "Demos:" {
+            demo_names.push(os.vfs.entries[i].name.clone())
+        }
+    }
+    assert demo_names.len() == 14u64
+    assert demo_names[0u64] == "242"
+    assert demo_names[1u64] == "Arte"
+    assert demo_names[13u64] == "World of Commodore"
     assert disk_file(0u8) == "octamed.adf"
     assert disk_file2(0u8) == "octamed-jungle.adf"
     assert disk_file3(0u8) == "octamed-jungle-2.adf"

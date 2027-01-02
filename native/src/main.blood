@@ -798,7 +798,24 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     for i in demos_end..games.len() {
         os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
     }
+    let demo_idxs = Vec.new<u64>()
     for i in desktop_count..demos_end {
+        demo_idxs.push(i)
+    }
+    let a_i = 1u64
+    while a_i < demo_idxs.len() {
+        let key = demo_idxs[a_i]
+        let key_lo = str_lower_ascii(games[key].title.clone())
+        let b_i = a_i
+        while b_i > 0u64 && str_lower_ascii(games[demo_idxs[b_i - 1u64]].title.clone()) > key_lo {
+            demo_idxs[b_i] = demo_idxs[b_i - 1u64]
+            b_i -= 1u64
+        }
+        demo_idxs[b_i] = key
+        a_i += 1u64
+    }
+    for k in 0u64..demo_idxs.len() {
+        let i = demo_idxs[k]
         os.vfs.entries.push(amigabos.VfsEntry {
             volume: "Demos:",
             name: games[i].title.clone(),
