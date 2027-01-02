@@ -17,4 +17,4 @@ rm -rf dist
 ./.build/amiblood-site .
 mkdir -p dist/disks
 cp -a disks/*.adf dist/disks/
-python3 tools/cachebust_runtime.py
+./tools/cachebust_runtime.sh
