@@ -522,10 +522,7 @@ test "Hardware Sprite 0 lock recovers from RMB drag and reaches bottom edge" {
     on(mut s, .PtrMove(0.50f32, 0.95f32), mut cmds)
     let step = 0u32
     while step < 12u32 {
-        let cx = c.spr0_x + c.spr0_w / 2i32
-        let cy = c.spr0_y + c.spr0_h / 2i32
-        let cdx = mouse_chunk_spr((s.mx - cx) / 2i32)
-        let cdy = mouse_chunk_spr(s.my - cy)
+        let (cdx, cdy) = spr0_steer_delta(mut s, c)
         c.spr0_x = c.spr0_x + cdx * 2i32
         c.spr0_y = c.spr0_y + cdy
         update_spr0_tracker(mut s, c, false, cdx, cdy, false)
@@ -543,10 +540,7 @@ test "Hardware Sprite 0 lock recovers from RMB drag and reaches bottom edge" {
     // After RMB release, closed-loop lock immediately brings spr0 back to s.my (≈ 40)
     step = 0u32
     while step < 12u32 {
-        let cx = c.spr0_x + c.spr0_w / 2i32
-        let cy = c.spr0_y + c.spr0_h / 2i32
-        let cdx = mouse_chunk_spr((s.mx - cx) / 2i32)
-        let cdy = mouse_chunk_spr(s.my - cy)
+        let (cdx, cdy) = spr0_steer_delta(mut s, c)
         c.spr0_x = c.spr0_x + cdx * 2i32
         c.spr0_y = c.spr0_y + cdy
         update_spr0_tracker(mut s, c, false, cdx, cdy, false)
@@ -554,4 +548,242 @@ test "Hardware Sprite 0 lock recovers from RMB drag and reaches bottom edge" {
     }
     let cy_top = c.spr0_y + c.spr0_h / 2i32
     assert cy_top >= 36i32 && cy_top <= 45i32
+}
+
+test "Hardware Sprite 0 lock converges deadbeat with 1-frame VBlank delay (The Settlers)" {
+    let s = init(Props { posts: [], about: "About Seb" })
+    s.shader_id = amigabos.SHADER_SHARP
+    s.mode = MODE_KICK
+    s.fb_w = 640u32
+    s.fb_h = 273u32
+    let cmds = web.Cmds.new<Msg>()
+
+    let c = amiga_core.Custom.new()
+    c.spr0_valid = true
+    c.spr0_w = 32i32
+    c.spr0_h = 16i32
+    c.spr0_x = 118i32
+    c.spr0_y = 96i32
+    update_spr0_tracker(mut s, c, false, 0i32, 0i32, false)
+
+    // 1-frame pipeline delay buffer (Settlers reads JOY0DAT in VBlank, Denise draws next frame)
+    let pipe_dx = 0i32
+    let pipe_dy = 0i32
+
+    // Enter canvas at mid-screen, then drag continuously for 3 frames to engage lock.
+    on(mut s, .PtrMove(0.50f32, 0.50f32), mut cmds)
+    let li = 0u32
+    while li < 3u32 {
+        on(mut s, .PtrMove(0.50f32 + (li + 1u32).to_f32() * 0.02f32, 0.50f32 + (li + 1u32).to_f32() * 0.02f32), mut cmds)
+        let cdx = mouse_chunk_spr(s.pending_dx / 2i32)
+        s.pending_dx = s.pending_dx - cdx * 2i32
+        let cdy = mouse_chunk_spr(s.pending_dy)
+        s.pending_dy = s.pending_dy - cdy
+        // Previous frame's JOY0DAT lands now; current frame's queues for next frame
+        c.spr0_x = c.spr0_x + pipe_dx * 2i32
+        c.spr0_y = c.spr0_y + pipe_dy
+        pipe_dx = cdx
+        pipe_dy = cdy
+        update_spr0_tracker(mut s, c, false, cdx, cdy, false)
+        li = li + 1u32
+    }
+    assert s.spr0_lock && s.spr0_x_lores
+
+    // Hold target fixed at (0.75, 0.85) -> (480, 232) and run 24 frames with 1-frame lag.
+    // Must converge smoothly with ZERO oscillation or overshoot!
+    on(mut s, .PtrMove(0.75f32, 0.85f32), mut cmds)
+    let target_x = s.mx
+    let target_y = s.my
+    let f = 0u32
+    while f < 24u32 {
+        let (cdx, cdy) = spr0_steer_delta(mut s, c)
+        c.spr0_x = c.spr0_x + pipe_dx * 2i32
+        c.spr0_y = c.spr0_y + pipe_dy
+        pipe_dx = cdx
+        pipe_dy = cdy
+        update_spr0_tracker(mut s, c, false, cdx, cdy, false)
+        let cx = c.spr0_x + c.spr0_w / 2i32
+        let cy = c.spr0_y + c.spr0_h / 2i32
+        // Never overshoot past target!
+        assert cx <= target_x + 2i32
+        assert cy <= target_y + 2i32
+        if f >= 10u32 {
+            // Completely settled and rock-steady (zero jitter)
+            assert abs_i32(cx - target_x) <= 1i32
+            assert cy == target_y
+            assert cdx == 0i32 && cdy == 0i32
+        }
+        f = f + 1u32
+    }
+    assert s.spr0_x_lores
+}
+
+test "Hardware Sprite 0 lock handles 2-frame latency and wall-clamp expiry cleanly" {
+    let s = init(Props { posts: [], about: "About Seb" })
+    s.shader_id = amigabos.SHADER_SHARP
+    s.mode = MODE_KICK
+    s.fb_w = 640u32
+    s.fb_h = 273u32
+    s.ptr_synced = true
+    s.spr0_lock = true
+    s.spr0_x_lores = true
+    let cmds = web.Cmds.new<Msg>()
+
+    let c = amiga_core.Custom.new()
+    c.spr0_valid = true
+    c.spr0_w = 32i32
+    c.spr0_h = 16i32
+    c.spr0_x = 200i32
+    c.spr0_y = 200i32
+    update_spr0_tracker(mut s, c, false, 0i32, 0i32, false)
+
+    // 2-frame pipeline delay + bottom clamp at y=250 (center 258)
+    let p0x = 0i32; let p1x = 0i32
+    let p0y = 0i32; let p1y = 0i32
+    on(mut s, .PtrMove(0.50f32, 0.99f32), mut cmds) // my = 270 > wall 258
+    let f = 0u32
+    while f < 16u32 {
+        let (cdx, cdy) = spr0_steer_delta(mut s, c)
+        c.spr0_x = c.spr0_x + p0x * 2i32
+        let ny = c.spr0_y + p0y
+        c.spr0_y = if ny > 250i32 { 250i32 } else { ny }
+        p0x = p1x; p1x = cdx
+        p0y = p1y; p1y = cdy
+        update_spr0_tracker(mut s, c, false, cdx, cdy, false)
+        f = f + 1u32
+    }
+    assert c.spr0_y == 250i32
+
+    // Move back up away from wall to my ≈ 120: stale clamped delta must NOT cause permanent offset
+    on(mut s, .PtrMove(0.50f32, 0.44f32), mut cmds)
+    let target_y = s.my
+    f = 0u32
+    while f < 20u32 {
+        let (cdx, cdy) = spr0_steer_delta(mut s, c)
+        c.spr0_x = c.spr0_x + p0x * 2i32
+        c.spr0_y = c.spr0_y + p0y
+        p0x = p1x; p1x = cdx
+        p0y = p1y; p1y = cdy
+        update_spr0_tracker(mut s, c, false, cdx, cdy, false)
+        f = f + 1u32
+    }
+    let cy = c.spr0_y + c.spr0_h / 2i32
+    assert cy == target_y
+    assert s.spr0_x_lores
+}
+
+test "Web Sprite 0 lock tracks real Settlers demo smoothly with zero oscillation" {
+    provide { std.sys.Host } {
+        if !std.sys.Fs.exists("../disks/settlers-demo.adf")? {
+            return
+        }
+        let emu = amiga_core.Amiga.new_bloodstart()
+        let bytes = std.sys.Fs.read("../disks/settlers-demo.adf")?
+        assert emu.insert_adf(0u64, move bytes, false)
+        emu.reset()
+        emu.run_frames(1200u64)
+        assert emu.bus.custom.spr0_valid
+
+        let s = init(Props { posts: [], about: "About Seb" })
+        s.shader_id = amigabos.SHADER_SHARP
+        s.mode = MODE_KICK
+        s.fb_w = 640u32
+        s.fb_h = emu.bus.custom.fb_h.to_u32()
+        let cmds = web.Cmds.new<Msg>()
+
+        // Enter canvas and drag gently for 6 frames so Settlers wakes and web engages spr0_lock
+        on(mut s, .PtrMove(0.45f32, 0.45f32), mut cmds)
+        let f = 0u32
+        while f < 8u32 {
+            if f < 6u32 {
+                let t = (f + 1u32).to_f32()
+                on(mut s, .PtrMove(0.45f32 + t * 0.015f32, 0.45f32 + t * 0.015f32), mut cmds)
+            }
+            let hires = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
+            let (cdx, cdy) = if s.spr0_lock && emu.bus.custom.spr0_valid && s.ptr_synced {
+                spr0_steer_delta(mut s, emu.bus.custom)
+            } else {
+                let dx = mouse_chunk_spr(s.pending_dx / 2i32)
+                s.pending_dx = s.pending_dx - dx * 2i32
+                let dy = mouse_chunk_spr(s.pending_dy)
+                s.pending_dy = s.pending_dy - dy
+                (dx, dy)
+            }
+            emu.set_mouse(cdx, cdy, false, false)
+            emu.run_frame()
+            update_spr0_tracker(mut s, emu.bus.custom, hires, cdx, cdy, false)
+            f = f + 1u32
+        }
+        assert s.spr0_lock && s.spr0_x_lores
+
+        // Target 1: hold still at (0.60, 0.55) for 25 frames — must converge and stay rock-steady (0 jitter)
+        on(mut s, .PtrMove(0.60f32, 0.55f32), mut cmds)
+        let tx1 = s.mx
+        let ty1 = s.my
+        f = 0u32
+        while f < 25u32 {
+            let hires = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
+            let (cdx, cdy) = spr0_steer_delta(mut s, emu.bus.custom)
+            emu.set_mouse(cdx, cdy, false, false)
+            emu.run_frame()
+            update_spr0_tracker(mut s, emu.bus.custom, hires, cdx, cdy, false)
+            if f >= 12u32 {
+                let cx = emu.bus.custom.spr0_x + emu.bus.custom.spr0_w / 2i32
+                let cy = emu.bus.custom.spr0_y + emu.bus.custom.spr0_h / 2i32
+                assert abs_i32(cx - tx1) <= 2i32
+                assert abs_i32(cy - ty1) <= 1i32
+                assert cdx == 0i32 && cdy == 0i32
+            }
+            f = f + 1u32
+        }
+
+        // Target 2: move to bottom toolbar (0.50, 0.90) — must reach smoothly with zero oscillation
+        on(mut s, .PtrMove(0.50f32, 0.90f32), mut cmds)
+        let tx2 = s.mx
+        let ty2 = s.my
+        f = 0u32
+        while f < 20u32 {
+            let hires = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
+            let (cdx, cdy) = spr0_steer_delta(mut s, emu.bus.custom)
+            emu.set_mouse(cdx, cdy, false, false)
+            emu.run_frame()
+            update_spr0_tracker(mut s, emu.bus.custom, hires, cdx, cdy, false)
+            if f >= 10u32 {
+                let cx = emu.bus.custom.spr0_x + emu.bus.custom.spr0_w / 2i32
+                let cy = emu.bus.custom.spr0_y + emu.bus.custom.spr0_h / 2i32
+                assert abs_i32(cx - tx2) <= 2i32
+                assert abs_i32(cy - ty2) <= 1i32
+                assert cdx == 0i32 && cdy == 0i32
+            }
+            f = f + 1u32
+        }
+
+        // RMB drag + release, then move to upper-left (0.25, 0.25): must re-sync cleanly with zero oscillation
+        on(mut s, .PtrDown(0.50f32, 0.90f32, 2u8), mut cmds)
+        on(mut s, .PtrMove(0.25f32, 0.25f32), mut cmds)
+        let hires_rmb = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
+        emu.set_mouse(-20i32, -30i32, false, true)
+        emu.run_frame()
+        update_spr0_tracker(mut s, emu.bus.custom, hires_rmb, -20i32, -30i32, true)
+        on(mut s, .PtrUp(2u8), mut cmds)
+        let tx3 = s.mx
+        let ty3 = s.my
+        f = 0u32
+        while f < 24u32 {
+            let hires = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
+            let (cdx, cdy) = spr0_steer_delta(mut s, emu.bus.custom)
+            emu.set_mouse(cdx, cdy, false, false)
+            emu.run_frame()
+            update_spr0_tracker(mut s, emu.bus.custom, hires, cdx, cdy, false)
+            if f >= 14u32 {
+                let cx = emu.bus.custom.spr0_x + emu.bus.custom.spr0_w / 2i32
+                let cy = emu.bus.custom.spr0_y + emu.bus.custom.spr0_h / 2i32
+                assert abs_i32(cx - tx3) <= 2i32
+                assert abs_i32(cy - ty3) <= 1i32
+                assert cdx == 0i32 && cdy == 0i32
+            }
+            f = f + 1u32
+        }
+        assert s.spr0_x_lores
+    }
 }

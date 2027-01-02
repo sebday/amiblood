@@ -104,6 +104,15 @@ pub struct State {
     pub spr0_sent_dy: i32 = 0i32
     pub spr0_hits: u8 = 0u8
     pub spr0_stall: u8 = 0u8
+    pub spr0_qx0: i32 = 0i32
+    pub spr0_qx1: i32 = 0i32
+    pub spr0_qx2: i32 = 0i32
+    pub spr0_qy0: i32 = 0i32
+    pub spr0_qy1: i32 = 0i32
+    pub spr0_qy2: i32 = 0i32
+    pub spr0_cal_cdx: i32 = 0i32
+    pub spr0_cal_dsx: i32 = 0i32
+    pub spr0_quiet: u8 = 0u8
     pub audio_cooldown: u32 = 0u32
     pub fb_w: u32 = 640u32
     pub fb_h: u32 = 256u32
@@ -865,6 +874,18 @@ fn abs_i32(v: i32) -> i32 {
     if v < 0i32 { 0i32 - v } else { v }
 }
 
+fn spr0_clear_fifo(mut s: State) {
+    s.spr0_qx0 = 0i32
+    s.spr0_qx1 = 0i32
+    s.spr0_qx2 = 0i32
+    s.spr0_qy0 = 0i32
+    s.spr0_qy1 = 0i32
+    s.spr0_qy2 = 0i32
+    s.spr0_cal_cdx = 0i32
+    s.spr0_cal_dsx = 0i32
+    s.spr0_quiet = 0u8
+}
+
 fn reset_kick_ptr(mut s: State) {
     s.pending_dx = 0i32
     s.pending_dy = 0i32
@@ -878,6 +899,49 @@ fn reset_kick_ptr(mut s: State) {
     s.spr0_sent_dy = 0i32
     s.spr0_hits = 0u8
     s.spr0_stall = 0u8
+    spr0_clear_fifo(mut s)
+}
+
+fn consume_fifo(q0: i32, q1: i32, q2: i32, ds: i32) -> (i32, i32, i32) {
+    let a = q0
+    let b = q1
+    let c = q2
+    let rem = ds
+    if rem != 0i32 && a * rem > 0i32 {
+        let take = if abs_i32(a) <= abs_i32(rem) { a } else { rem }
+        a = a - take
+        rem = rem - take
+    }
+    if rem != 0i32 && b * rem > 0i32 {
+        let take = if abs_i32(b) <= abs_i32(rem) { b } else { rem }
+        b = b - take
+        rem = rem - take
+    }
+    if rem != 0i32 && c * rem > 0i32 {
+        let take = if abs_i32(c) <= abs_i32(rem) { c } else { rem }
+        c = c - take
+    }
+    (a, b, c)
+}
+
+// Compute the per-frame JOY0DAT delta to steer a locked hardware Sprite 0 cursor
+// onto (s.mx, s.my), subtracting in-flight deltas from the last 3 frames so
+// 1-2 frame VBlank/Copper pipeline delays converge deadbeat without oscillation.
+fn spr0_steer_delta(mut s: State, c: amiga_core.Custom) -> (i32, i32) {
+    s.pending_dx = 0i32
+    s.pending_dy = 0i32
+    if s.spr0_stall >= 6u8 {
+        return (0i32, 0i32)
+    }
+    let cx = c.spr0_x + c.spr0_w / 2i32
+    let cy = c.spr0_y + c.spr0_h / 2i32
+    let pred_x = cx + s.spr0_qx0 + s.spr0_qx1 + s.spr0_qx2
+    let pred_y = cy + s.spr0_qy0 + s.spr0_qy1 + s.spr0_qy2
+    let ex_raw = s.mx - pred_x
+    let ex = if abs_i32(ex_raw) <= 1i32 { 0i32 } else { ex_raw }
+    let ey = s.my - pred_y
+    let scale_x = if s.spr0_x_lores { 2i32 } else { 1i32 }
+    (mouse_chunk_spr(ex / scale_x), mouse_chunk_spr(ey))
 }
 
 fn update_spr0_tracker(mut s: State, c: amiga_core.Custom, hires: bool, cdx: i32, cdy: i32, rmb_held: bool) {
@@ -885,45 +949,87 @@ fn update_spr0_tracker(mut s: State, c: amiga_core.Custom, hires: bool, cdx: i32
         s.spr0_prev_valid = false
         s.spr0_sent_dx = 0i32
         s.spr0_sent_dy = 0i32
+        spr0_clear_fifo(mut s)
         return
     }
     let cx = c.spr0_x + c.spr0_w / 2i32
     let cy = c.spr0_y + c.spr0_h / 2i32
+    if rmb_held {
+        spr0_clear_fifo(mut s)
+        s.spr0_stall = 0u8
+        s.spr0_prev_valid = true
+        s.spr0_prev_x = cx
+        s.spr0_prev_y = cy
+        return
+    }
+    let dsx = if s.spr0_prev_valid { cx - s.spr0_prev_x } else { 0i32 }
+    let dsy = if s.spr0_prev_valid { cy - s.spr0_prev_y } else { 0i32 }
+    let scale_x = if s.spr0_lock {
+        if s.spr0_x_lores { 2i32 } else { 1i32 }
+    } else if !hires {
+        2i32
+    } else {
+        1i32
+    }
+    let expired = s.spr0_qx0 != 0i32 || s.spr0_qy0 != 0i32
+    let (qx0, qx1, qx2) = consume_fifo(s.spr0_qx1, s.spr0_qx2, cdx * scale_x, dsx)
+    let (qy0, qy1, qy2) = consume_fifo(s.spr0_qy1, s.spr0_qy2, cdy, dsy)
+    s.spr0_qx0 = qx0
+    s.spr0_qx1 = qx1
+    s.spr0_qx2 = qx2
+    s.spr0_qy0 = qy0
+    s.spr0_qy1 = qy1
+    s.spr0_qy2 = qy2
+
     if s.spr0_lock {
-        if rmb_held {
+        if s.spr0_prev_valid && (dsx != 0i32 || dsy != 0i32) {
             s.spr0_stall = 0u8
-        } else if s.spr0_prev_valid && (cx != s.spr0_prev_x || cy != s.spr0_prev_y) {
-            s.spr0_stall = 0u8
-            let dsx = cx - s.spr0_prev_x
-            if abs_i32(cdx) >= 4i32 && dsx * cdx > 0i32 && abs_i32(dsx) <= abs_i32(cdx) * 4i32 {
-                s.spr0_x_lores = abs_i32(dsx) * 2i32 >= abs_i32(cdx) * 3i32
-            }
-        } else if cdx != 0i32 || cdy != 0i32 {
+        } else if expired {
             if s.spr0_stall < 10u8 {
                 s.spr0_stall = s.spr0_stall + 1u8
             }
         }
-    } else if s.spr0_prev_valid && !rmb_held {
+        // Only refine LoRes vs HiRes X scaling once the pipeline drains away
+        // from screen edges so 1-2 frame latency or wall clamps never flip it.
+        s.spr0_cal_cdx = s.spr0_cal_cdx + cdx
+        s.spr0_cal_dsx = s.spr0_cal_dsx + dsx
+        if cdx == 0i32 && dsx == 0i32 {
+            if s.spr0_quiet < 4u8 {
+                s.spr0_quiet = s.spr0_quiet + 1u8
+            }
+            if s.spr0_quiet == 2u8 {
+                if s.spr0_stall == 0u8
+                    && c.spr0_x >= 32i32
+                    && c.spr0_x + c.spr0_w <= 608i32
+                    && abs_i32(s.spr0_cal_cdx) >= 8i32
+                    && s.spr0_cal_dsx * s.spr0_cal_cdx > 0i32
+                    && abs_i32(s.spr0_cal_dsx) <= abs_i32(s.spr0_cal_cdx) * 4i32 {
+                    s.spr0_x_lores = abs_i32(s.spr0_cal_dsx) * 2i32 >= abs_i32(s.spr0_cal_cdx) * 3i32
+                }
+                s.spr0_cal_cdx = 0i32
+                s.spr0_cal_dsx = 0i32
+            }
+        } else {
+            s.spr0_quiet = 0u8
+        }
+    } else if s.spr0_prev_valid {
         s.spr0_sent_dx = s.spr0_sent_dx + cdx
         s.spr0_sent_dy = s.spr0_sent_dy + cdy
-        let dsx = cx - s.spr0_prev_x
-        let dsy = cy - s.spr0_prev_y
         if (dsx != 0i32 || dsy != 0i32) && (s.spr0_sent_dx != 0i32 || s.spr0_sent_dy != 0i32) {
             let x_ok = dsx == 0i32 || dsx * s.spr0_sent_dx > 0i32
             let y_ok = dsy == 0i32 || dsy * s.spr0_sent_dy > 0i32
             let any_match = dsx * s.spr0_sent_dx > 0i32 || dsy * s.spr0_sent_dy > 0i32
             if x_ok && y_ok && any_match {
-                if abs_i32(s.spr0_sent_dx) >= 2i32 && abs_i32(dsx) >= 2i32 && abs_i32(dsx) <= abs_i32(s.spr0_sent_dx) * 4i32 {
-                    s.spr0_x_lores = abs_i32(dsx) * 2i32 >= abs_i32(s.spr0_sent_dx) * 3i32
-                } else if s.spr0_hits == 0u8 {
-                    s.spr0_x_lores = !hires
-                }
+                s.spr0_x_lores = !hires
                 s.spr0_hits = s.spr0_hits + 1u8
                 s.spr0_sent_dx = 0i32
                 s.spr0_sent_dy = 0i32
                 if s.spr0_hits >= 2u8 {
                     s.spr0_lock = true
                     s.spr0_stall = 0u8
+                    s.spr0_cal_cdx = 0i32
+                    s.spr0_cal_dsx = 0i32
+                    s.spr0_quiet = 0u8
                 }
             } else if abs_i32(s.spr0_sent_dx) > 16i32 || abs_i32(s.spr0_sent_dy) > 16i32 {
                 s.spr0_hits = 0u8
@@ -1485,18 +1591,7 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
             // Lock hardware Sprite 0 mouse cursors (The Settlers, Lemmings, etc.)
             // 1:1 to the browser pointer so RMB map drags, loading transitions, and
             // canvas re-entry can never offset the cursor off the bottom of the screen.
-            s.pending_dx = 0i32
-            s.pending_dy = 0i32
-            if s.spr0_stall < 6u8 {
-                let cx = emu.bus.custom.spr0_x + emu.bus.custom.spr0_w / 2i32
-                let cy = emu.bus.custom.spr0_y + emu.bus.custom.spr0_h / 2i32
-                let ex = s.mx - cx
-                let ey = s.my - cy
-                let dx_raw = if s.spr0_x_lores { ex / 2i32 } else { ex }
-                (mouse_chunk_spr(dx_raw), mouse_chunk_spr(ey))
-            } else {
-                (0i32, 0i32)
-            }
+            spr0_steer_delta(mut s, emu.bus.custom)
         } else {
             let dx = if hires {
                 let d = mouse_chunk_spr(s.pending_dx)

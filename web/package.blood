@@ -4,7 +4,7 @@ Package {
     name: "amiblood_web"
     entry: "amiblood_web.bw_call"
     caps: []
-    test_caps: []
+    test_caps: [.Fs]
     ffi: Ffi { symbols: ["bw_call"] }
     deps: [
         Dep { name: "web" }
