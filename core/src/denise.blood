@@ -1156,7 +1156,7 @@ fn Custom.update_clxdat(mut c: Custom, any_spr_px: bool) {
     let clx = c.clxdat
     let x = 0u64
     while x < 640u64 {
-        let sm = c.spr_mask[x]
+        let sm = if any_spr_px { c.spr_mask[x] } else { 0u8 }
         if sm != 0u8 || check_pf_pf {
             let pl = c.pf_planes[x]
             let pf1 = c.pf_line_valid && ((pl & pf1_en) == pf1_mv)

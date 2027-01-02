@@ -2060,9 +2060,9 @@ fn setup_idle_screen(mut bus: Bus, phase: u32) {
     bus.write32(p, 0xFFFFFFFEu32)
 
     bus.custom.cop1lc = BK_IDLE_COPPER
-    // Keep DSKEN: strap and trackdisk leave disk DMA enabled for loaders.
+    // Keep DSKEN and BLTEN: Kickstart leaves Blitter DMA enabled from boot.
     let disk = bus.custom.dmacon & DMA_DISK
-    bus.custom.dmacon = DMA_MASTER | DMA_COPPER | DMA_BPL | disk
+    bus.custom.dmacon = DMA_MASTER | DMA_COPPER | DMA_BPL | DMA_BLITTER | disk
 }
 
 fn draw_idle_floppy_art(mut bus: Bus) {
@@ -2240,6 +2240,9 @@ priv fn cold_boot(mut cpu: Cpu, mut bus: Bus) -> u32 {
     bus.floppy.prb_write(0xFFu8)
     bus.floppy.apply_cia_a(mut bus.cia_a)
     bus.custom.intena = INT_MASTER | INT_VERTB
+    // Kickstart graphics.library enables Blitter DMA during boot; games like
+    // Worms (Blitz Basic 2) expect BLTEN to be set without toggling DMACON.
+    bus.custom.dmacon = bus.custom.dmacon | DMA_MASTER | DMA_BLITTER
 
     if !try_boot_df0(mut cpu, mut bus) {
         draw_idle_floppy_art(mut bus)

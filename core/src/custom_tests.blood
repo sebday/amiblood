@@ -659,6 +659,33 @@ test "clxcon and clxdat detect playfield to sprite collision and clear on read" 
     assert bus.read16(0xDFF00Eu32) == 0u16
 }
 
+test "clxdat does not leak stale sprite mask onto subsequent scanlines" {
+    let bus = custom_bus()
+    setup_lores_line(mut bus)
+    bus.custom.bplcon0 = 0x2200u16 // 2 planes
+    bus.custom.bplpt[0u64] = 0x4000u32
+    bus.custom.bplpt[1u64] = 0x4100u32
+    bus.chip[0x4000u64] = 0x00u8
+    bus.chip[0x4100u64] = 0x80u8
+    bus.write16(0xDFF098u32, 0x10C2u16)
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    bus.custom.sprpos[1u64] = 0x3C40u16
+    bus.custom.sprctl[1u64] = 0x3E01u16
+    bus.custom.spr_armed[1u64] = true
+    bus.custom.spr_dat_a[1u64] = 0x8000u64
+    bus.custom.spr_dat_b[1u64] = 0u64
+    bus.custom.draw_sprites(bus.chip.view_of(), CHIP_RAM_MASK)
+    assert (bus.read16(0xDFF00Eu32) & 0x0020u16) != 0u16
+    // Next scanline has playfield pixel at x=0 but no sprite pixels.
+    bus.custom.spr_armed[1u64] = false
+    bus.custom.vpos = bus.custom.vpos + 1u32
+    bus.custom.bplpt[0u64] = 0x4000u32
+    bus.custom.bplpt[1u64] = 0x4100u32
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    bus.custom.draw_sprites(bus.chip.view_of(), CHIP_RAM_MASK)
+    assert (bus.read16(0xDFF00Eu32) & 0x0020u16) == 0u16
+}
+
 fn start_copper(mut bus: Bus, addr: u32) {
     bus.write16(0xDFF080u32, ((addr >> 16u32) & 0x1Fu32).to_u16())
     bus.write16(0xDFF082u32, (addr & 0xFFFEu32).to_u16())

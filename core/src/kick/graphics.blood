@@ -423,7 +423,7 @@ pub fn gfx_load_view(mut bus: Bus, view: u32) {
     bus.custom.cop_pc = cop
     bus.custom.cop_waiting = false
     bus.custom.cop_stopped = false
-    bus.custom.dmacon = bus.custom.dmacon | DMA_MASTER | DMA_COPPER | DMA_BPL | 0x0020u16
+    bus.custom.dmacon = bus.custom.dmacon | DMA_MASTER | DMA_COPPER | DMA_BPL | DMA_BLITTER | 0x0020u16
 }
 
 @overflow(wrap)

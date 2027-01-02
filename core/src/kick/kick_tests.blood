@@ -761,7 +761,7 @@ test "Bloodstart records named library calls" {
     assert lines.len() > 0u64
 }
 
-test "Bloodstart bootblock strap leaves disk DMA enabled" {
+test "Bloodstart bootblock strap leaves disk and blitter DMA enabled" {
     let adf = kick_blank_adf()
     kick_put_spin_boot(mut adf)
     let m = Amiga.new_bloodstart()
@@ -769,7 +769,12 @@ test "Bloodstart bootblock strap leaves disk DMA enabled" {
     m.reset()
     m.run_frames(2u64)
     assert m.bus.bk.booted_disk
-    assert (m.bus.custom.dmacon & (DMA_MASTER | DMA_DISK)) == (DMA_MASTER | DMA_DISK)
+    assert (m.bus.custom.dmacon & (DMA_MASTER | DMA_DISK | DMA_BLITTER)) == (DMA_MASTER | DMA_DISK | DMA_BLITTER)
+}
+
+test "Bloodstart cold boot leaves blitter DMA enabled on idle screen" {
+    let m = kick_boot()
+    assert (m.bus.custom.dmacon & (DMA_MASTER | DMA_BLITTER)) == (DMA_MASTER | DMA_BLITTER)
 }
 
 test "Bloodstart Supervisor runs A5 and RTE returns to the caller" {

@@ -808,23 +808,45 @@ test "Worms enters a live match, moves a worm, and plays fire audio" {
             }
             assert red > 100u32
             let before = harness_fb_hash(m.bus.custom.fb.view_of())
+            assert (m.bus.custom.dmacon & amiga_core.DMA_BLITTER) != 0u16
             m.push_key(0x4Eu8)
-            m.run_frames(50u64)
+            m.run_frames(20u64)
             m.push_key(0xCEu8)
-            m.run_frames(8u64)
+            m.run_frames(10u64)
             let moved = harness_fb_hash(m.bus.custom.fb.view_of())
             assert moved != before
-            m.push_key(0x4Cu8)
-            m.run_frames(20u64)
-            m.push_key(0xCCu8)
-            m.run_frames(8u64)
             m.push_key(0x40u8)
-            m.run_frames(8u64)
+            m.run_frames(12u64)
             let audio = m.mix_audio()
             assert harness_audio_rms(audio.view_of()) > 0.01f64
             assert harness_audio_peak(audio.view_of()) > 100u32
             m.push_key(0xC0u8)
-            m.run_frames(20u64)
+            // Rocket should collide with the snowy ground via Blitter BZERO and explode.
+            let saw_explosion = false
+            let fi = 0u64
+            while fi < 30u64 {
+                m.run_frame()
+                let bright_yellow = 0u32
+                let ey = 70u64
+                while ey < 170u64 {
+                    let ex = 250u64
+                    while ex < 450u64 {
+                        let px = m.bus.custom.fb[ey * 640u64 + ex]
+                        let r = (px >> 16u32) & 0xFFu32
+                        let g = (px >> 8u32) & 0xFFu32
+                        let b = px & 0xFFu32
+                        if r > 220u32 && g > 180u32 && b < 40u32 { bright_yellow += 1u32 }
+                        ex += 1u64
+                    }
+                    ey += 1u64
+                }
+                if bright_yellow > 80u32 {
+                    saw_explosion = true
+                    break
+                }
+                fi += 1u64
+            }
+            assert saw_explosion
             assert m.cpu.linef_count == 0u64
             assert m.bus.bk.unimpl_seen == 0u32
             assert harness_fb_hash(m.bus.custom.fb.view_of()) != moved
