@@ -2,5 +2,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-./tools/build-site.sh
+./tools/build_site.sh
 CI=1 wrangler pages deploy dist --project-name=amiblood --branch=master

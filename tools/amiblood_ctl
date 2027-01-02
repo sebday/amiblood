@@ -27,7 +27,7 @@ def connect_socket() -> socket.socket:
         except OSError as exc:
             last_err = exc
             sock.close()
-    raise SystemExit(f"amiblood-ctl: cannot connect ({last_err})")
+    raise SystemExit(f"amiblood_ctl: cannot connect ({last_err})")
 
 
 def send_cmd(cmd: str, timeout: float = 120.0) -> str:
@@ -70,15 +70,15 @@ def ppm_to_png(src: str, dst: str) -> None:
 def usage() -> int:
     sys.stderr.write(
         "usage:\n"
-        "  amiblood-ctl send <cmd...>\n"
+        "  amiblood_ctl send <cmd...>\n"
         "    pointer | goto X Y | open NAME | regs | mem ADDR LEN\n"
         "    find ADDR LEN HEXBYTES | finds ADDR LEN TEXT | disasm [ADDR] [N]\n"
         "    break ADDR | break off | cont | istep [N] | trace\n"
         "    pause | watch ADDR [LEN] | watch off | watch list\n"
-        "  amiblood-ctl inspect\n"
-        "  amiblood-ctl shot <out.png|out.ppm>\n"
-        "  amiblood-ctl record <frames> <out.mp4>\n"
-        "  amiblood-ctl run-script <script> [amiblood args...]\n"
+        "  amiblood_ctl inspect\n"
+        "  amiblood_ctl shot <out.png|out.ppm>\n"
+        "  amiblood_ctl record <frames> <out.mp4>\n"
+        "  amiblood_ctl run-script <script> [amiblood args...]\n"
     )
     return 2
 
@@ -100,7 +100,7 @@ def main(argv: list[str]) -> int:
         if len(argv) < 3:
             return usage()
         out = argv[2]
-        ppm = out if out.endswith(".ppm") else "/tmp/amiblood-ctl-shot.ppm"
+        ppm = out if out.endswith(".ppm") else "/tmp/amiblood_ctl_shot.ppm"
         reply = send_cmd(f"shot {ppm}")
         if not reply.startswith("ok"):
             print(reply)
