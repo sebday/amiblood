@@ -665,6 +665,10 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     push_catalog_disk(mut games, "Full Moon", "full-moon.adf", "")?
     push_catalog_disk(mut games, "Roots", "roots.adf", "")?
     push_catalog_disk(mut games, "Origin", "origin.adf", "origin-2.adf")?
+    push_catalog_disk(mut games, "Arte", "arte.adf", "")?
+    push_catalog_disk(mut games, "Love", "love.adf", "love-2.adf")?
+    push_catalog_disk(mut games, "Real", "real.adf", "")?
+    push_catalog_disk(mut games, "Desert Dream", "desert-dream.adf", "desert-dream-2.adf")?
 
     for i in 0u64..desktop_count {
         if i < 2u64 {

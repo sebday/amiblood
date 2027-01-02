@@ -164,6 +164,10 @@ fn populate_web_os(mut os: amigabos.AmigaBos, _posts: Vec<PostDoc>, _about: str)
     add_demo_entry(mut os, "Full Moon", 11u8)
     add_demo_entry(mut os, "Roots", 12u8)
     add_demo_entry(mut os, "Origin", 13u8)
+    add_demo_entry(mut os, "Arte", 14u8)
+    add_demo_entry(mut os, "Love", 15u8)
+    add_demo_entry(mut os, "Real", 16u8)
+    add_demo_entry(mut os, "Desert Dream", 17u8)
     refresh_web_icons(mut os)
     os.open_drawer_list("Demos:", "Jesus on E's", 248i32, 26i32, 468i32, 174i32)
 }
@@ -195,6 +199,10 @@ fn disk_title(idx: u8) -> str {
     if idx == 11u8 { return "Full Moon" }
     if idx == 12u8 { return "Roots" }
     if idx == 13u8 { return "Origin" }
+    if idx == 14u8 { return "Arte" }
+    if idx == 15u8 { return "Love" }
+    if idx == 16u8 { return "Real" }
+    if idx == 17u8 { return "Desert Dream" }
     if idx == DISK_DROP { return "dropped ADF" }
     "Amiga disk"
 }
@@ -214,6 +222,10 @@ fn disk_file(idx: u8) -> str {
     if idx == 11u8 { return "full-moon.adf" }
     if idx == 12u8 { return "roots.adf" }
     if idx == 13u8 { return "origin.adf" }
+    if idx == 14u8 { return "arte.adf" }
+    if idx == 15u8 { return "love.adf" }
+    if idx == 16u8 { return "real.adf" }
+    if idx == 17u8 { return "desert-dream.adf" }
     ""
 }
 
@@ -222,6 +234,8 @@ fn disk_file2(idx: u8) -> str {
     if idx == 4u8 { return "worms-demo-2.adf" }
     if idx == 8u8 { return "jesus-on-es-2.adf" }
     if idx == 13u8 { return "origin-2.adf" }
+    if idx == 15u8 { return "love-2.adf" }
+    if idx == 17u8 { return "desert-dream-2.adf" }
     ""
 }
 
@@ -940,7 +954,7 @@ fn control_hint(s: State) -> str {
     if s.disk_idx == 0u8 {
         return "Alt+[/]: Disks · Shift+Esc: Quit"
     }
-    if s.disk_idx >= 7u8 && s.disk_idx <= 13u8 {
+    if s.disk_idx >= 7u8 && s.disk_idx <= 17u8 {
         return "Shift+Esc: Quit"
     }
     "Ctrl: Fire${af} · Shift+Esc: Quit"
@@ -2299,6 +2313,10 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                         draw_swatch(s, "sw-fullmoon", 11u8, "Full Moon", "/images/demos/fullmoon.png", mut v)
                         draw_swatch(s, "sw-roots", 12u8, "Roots", "/images/demos/roots.png", mut v)
                         draw_swatch(s, "sw-origin", 13u8, "Origin", "/images/demos/origin.png", mut v)
+                        draw_swatch(s, "sw-arte", 14u8, "Arte", "/images/demos/arte.png", mut v)
+                        draw_swatch(s, "sw-love", 15u8, "Love", "/images/demos/love.png", mut v)
+                        draw_swatch(s, "sw-real", 16u8, "Real", "/images/demos/real.png", mut v)
+                        draw_swatch(s, "sw-desert", 17u8, "Desert Dream", "/images/demos/desertdream.png", mut v)
                     }
                 }
 
