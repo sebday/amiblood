@@ -1,6 +1,6 @@
 namespace amiblood_web
 
-// sebday.dev homepage island: Bloodbench 0.1 desktop + live Bloodstart 0.1
+// sebday.dev homepage island: Bloodbench 0.2 desktop + live Bloodstart 0.2
 // A1200 screen-flip, hosted entirely in blood-web (zero user JS).
 
 pub const APP_WEB_ABOUT: u8 = 5u8
@@ -772,7 +772,7 @@ fn stop_a1200(mut s: State) {
         .Err(_) => 0u64,
     }
     s.emu_live = false
-    s.active_title = "Bloodstart 0.1"
+    s.active_title = "Bloodstart 0.2"
     s.mode = MODE_BENCH
     s.joy_up = false
     s.joy_down = false
@@ -1194,8 +1194,8 @@ fn overlay_url(mode: u8) -> str {
 
 fn overlay_title(mode: u8) -> str {
     if mode == MODE_SHED { "3D Shed" }
-    else if mode == MODE_KICK { "Bloodstart 0.1" }
-    else { "Bloodbench 0.1" }
+    else if mode == MODE_KICK { "Bloodstart 0.2" }
+    else { "Bloodbench 0.2" }
 }
 
 fn hit_web_icon(os: bloodos.AmigaBos, mx: i32, my: i32) -> u8 {
@@ -1754,7 +1754,7 @@ pub fn init(move p: Props) -> State {
         tex_h: 0u32,
         wide: false,
         emu_live: false,
-        active_title: "Bloodstart 0.1",
+        active_title: "Bloodstart 0.2",
         dark_theme: false,
         theme_locked: false,
         faq_open: 3u8,
@@ -2483,7 +2483,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                             }
                             if f1_open {
                                 v.p(class: "faq-a") { v =>
-                                    v.text("A real Motorola 68020 & AGA chipset emulator (Amiblood), clean-room Kickstart ROM (Bloodstart 0.1), and Bloodbench 0.1 desktop — written from scratch in ")
+                                    v.text("A real Motorola 68020 & AGA chipset emulator (Amiblood), clean-room Kickstart ROM (Bloodstart 0.2), and Bloodbench 0.2 desktop — written from scratch in ")
                                     v.link("https://blood-lang.org", class: "faq-link") { v =>
                                         v.attr("target", "_blank")
                                         v.attr("rel", "noreferrer")
@@ -2507,7 +2507,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                             }
                             if f2_open {
                                 v.p(class: "faq-a") { v =>
-                                    v.text("Zero Commodore ROM bytes were copied or disassembled. Bloodstart 0.1 is a clean-room reimplementation of the AmigaOS 3.1 (v40) library jump tables and A1200 custom-chip behavior written purely from the public NDK 3.1 and Hardware Reference Manual, then verified against real games and demos using headless 68020 traces.")
+                                    v.text("Zero Commodore ROM bytes were copied or disassembled. Bloodstart 0.2 is a clean-room reimplementation of the AmigaOS 3.1 (v40) library jump tables and A1200 custom-chip behavior written purely from the public NDK 3.1 and Hardware Reference Manual, then verified against real games and demos using headless 68020 traces.")
                                 }
                                 v.p(class: "faq-a faq-stat") { v =>
                                     v.text("~46k lines of pure Blood · roughly ~1B+ combined tokens (mostly cached context) across Grok and Gemini.")
@@ -2552,7 +2552,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                             }
                             if f4_open {
                                 v.p(class: "faq-a") { v =>
-                                    v.text("Drag any standard 880 KB .adf floppy image from your computer straight onto the CRT screen. It boots immediately into DF0: on Bloodstart 0.1 and mounts inside Bloodbench.")
+                                    v.text("Drag any standard 880 KB .adf floppy image from your computer straight onto the CRT screen. It boots immediately into DF0: on Bloodstart 0.2 and mounts inside Bloodbench.")
                                 }
                             }
                         }

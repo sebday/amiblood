@@ -2,7 +2,7 @@ namespace amiblood_site
 
 const SITE_URL: str = "https://amiblood.dev"
 const SITE_TITLE: str = "AmiBlood — Amiga A1200 in Blood + WASM"
-const SITE_DESC: str = "An Amiga A1200 emulator, clean-room Kickstart ROM (Bloodstart 0.1), and Bloodbench 0.1 desktop written from scratch in Blood and compiled to WebAssembly."
+const SITE_DESC: str = "An Amiga A1200 emulator, clean-room Kickstart ROM (Bloodstart 0.2), and Bloodbench 0.2 desktop written from scratch in Blood and compiled to WebAssembly."
 
 priv fn preload_font(href: str) -> web.Tag {
     let t = web.Tag.link("preload", href)

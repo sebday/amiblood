@@ -18,8 +18,8 @@ test "amiblood_web SSR renders Bloodbench canvas and mobile reader fallback" {
     assert html.contains("amiga-canvas")
     assert html.contains("data-bw-drop")
     assert html.contains("https://sebday.dev")
-    assert overlay_title(MODE_BENCH) == "Bloodbench 0.1"
-    assert overlay_title(MODE_KICK) == "Bloodstart 0.1"
+    assert overlay_title(MODE_BENCH) == "Bloodbench 0.2"
+    assert overlay_title(MODE_KICK) == "Bloodstart 0.2"
     assert !s.emu_live
 }
 
@@ -321,7 +321,7 @@ test "StopA1200 ejects DF0 and returns to Bloodbench" {
     stop_a1200(mut s)
     assert !s.emu_live
     assert s.mode == MODE_BENCH
-    assert s.active_title == "Bloodstart 0.1"
+    assert s.active_title == "Bloodstart 0.2"
     let .Some(os2) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else {
         assert false
         return

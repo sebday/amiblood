@@ -1,4 +1,4 @@
-/// Bloodstart 0.1 — Clean-room Amiga A1200 Kickstart 3.1 HLE ROM, WHDLoad runtime,
+/// Bloodstart 0.2 — Clean-room Amiga A1200 Kickstart 3.1 HLE ROM, WHDLoad runtime,
 /// and assembled `Amiga` machine (pure Blood, zero FFI, zero Fs/Stdio).
 Package {
     name: "bloodstart"

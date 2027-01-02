@@ -1,4 +1,4 @@
-# Bloodstart 0.1 ROM
+# Bloodstart 0.2 ROM
 
 `rom/src/rom.blood` builds a clean-room 512 KB A1200 Kickstart ROM (`40.68` ABI) mapped at `$F80000..$FFFFFF`. Zero Commodore ROM bytes or disassemblies are used; every LVO offset and struct layout comes from public AmigaOS 3.1 NDK headers, `.fd` files, and RKRM specifications.
 

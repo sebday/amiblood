@@ -747,11 +747,11 @@ pub fn draw_boot_sequence(mut fb: Vec<u32>, frame: u64, pal: Palette) {
         fill_rect(mut fb, 0i32, 0i32, fw, fh, pal.bg)
         fill_rect(mut fb, 0i32, 0i32, fw, TOPBAR_H, pal.bar_bg)
         draw_hline(mut fb, 0i32, TOPBAR_H - 1i32, fw, pal.shadow)
-        draw_text(mut fb, 8i32, 1i32, "Amiblood 0.1  //  Bloodstart 0.1  (A1200 68EC020 AGA)", pal.bar_ink)
+        draw_text(mut fb, 8i32, 1i32, "Amiblood 0.2  //  Bloodstart 0.2  (A1200 68EC020 AGA)", pal.bar_ink)
         draw_bevel_raised(mut fb, bx, by, 416i32, 82i32, pal.bg, pal)
         fill_rect(mut fb, bx + 1i32, by + 1i32, 414i32, WIN_TITLE_H - 1i32, pal.blue)
         draw_hline(mut fb, bx + 1i32, by + 1i32 + WIN_TITLE_H - 1i32, 414i32, pal.shadow)
-        draw_text(mut fb, bx + 10i32, by + 2i32, "Bloodbench 0.1  (Bloodstart 0.1)", pal.title_ink)
+        draw_text(mut fb, bx + 10i32, by + 2i32, "Bloodbench 0.2  (Bloodstart 0.2)", pal.title_ink)
         draw_text(mut fb, bx + 14i32, by + 22i32, "CPU: MC68EC020 AGA   2MB Chip + 8MB Fast", pal.ink)
         draw_text(mut fb, bx + 14i32, by + 36i32, "Mounting Bloodbench:  Games:  Posts:  RAM:", pal.ink)
         let prog = ((frame - 40u64) * 384u64) / 35u64

@@ -103,7 +103,7 @@ a:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .hidden { display: none !important; }
 
 /* ==========================================================================
-   Bloodbench 0.1 homepage island (sebday-amiga) — Tokamak-inspired CRT Stage
+   Bloodbench 0.2 homepage island (sebday-amiga) — Tokamak-inspired CRT Stage
    ========================================================================== */
 .amiga-island {
   width: 100%;

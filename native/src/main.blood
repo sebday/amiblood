@@ -1,10 +1,10 @@
 namespace amiblood
 
-// Native SDL2/OpenGL runner for `bloodos` + `bloodhard` + `bloodstart` (`Bloodstart 0.1` & Kickstart 3.1).
+// Native SDL2/OpenGL runner for `bloodos` + `bloodhard` + `bloodstart` (`Bloodstart 0.2` & Kickstart 3.1).
 //
 // Modes:
-//   amiblood                  -> Pure Blood Bloodbench 0.1 desktop + live screen-flip to Bloodstart A1200
-//   amiblood --bloodstart     -> Pure Blood Bloodstart 0.1 ROM (boots optional --adf or insert-disk screen)
+//   amiblood                  -> Pure Blood Bloodbench 0.2 desktop + live screen-flip to Bloodstart A1200
+//   amiblood --bloodstart     -> Pure Blood Bloodstart 0.2 ROM (boots optional --adf or insert-disk screen)
 //   amiblood --bloodstart --log-unimpl -> same, then print the unimplemented LVO ring
 //   amiblood --wb             -> Classic Kickstart 3.1 + Workbench.hdf mode
 
@@ -590,7 +590,7 @@ fn create_emu_for_rom(rom_id: u8) -> bloodstart.Amiga needs { std.sys.Fs, std.sy
         std.sys.Stdio.eprintln("A1200 ROM: Kickstart 3.1 ($DEFAULT_KICK31)")
         return bloodstart.Amiga.new(move rom)
     }
-    std.sys.Stdio.eprintln("A1200 ROM: Bloodstart 0.1 (pure Blood)")
+    std.sys.Stdio.eprintln("A1200 ROM: Bloodstart 0.2 (pure Blood)")
     bloodstart.Amiga.new_bloodstart()
 }
 
@@ -699,7 +699,7 @@ fn load_game_into_emu(mut emu: bloodstart.Amiga, games: [GameDisk], adf_idx: u8,
     save_hashes[1u64] = 0u64
     if adf_idx.to_u64() >= games.len() {
         emu.hard_reset()
-        return (Vec.new<str>(), "Bloodstart 0.1")
+        return (Vec.new<str>(), "Bloodstart 0.2")
     }
     let g = games[adf_idx.to_u64()]
     let disks = Vec.new<str>()
@@ -1565,7 +1565,7 @@ pub fn bloodbench_live_new() -> BloodbenchLive needs { std.sys.Fs } fails { std.
         active_game_idx: 255u8,
         active_disks: [],
         active_disk_idx: 0u64,
-        active_title: "Bloodstart 0.1",
+        active_title: "Bloodstart 0.2",
         last_audio: silent_audio_frame(),
         pending_click: false,
         pending_pick_adf: false,
@@ -1597,7 +1597,7 @@ fn bloodbench_stop(mut live: BloodbenchLive) needs { std.sys.Fs, std.sys.Stdio }
     live.active_game_idx = 255u8
     live.active_disks = []
     live.active_disk_idx = 0u64
-    live.active_title = "Bloodstart 0.1"
+    live.active_title = "Bloodstart 0.2"
     live.last_audio = silent_audio_frame()
     live.os.close_a1200_window()
     live.os.vfs.clear_volume("DF0:")
@@ -2102,13 +2102,13 @@ pub fn bloodbench_tick_desktop(mut live: BloodbenchLive) {
     live.os.render()
 }
 
-/// Pure-Blood A1200 Desktop (`Bloodbench 0.1`) + live Intuition Screen-Flip into `bloodstart` (`Bloodstart 0.1` / `Kickstart 3.1`).
+/// Pure-Blood A1200 Desktop (`Bloodbench 0.2`) + live Intuition Screen-Flip into `bloodstart` (`Bloodstart 0.2` / `Kickstart 3.1`).
 fn run_amigabos_window(disks_dir: str) -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     if host_open() != 0i32 {
         std.sys.Stdio.eprintln("failed to open SDL window")
         return 1u8
     }
-    Host.set_title(c"Amiblood 0.1 // Bloodbench 0.1 + Bloodstart 0.1")
+    Host.set_title(c"Amiblood 0.2 // Bloodbench 0.2 + Bloodstart 0.2")
 
     let live = bloodbench_live_new()?
     live.save_dir = disk_save_dir()
@@ -2600,7 +2600,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                 }
             }
 
-            // 1. Direct Bloodstart 0.1 mode (100% pure Blood ROM!)
+            // 1. Direct Bloodstart 0.2 mode (100% pure Blood ROM!)
             if bloodstart_mode {
                 let machine = bloodstart.Amiga.new_bloodstart()
                 let save_dir = if headless { "" } else { disk_save_dir() }
@@ -2643,7 +2643,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Proc
                 return rc
             }
 
-            // 2. Default: 100% Pure Blood Bloodbench 0.1 desktop + live A1200 screen-flip!
+            // 2. Default: 100% Pure Blood Bloodbench 0.2 desktop + live A1200 screen-flip!
             if !wb_mode {
                 if headless {
                     return run_bloodbench_harness(script_path, script_inline, frames, ppm_path, record_frames, record_path, inspect_end)?

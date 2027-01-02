@@ -32,7 +32,7 @@ pub enum OsAction {
     BootAdf(u8)         // >=1 real Amiga ADF game index
     OpenReader(str)     // clean HTML reader URL for a blog post
     SetShader(u8)
-    SetRom(u8)          // 0=Bloodstart 0.1, 1=Kickstart 3.1
+    SetRom(u8)          // 0=Bloodstart 0.2, 1=Kickstart 3.1
     SetMuted(bool)
     FloppyClick
     ColdBoot
@@ -498,7 +498,7 @@ fn vfs_has_volume(vfs: Vfs, volume: str) -> bool {
     false
 }
 
-// Authentic Bloodbench 0.1 desktop icon arrangement inside the backdrop window.
+// Authentic Bloodbench 0.2 desktop icon arrangement inside the backdrop window.
 // Clean single-column stack: Drop ADF, Ram Disk, Bloodbench, Apps, Demoscene, Games (+ DF0/DH1 in col 2).
 fn default_desktop_icons(vfs: Vfs, _fb_w: u64, ui_mode: u8) -> Vec<DeskIcon> {
     let icons: Vec<DeskIcon> = []
@@ -1422,7 +1422,7 @@ pub fn AmigaBos.open_shell(mut os: AmigaBos, x: i32, y: i32) {
     os.next_win_id += 1u32
     let lines: Vec<str> = [
         "New Shell process 1",
-        "Bloodbench 0.1 (Bloodstart 0.1) - type 'help' or 'run <game>'",
+        "Bloodbench 0.2 (Bloodstart 0.2) - type 'help' or 'run <game>'",
     ]
     os.windows.push(Window {
         id, kind: WIN_SHELL, x, y, w: 552i32, h: 146i32,
@@ -1692,7 +1692,7 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
     } else if cmd == "clear" || cmd == "cls" {
         os.shell_clear_view()
     } else if cmd == "version" {
-        os.shell_println("Amiblood 0.1 — Bloodstart 0.1 (KS 3.1 ABI), Bloodbench 0.1")
+        os.shell_println("Amiblood 0.2 — Bloodstart 0.2 (KS 3.1 ABI), Bloodbench 0.2")
     } else if cmd == "cpu" {
         os.shell_println("System: 68EC020 AGA Lisa / Paula 4ch (amiblood)")
     } else if cmd == "date" {
@@ -1894,7 +1894,7 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
     } else if cmd == "games" {
         os.open_drawer("Games:", 84i32, 34i32, 464i32, 174i32)
     } else if cmd == "rom" {
-        os.shell_println("ROM: Bloodstart 0.1 (pure Blood)")
+        os.shell_println("ROM: Bloodstart 0.2 (pure Blood)")
     } else if cmd == "run" || cmd == "boot" {
         let q = lower_str(rest)
         if q.len() == 0u64 {
@@ -3425,9 +3425,9 @@ pub fn AmigaBos.render(mut os: AmigaBos) {
         let bar = if os.a1200_live {
             let audio = if os.a1200_audio { "audio" } else { "silent" }
             let title = if os.a1200_title.len() > 0u64 { os.a1200_title.clone() } else { "A1200" }
-            "Bloodbench 0.1  A1200 live: ${title} [${audio}]"
+            "Bloodbench 0.2  A1200 live: ${title} [${audio}]"
         } else {
-            "Bloodbench 0.1  1,966,080 graphics ${fast_str} other mem [${rom_lbl}]"
+            "Bloodbench 0.2  1,966,080 graphics ${fast_str} other mem [${rom_lbl}]"
         }
         draw_text_clipped(mut os.fb, 4i32, 1i32, bar, pal.bar_ink, gx - 2i32, TOPBAR_H)
         // Top-right Intuition screen depth gadget
@@ -3614,9 +3614,9 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
     } else if win.kind == WIN_ABOUT_REQ {
         let bx = win.x + 16i32
         let by = win.y + 18i32
-        draw_text(mut os.fb, bx, by, "Amiblood 0.1  //  Bloodbench 0.1", pal.ink)
+        draw_text(mut os.fb, bx, by, "Amiblood 0.2  //  Bloodbench 0.2", pal.ink)
         draw_text(mut os.fb, bx, by + 12i32, "Clean-room A1200 Emu, ROM & OS in Blood", pal.ink)
-        draw_text(mut os.fb, bx, by + 26i32, "Bloodstart 0.1 (OS 3.1) | 2M Chip / 8M Fast", pal.ink)
+        draw_text(mut os.fb, bx, by + 26i32, "Bloodstart 0.2 (OS 3.1) | 2M Chip / 8M Fast", pal.ink)
         draw_text(mut os.fb, bx, by + 38i32, "Esc: flip | Shift+Esc: quit | F5/F6: disk", pal.ink)
         draw_gadget_btn(mut os.fb, win.x + (win.w - 84i32) / 2i32, win.y + win.h - 24i32, 84i32, 15i32, "OK", false, pal)
     } else if win.kind == WIN_INFO_REQ {

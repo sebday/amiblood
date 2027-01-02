@@ -1,6 +1,6 @@
 namespace bloodstart
 
-// Clean-room iffparse.library for Bloodstart 0.1 (40.68 ABI).
+// Clean-room iffparse.library for Bloodstart 0.2 (40.68 ABI).
 // Public NDK 3.1 libraries/iffparse.h, iffparse_lib.fd, and autodocs only.
 
 pub const IFF_HANDLE_SIZE: u32 = 48u32
