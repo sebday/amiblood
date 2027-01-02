@@ -1849,7 +1849,7 @@ fn menu_item_count(col: i32, os: AmigaBos) -> i32 {
         1i32 => if os.ui_mode == MODE_CLASSIC { 10i32 } else { 9i32 },
         2i32 => 8i32,
         3i32 => if vfs_has_volume(os.vfs, "DH1:") { 6i32 } else { 5i32 },
-        _ => 5i32,
+        _ => 4i32,
     }
 }
 
@@ -1906,7 +1906,6 @@ fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
             0i32 => if os.shader_id == SHADER_SHARP { "* Sharp" } else { "  Sharp" },
             1i32 => if os.shader_id == SHADER_CRT { "* 1084S CRT" } else { "  1084S CRT" },
             2i32 => if os.palette_id == PAL_DARK { "* Dark" } else { "* Light (MagicWB)" },
-            3i32 => if os.ui_mode == MODE_CLASSIC { "* Mode: Classic 3.1" } else { "* Mode: Enhanced" },
             _ => if os.widescreen_pref { "* Screen: 16:9 Wide" } else { "* Screen: 4:3 PAL" },
         }
     }
@@ -2391,10 +2390,6 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
             os.palette_id = if os.palette_id == PAL_LIGHT { PAL_DARK } else { PAL_LIGHT }
         }
         else if row == 3i32 {
-            let next_mode = if os.ui_mode == MODE_CLASSIC { MODE_ENHANCED } else { MODE_CLASSIC }
-            os.set_ui_mode(next_mode)
-        }
-        else if row == 4i32 {
             os.set_widescreen_pref(!os.widescreen_pref)
         }
     }
@@ -4171,16 +4166,17 @@ test "amigabos Enhanced mode switches cleanly between 16:9 widescreen, 4:3 RTG, 
     let flipped = os.take_actions()
     assert actions_have_flip(flipped.view_of())
 
-    // Switching Screen back to 4:3 via Display menu row 4 drops cleanly back to 800x300 Enhanced 4:3
-    os.exec_menu_item(4i32, 4i32)
+    // Switching Screen back to 4:3 via Display menu row 3 drops cleanly back to 800x300 Enhanced 4:3
+    os.exec_menu_item(4i32, 3i32)
     assert !os.widescreen_pref
     assert os.fb_w == OS_ENH_W && os.fb_h == OS_ENH_H
     assert os.fb.len() == OS_ENH_W * OS_ENH_H
     assert os.windows[0u64].w == OS_ENH_W.to_i32() - 2i32
     assert os.windows[0u64].h == OS_ENH_H.to_i32() - TOPBAR_H
 
-    // Switching Mode to Classic 3.1 via Display menu row 3 drops cleanly to authentic 640x256 PAL
-    os.exec_menu_item(4i32, 3i32)
+    // Switching Mode to Classic 3.1 via Tools menu row 3 drops cleanly to authentic 640x256 PAL
+    assert menu_item_count(4i32, os) == 4i32
+    os.exec_menu_item(3i32, 3i32)
     assert os.ui_mode == MODE_CLASSIC
     assert os.fb_w == OS_W && os.fb_h == OS_H
     assert os.fb.len() == OS_W * OS_H
