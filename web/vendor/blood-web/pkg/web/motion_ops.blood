@@ -133,6 +133,24 @@ pub fn emit_bindings(tree: Tree, mut store: Store, mut ops: OpBuf, include_new_n
     store.clear_dirty_springs()
 }
 
+/// Emits queued imperative host commands (fetch, abort, focus, navigate, GPU/Audio caps).
+pub fn emit_host_cmds(cmds: [HostCmd], mut ops: OpBuf) {
+    for i in 0..cmds.len() {
+        let c = cmds[i]
+        if c.kind == 1u8 {
+            ops.cmd_fetch(0u8, c.key, c.method, c.url, c.content_type, c.body, c.headers)
+        } else if c.kind == 2u8 {
+            ops.cmd_abort(c.key)
+        } else if c.kind == 3u8 {
+            ops.cmd_focus(c.id)
+        } else if c.kind == 4u8 {
+            ops.cmd_navigate(c.url, c.flag)
+        } else if c.kind == 5u8 {
+            ops.cmd_cap(c.id.to_u8(), c.key, c.body)
+        }
+    }
+}
+
 /// Diffs declared SSE/timer/route/load subscriptions and emits host commands.
 @inline(never)
 pub fn emit_effects(
@@ -216,20 +234,7 @@ pub fn emit_effects(
     }
 
     // 5. Imperative Cmds
-    for i in 0..cmds.len() {
-        let c = cmds[i]
-        if c.kind == 1u8 {
-            ops.cmd_fetch(0u8, c.key, c.method, c.url, c.content_type, c.body, c.headers)
-        } else if c.kind == 2u8 {
-            ops.cmd_abort(c.key)
-        } else if c.kind == 3u8 {
-            ops.cmd_focus(c.id)
-        } else if c.kind == 4u8 {
-            ops.cmd_navigate(c.url, c.flag)
-        } else if c.kind == 5u8 {
-            ops.cmd_cap(c.id.to_u8(), c.key, c.body)
-        }
-    }
+    emit_host_cmds(cmds, mut ops)
 
     // 6. Layout measurement aims (read before paint)
     for i in 0..aims.len() {

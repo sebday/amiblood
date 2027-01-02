@@ -347,9 +347,21 @@ priv fn run_event<S: Wire + Storable, M: Storable, P>(
             }
         }
     }
-    if all_skip && entry.pending_cmds.is_empty() {
+    if all_skip {
+        if entry.pending_cmds.is_empty() {
+            let _ = std.hot.try_box_put<S>(entry.state_box, move state)
+            return []
+        }
+        // Emit only queued imperative host commands (e.g. 50 Hz WebGL/WebAudio frames)
+        // without rebuilding the VDOM tree, diffing nodes, or rescanning shortcuts.
+        let ops = std.mem.replace(mut entry.ops, OpBuf.new())
+        ops.clear(entry.rec.epoch)
+        let cmds = std.mem.replace(mut entry.pending_cmds, [])
+        emit_host_cmds(cmds, mut ops)
+        let out = ops.encode()
+        entry.ops = move ops
         let _ = std.hot.try_box_put<S>(entry.state_box, move state)
-        return []
+        return out
     }
     entry.dirty = true
     let out = run_commit_with_state(mut entry, part, state, false)
