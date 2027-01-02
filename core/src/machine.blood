@@ -35,6 +35,18 @@ pub fn Amiga.new_bloodstart() -> Amiga {
     m
 }
 
+/// Boots a WHDLoad .zip archive directly on this Bloodstart machine using our
+/// clean-room WHDLoad runner (optional Kickstart ROM + .RTB bytes for KickEmu).
+pub fn Amiga.boot_whdload_zip(mut m: Amiga, zip: [u8], kick_rom: [u8], kick_rtb: [u8]) -> bool {
+    if !m.bus.bloodstart {
+        m.bus = Bus.new(build_bloodstart_rom())
+    }
+    m.frame = 0u64
+    m.chip_clk_rem = 0u32
+    m.cpu_cyc_debt = 0u32
+    whd_boot_zip(mut m.cpu, mut m.bus, zip, kick_rom, kick_rtb)
+}
+
 pub fn Amiga.reset(mut m: Amiga) {
     m.cpu.reset(mut m.bus)
     // A1200 Kickstart 3.1 reset PC is $F800D2. Kickstart 1.3 uses $FC00D2.

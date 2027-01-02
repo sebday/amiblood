@@ -1,0 +1,1697 @@
+namespace amiga_core
+
+// Clean-room WHDLoad .zip / .slave runner for Bloodstart 40.68.
+// Uses ONLY the public whdload.i ABI (WHDLOADS header + resload jump table).
+// Zero FFI, zero Fs, zero Stdio — compiles cleanly to native and wasm32.
+
+pub const TRAP_WHD_BASE: u16 = 0x300u16
+pub const TRAP_WHD_END: u16  = 0x323u16
+
+// Each trap stub in Bloodstart ROM is 4 bytes: [$A000 | id, $4E75 (RTS)].
+// Placing resload directly at trap_stub_addr(TRAP_WHD_BASE) gives exact 4-byte
+// jump table slots at resload + 0x00 .. resload + 0x8C!
+pub const WHD_RESLOAD_BASE: u32 = 0x00F81C00u32 // BK_TRAP_TABLE (0xF81000) + 0x300 * 4
+pub const WHD_ABORT_ADDR: u32   = 0x00F81C04u32 // resload_Abort
+
+// High Fast RAM layout reserved for the WHDLoad runner (above ExpMem):
+//   0x00200000 .. 0x008FFFFF : ExpMem (up to 7 MB, including relocated Kickstart)
+//   0x00900000 .. 0x009EFFFF : Loaded .slave HUNK executable
+//   0x009F0000 .. 0x009F0FFF : Static WHDLoad structs (whdload_time, etc.)
+//   0x009F1000 .. 0x009F4000 : User stack (USP)
+//   0x009F4000 .. 0x009F8000 : Supervisor stack (SSP)
+pub const WHD_EXPMEM_BASE: u32 = 0x00200000u32
+pub const WHD_SLAVE_BASE: u32  = 0x00900000u32
+pub const WHD_TIME_ADDR: u32   = 0x009F0000u32
+pub const WHD_USP_INIT: u32    = 0x009F3FFCu32
+pub const WHD_SSP_INIT: u32    = 0x009F7FFCu32
+
+// WHDLoad slave flags (ws_Flags)
+pub const WHDLF_DISK: u16        = 0x0001u16
+pub const WHDLF_NOERROR: u16     = 0x0002u16
+pub const WHDLF_EMULTRAP: u16    = 0x0004u16
+pub const WHDLF_NODIVZERO: u16   = 0x0008u16
+pub const WHDLF_REQ68020: u16    = 0x0010u16
+pub const WHDLF_REQAGA: u16      = 0x0020u16
+pub const WHDLF_CLEARMEM: u16    = 0x1000u16
+pub const WHDLF_EXAMINE: u16     = 0x2000u16
+
+// resload_Control tags (WHDLTAG_TAGBASE = TAG_USER | 0x08000000 = 0x88000000)
+pub const WHDLTAG_ATTNFLAGS_GET: u32   = 0x88000000u32
+pub const WHDLTAG_ECLOCKFREQ_GET: u32  = 0x88000001u32
+pub const WHDLTAG_MONITOR_GET: u32     = 0x88000002u32
+pub const WHDLTAG_BPLCON0_DEF: u32     = 0x88000003u32
+pub const WHDLTAG_KEYTRANS_GET: u32    = 0x88000004u32
+pub const WHDLTAG_CHIPREVBITS_GET: u32 = 0x88000005u32
+pub const WHDLTAG_BUTTONWAIT_GET: u32  = 0x88000006u32
+pub const WHDLTAG_CUSTOM1_GET: u32     = 0x88000007u32
+pub const WHDLTAG_CUSTOM2_GET: u32     = 0x88000008u32
+pub const WHDLTAG_CUSTOM3_GET: u32     = 0x88000009u32
+pub const WHDLTAG_CUSTOM4_GET: u32     = 0x8800000Au32
+pub const WHDLTAG_CUSTOM5_GET: u32     = 0x8800000Bu32
+pub const WHDLTAG_CBSWITCH_SET: u32    = 0x8800000Cu32
+pub const WHDLTAG_VERSION_GET: u32     = 0x88000011u32
+pub const WHDLTAG_REVISION_GET: u32    = 0x88000012u32
+pub const WHDLTAG_BUILD_GET: u32       = 0x88000013u32
+pub const WHDLTAG_TIME_GET: u32        = 0x88000014u32
+pub const WHDLTAG_LANG_GET: u32        = 0x88000015u32
+pub const WHDLTAG_EXPMEM_GET: u32      = 0x88000016u32
+
+// resload_Relocate tags
+pub const WHDLTAG_CHIPPTR: u32 = 0x88000001u32
+pub const WHDLTAG_FASTPTR: u32 = 0x88000002u32
+pub const WHDLTAG_ALIGN: u32   = 0x88000003u32
+pub const WHDLTAG_LOADSEG: u32 = 0x88000004u32
+
+// AmigaDOS error codes returned in D1
+pub const WHD_ERR_NOT_FOUND: u32 = 205u32
+pub const WHD_ERR_NO_MORE: u32   = 232u32
+
+pub struct WhdFile {
+    pub path: str
+    pub lower: str
+    pub data: Vec<u8>
+}
+
+pub struct WhdExDir {
+    pub fib_addr: u32
+    pub names: Vec<str>
+    pub is_dir: Vec<bool>
+    pub sizes: Vec<u32>
+    pub pos: u64
+}
+
+pub struct WhdKickChoice {
+    pub crc: u16
+    pub name: str
+}
+
+pub struct WhdZipInfo {
+    pub slave_path: str
+    pub title: str
+    pub ws_version: u16
+    pub ws_flags: u16
+    pub base_mem_size: u32
+    pub exp_mem_req: i32
+    pub kick_size: u32
+    pub kick_choices: Vec<WhdKickChoice>
+}
+
+pub struct WhdState {
+    pub active: bool
+    pub slave_base: u32
+    pub base_mem_size: u32
+    pub exp_mem_base: u32
+    pub exp_mem_size: u32
+    pub kick_base: u32
+    pub kick_size: u32
+    pub kick_crc: u16
+    pub ws_version: u16
+    pub ws_flags: u16
+    pub ws_loader: u16
+    pub current_dir: str
+    pub title: str
+    pub files: Vec<WhdFile>
+    pub ex_dirs: Vec<WhdExDir>
+    pub cbswitch: u32
+    pub cacr: u32
+    pub cpu_flags: u32
+    pub unimpl_resload: Vec<u32>
+}
+
+pub fn WhdState.new() -> WhdState {
+    WhdState {
+        active: false,
+        slave_base: WHD_SLAVE_BASE,
+        base_mem_size: 0u32,
+        exp_mem_base: 0u32,
+        exp_mem_size: 0u32,
+        kick_base: 0u32,
+        kick_size: 0u32,
+        kick_crc: 0u16,
+        ws_version: 0u16,
+        ws_flags: 0u16,
+        ws_loader: 0u16,
+        current_dir: "",
+        title: "",
+        files: [],
+        ex_dirs: [],
+        cbswitch: 0u32,
+        cacr: 0u32,
+        cpu_flags: 0u32,
+        unimpl_resload: [],
+    }
+}
+
+// =========================================================================
+// Helpers: ASCII case folding, path normalization, big/little-endian reads
+// =========================================================================
+
+pub fn whd_lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed => s.clone() }
+}
+
+@overflow(wrap)
+priv fn whd_le16(buf: [u8], at: u64) -> u16 {
+    if at + 1u64 >= buf.len() { return 0u16 }
+    buf[at].to_u16() | (buf[at + 1u64].to_u16() << 8u16)
+}
+
+@overflow(wrap)
+priv fn whd_le32(buf: [u8], at: u64) -> u32 {
+    if at + 3u64 >= buf.len() { return 0u32 }
+    buf[at].to_u32()
+        | (buf[at + 1u64].to_u32() << 8u32)
+        | (buf[at + 2u64].to_u32() << 16u32)
+        | (buf[at + 3u64].to_u32() << 24u32)
+}
+
+@overflow(wrap)
+pub fn whd_be16(buf: [u8], at: u64) -> u16 {
+    if at + 1u64 >= buf.len() { return 0u16 }
+    (buf[at].to_u16() << 8u16) | buf[at + 1u64].to_u16()
+}
+
+@overflow(wrap)
+pub fn whd_be32(buf: [u8], at: u64) -> u32 {
+    if at + 3u64 >= buf.len() { return 0u32 }
+    (buf[at].to_u32() << 24u32)
+        | (buf[at + 1u64].to_u32() << 16u32)
+        | (buf[at + 2u64].to_u32() << 8u32)
+        | buf[at + 3u64].to_u32()
+}
+
+priv fn whd_bytes_str(buf: [u8], at: u64, n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < n && at + i < buf.len() {
+        out.push_byte(buf[at + i])
+        i += 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed => "" }
+}
+
+priv fn whd_cstr_from_slice(buf: [u8], at: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = at
+    let lim = at + 256u64
+    while i < buf.len() && i < lim {
+        let b = buf[i]
+        if b == 0u8 { break }
+        out.push_byte(b)
+        i += 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed => "" }
+}
+
+priv fn whd_read_bus_cstr(mut bus: Bus, addr: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0u32
+    while i < 256u32 {
+        let b = bus.read8(addr + i)
+        if b == 0u8 { break }
+        out.push_byte(b)
+        i += 1u32
+    }
+    try { out.to_str()? } catch { std.Malformed => "" }
+}
+
+// Normalize a relative VFS path:
+// - Strip any Amiga volume prefix before ':' (e.g. "SYS:foo" -> "foo")
+// - Replace '\' with '/'
+// - Strip leading/trailing '/' and "./", collapse "//", resolve ".."
+// - Lowercase ASCII
+pub fn whd_norm_path(raw: str) -> str {
+    // Strip Amiga volume prefix (everything up to and including last ':')
+    let start = 0u64
+    let i = 0u64
+    while i < raw.len() {
+        if raw.byte(i) == 58u8 { // ':'
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    let parts = Vec.new<str>()
+    let cur = std.bytes.Bytes.new()
+    i = start
+    while i <= raw.len() {
+        let sep = if i == raw.len() { true } else {
+            let b = raw.byte(i)
+            b == 47u8 || b == 92u8
+        }
+        if sep {
+            let seg = try { cur.to_str()? } catch { std.Malformed => "" }
+            cur = std.bytes.Bytes.new()
+            if seg.len() > 0u64 && seg != "." {
+                if seg == ".." {
+                    if parts.len() > 0u64 {
+                        let _ = try { parts.pop()? } catch { std.NotFound => "" }
+                    }
+                } else {
+                    parts.push(whd_lower_ascii(seg))
+                }
+            }
+        } else {
+            cur.push_byte(raw.byte(i))
+        }
+        i += 1u64
+    }
+    let out = std.bytes.Bytes.new()
+    let p = 0u64
+    while p < parts.len() {
+        if p > 0u64 { out.push_byte(47u8) }
+        let s = parts[p].clone()
+        let k = 0u64
+        while k < s.len() {
+            out.push_byte(s.byte(k))
+            k += 1u64
+        }
+        p += 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed => "" }
+}
+
+priv fn whd_parent_dir(norm: str) -> str {
+    let i = norm.len()
+    while i > 0u64 {
+        i -= 1u64
+        if norm.byte(i) == 47u8 {
+            return norm[0u64..i].clone()
+        }
+    }
+    ""
+}
+
+priv fn whd_basename(path: str) -> str {
+    let i = path.len()
+    while i > 0u64 {
+        i -= 1u64
+        let b = path.byte(i)
+        if b == 47u8 || b == 92u8 {
+            return path[(i + 1u64)..path.len()].clone()
+        }
+    }
+    path.clone()
+}
+
+// =========================================================================
+// Pure-Blood ZIP extractor (Central Directory + Local fallback, store/deflate)
+// =========================================================================
+
+pub struct ZipEntry {
+    pub name: str
+    pub data: Vec<u8>
+}
+
+priv fn whd_inflate_member(zip: [u8], data_at: u64, comp: u64, uncomp: u64, method: u16) -> Option<Vec<u8>> {
+    if data_at + comp > zip.len() {
+        return Option.None
+    }
+    if method == 0u16 {
+        let out = Vec.filled<u8>(comp, 0u8)
+        let i = 0u64
+        while i < comp {
+            out[i] = zip[data_at + i]
+            i += 1u64
+        }
+        return Option.Some(move out)
+    }
+    if method == 8u16 {
+        let packed = Vec.filled<u8>(comp, 0u8)
+        let i = 0u64
+        while i < comp {
+            packed[i] = zip[data_at + i]
+            i += 1u64
+        }
+        let limit = if uncomp > 0u64 { uncomp + 65536u64 } else { 16777216u64 }
+        let inflated = try {
+            std.compress.deflate.inflate_raw(packed.view_of(), limit)?
+        } catch {
+            std.compress.deflate.Error.Malformed => Vec.new<u8>(),
+            std.compress.deflate.Error.Truncated => Vec.new<u8>(),
+            std.compress.deflate.Error.OutputTooLarge => Vec.new<u8>(),
+            std.compress.deflate.Error.ChecksumMismatch => Vec.new<u8>(),
+            std.compress.deflate.Error.BlockLimit => Vec.new<u8>(),
+            std.compress.deflate.Error.UnsupportedDictionary => Vec.new<u8>(),
+        }
+        if uncomp > 0u64 && inflated.len() == 0u64 {
+            return Option.None
+        }
+        return Option.Some(move inflated)
+    }
+    Option.None
+}
+
+priv fn whd_find_eocd(zip: [u8]) -> Option<u64> {
+    if zip.len() < 22u64 { return Option.None }
+    let min_pos = if zip.len() > 65557u64 { zip.len() - 65557u64 } else { 0u64 }
+    let pos = zip.len() - 22u64
+    loop {
+        if zip[pos] == 0x50u8 && zip[pos + 1u64] == 0x4Bu8 && zip[pos + 2u64] == 0x05u8 && zip[pos + 3u64] == 0x06u8 {
+            return Option.Some(pos)
+        }
+        if pos == min_pos { break }
+        pos -= 1u64
+    }
+    Option.None
+}
+
+// Extract all regular files from a ZIP archive (supports stored & deflate).
+// Uses Central Directory first (handles data descriptors / bit 3 cleanly).
+pub fn whd_zip_extract_all(zip: [u8], skip_info: bool) -> Vec<ZipEntry> {
+    let entries = Vec.new<ZipEntry>()
+    let eocd_opt = whd_find_eocd(zip)
+    if eocd_opt is .Some(eocd) {
+        let cd_count = whd_le16(zip, eocd + 10u64).to_u64()
+        let cd_off = whd_le32(zip, eocd + 16u64).to_u64()
+        let pos = cd_off
+        let idx = 0u64
+        while idx < cd_count && pos + 46u64 <= zip.len() {
+            if zip[pos] != 0x50u8 || zip[pos + 1u64] != 0x4Bu8 || zip[pos + 2u64] != 0x01u8 || zip[pos + 3u64] != 0x02u8 {
+                break
+            }
+            let method = whd_le16(zip, pos + 10u64)
+            let comp = whd_le32(zip, pos + 20u64).to_u64()
+            let uncomp = whd_le32(zip, pos + 24u64).to_u64()
+            let namelen = whd_le16(zip, pos + 28u64).to_u64()
+            let extralen = whd_le16(zip, pos + 30u64).to_u64()
+            let commentlen = whd_le16(zip, pos + 32u64).to_u64()
+            let lhof = whd_le32(zip, pos + 42u64).to_u64()
+            let name = whd_bytes_str(zip, pos + 46u64, namelen)
+            pos = pos + 46u64 + namelen + extralen + commentlen
+            idx += 1u64
+
+            if name.len() == 0u64 || name.byte(name.len() - 1u64) == 47u8 {
+                continue
+            }
+            if skip_info {
+                let low = whd_lower_ascii(name.clone())
+                if low.ends_with(".info") { continue }
+            }
+            if lhof + 30u64 > zip.len() { continue }
+            if zip[lhof] != 0x50u8 || zip[lhof + 1u64] != 0x4Bu8 || zip[lhof + 2u64] != 0x03u8 || zip[lhof + 3u64] != 0x04u8 {
+                continue
+            }
+            let lh_nlen = whd_le16(zip, lhof + 26u64).to_u64()
+            let lh_elen = whd_le16(zip, lhof + 28u64).to_u64()
+            let data_at = lhof + 30u64 + lh_nlen + lh_elen
+            let data_opt = whd_inflate_member(zip, data_at, comp, uncomp, method)
+            if data_opt is .Some(d) {
+                entries.push(ZipEntry { name, data: move d })
+            }
+        }
+        return entries
+    }
+
+    // Fallback: sequential Local File Header scan
+    let at = 0u64
+    while at + 30u64 <= zip.len() {
+        if zip[at] != 0x50u8 || zip[at + 1u64] != 0x4Bu8 || zip[at + 2u64] != 0x03u8 || zip[at + 3u64] != 0x04u8 {
+            if zip[at] == 0x50u8 && zip[at + 1u64] == 0x4Bu8 && zip[at + 2u64] == 0x01u8 && zip[at + 3u64] == 0x02u8 {
+                break
+            }
+            at += 1u64
+            continue
+        }
+        let method = whd_le16(zip, at + 8u64)
+        let comp = whd_le32(zip, at + 18u64).to_u64()
+        let uncomp = whd_le32(zip, at + 22u64).to_u64()
+        let namelen = whd_le16(zip, at + 26u64).to_u64()
+        let extralen = whd_le16(zip, at + 28u64).to_u64()
+        let data_at = at + 30u64 + namelen + extralen
+        if data_at + comp > zip.len() { break }
+        let name = whd_bytes_str(zip, at + 30u64, namelen)
+        at = data_at + comp
+        if name.len() == 0u64 || name.byte(name.len() - 1u64) == 47u8 { continue }
+        if skip_info && whd_lower_ascii(name.clone()).ends_with(".info") { continue }
+        let data_opt = whd_inflate_member(zip, data_at, comp, uncomp, method)
+        if data_opt is .Some(d) {
+            entries.push(ZipEntry { name, data: move d })
+        }
+    }
+    entries
+}
+
+// Extract all .adf images (stored or deflate) from a plain zipped ADF archive.
+pub fn zip_extract_adfs(zip: [u8]) -> Vec<Vec<u8>> {
+    let entries = whd_zip_extract_all(zip, true)
+    let out = Vec.new<Vec<u8>>()
+    for e in entries {
+        let low = whd_lower_ascii(e.name.clone())
+        if low.ends_with(".adf") && e.data.len() >= 512u64 && e.data.len() <= 2097152u64 {
+            out.push(e.data.clone())
+        }
+    }
+    out
+}
+
+// =========================================================================
+// WHDLOADS slave header parsing
+// =========================================================================
+
+pub struct WhdSlaveHeader {
+    pub hdr_off: u64
+    pub ws_version: u16
+    pub ws_flags: u16
+    pub base_mem_size: u32
+    pub exec_install: u32
+    pub game_loader: u16
+    pub current_dir: str
+    pub key_debug: u8
+    pub key_exit: u8
+    pub exp_mem_req: i32
+    pub title: str
+    pub kick_size: u32
+    pub kick_crc: u16
+    pub kick_choices: Vec<WhdKickChoice>
+}
+
+pub fn whd_find_header_off(data: [u8]) -> Option<u64> {
+    if data.len() < 34u64 { return Option.None }
+    let i = 4u64
+    while i + 8u64 <= data.len() {
+        if data[i] == 87u8 && data[i + 1u64] == 72u8 && data[i + 2u64] == 68u8 && data[i + 3u64] == 76u8
+            && data[i + 4u64] == 79u8 && data[i + 5u64] == 65u8 && data[i + 6u64] == 68u8 && data[i + 7u64] == 83u8
+        {
+            return Option.Some(i - 4u64)
+        }
+        i += 2u64
+    }
+    Option.None
+}
+
+@overflow(wrap)
+pub fn whd_parse_slave_header(data: [u8]) -> Option<WhdSlaveHeader> {
+    let off_opt = whd_find_header_off(data)
+    let base = match off_opt {
+        .Some(o) => o,
+        .None => return Option.None,
+    }
+    if base + 30u64 > data.len() { return Option.None }
+    let ws_version = whd_be16(data, base + 12u64)
+    let ws_flags = whd_be16(data, base + 14u64)
+    let base_mem_size = whd_be32(data, base + 16u64)
+    let exec_install = whd_be32(data, base + 20u64)
+    let game_loader = whd_be16(data, base + 24u64)
+    let cur_dir_off = whd_be16(data, base + 26u64).to_u64()
+    let current_dir = if cur_dir_off != 0u64 && base + cur_dir_off < data.len() {
+        whd_norm_path(whd_cstr_from_slice(data, base + cur_dir_off))
+    } else {
+        ""
+    }
+    let key_debug = 0u8
+    let key_exit = 0u8
+    let exp_mem_req = 0i32
+    if ws_version >= 8u16 && base + 36u64 <= data.len() {
+        key_debug = data[base + 30u64]
+        key_exit = data[base + 31u64]
+        exp_mem_req = whd_be32(data, base + 32u64).to_i32()
+    }
+    let title = ""
+    if ws_version >= 10u16 && base + 42u64 <= data.len() {
+        let name_off = whd_be16(data, base + 36u64).to_u64()
+        if name_off != 0u64 && base + name_off < data.len() {
+            title = whd_cstr_from_slice(data, base + name_off)
+        }
+    }
+    let kick_size = 0u32
+    let kick_crc = 0u16
+    let kick_choices = Vec.new<WhdKickChoice>()
+    if ws_version >= 16u16 && base + 50u64 <= data.len() {
+        let kickname_off = whd_be16(data, base + 42u64).to_u64()
+        kick_size = whd_be32(data, base + 44u64)
+        kick_crc = whd_be16(data, base + 48u64)
+        if kick_size != 0u32 && kickname_off != 0u64 && base + kickname_off < data.len() {
+            if kick_crc == 0xFFFFu16 {
+                let p = base + kickname_off
+                let guard = 0u32
+                while p + 4u64 <= data.len() && guard < 32u32 {
+                    let c = whd_be16(data, p)
+                    let no = whd_be16(data, p + 2u64).to_u64()
+                    p += 4u64
+                    guard += 1u32
+                    if c == 0u16 { break }
+                    let kn = if no != 0u64 && base + no < data.len() {
+                        whd_cstr_from_slice(data, base + no)
+                    } else { "" }
+                    kick_choices.push(WhdKickChoice { crc: c, name: kn })
+                }
+            } else {
+                let kn = whd_cstr_from_slice(data, base + kickname_off)
+                kick_choices.push(WhdKickChoice { crc: kick_crc, name: kn })
+            }
+        }
+    }
+    Option.Some(WhdSlaveHeader {
+        hdr_off: base,
+        ws_version,
+        ws_flags,
+        base_mem_size,
+        exec_install,
+        game_loader,
+        current_dir,
+        key_debug,
+        key_exit,
+        exp_mem_req,
+        title,
+        kick_size,
+        kick_crc,
+        kick_choices,
+    })
+}
+
+// Inspect a ZIP buffer to check whether it is a WHDLoad archive and what Kickstart it needs.
+pub fn zip_inspect_whdload(zip: [u8]) -> Option<WhdZipInfo> {
+    let entries = whd_zip_extract_all(zip, true)
+    for e in entries {
+        let low = whd_lower_ascii(e.name.clone())
+        if low.ends_with(".slave") {
+            let hdr_opt = whd_parse_slave_header(e.data.view_of())
+            if hdr_opt is .Some(hdr) {
+                let title = if hdr.title.len() > 0u64 {
+                    hdr.title.clone()
+                } else {
+                    let bn = whd_basename(e.name.clone())
+                    if bn.len() > 6u64 { bn[0u64..(bn.len() - 6u64)].clone() } else { bn }
+                }
+                return Option.Some(WhdZipInfo {
+                    slave_path: e.name.clone(),
+                    title,
+                    ws_version: hdr.ws_version,
+                    ws_flags: hdr.ws_flags,
+                    base_mem_size: hdr.base_mem_size,
+                    exp_mem_req: hdr.exp_mem_req,
+                    kick_size: hdr.kick_size,
+                    kick_choices: move hdr.kick_choices,
+                })
+            }
+        }
+    }
+    Option.None
+}
+
+// =========================================================================
+// CRC-16/IBM (reflected, poly 0xA001, init 0x0000) — matches WHDLoad resload_CRC16
+// =========================================================================
+
+@overflow(wrap)
+pub fn whd_crc16_slice(data: [u8]) -> u16 {
+    let crc: u16 = 0u16
+    let i = 0u64
+    while i < data.len() {
+        crc = crc ^ data[i].to_u16()
+        let b = 0u32
+        while b < 8u32 {
+            if (crc & 1u16) != 0u16 {
+                crc = (crc >> 1u16) ^ 0xA001u16
+            } else {
+                crc = crc >> 1u16
+            }
+            b += 1u32
+        }
+        i += 1u64
+    }
+    crc
+}
+
+@overflow(wrap)
+pub fn whd_crc16_bus(mut bus: Bus, addr: u32, len: u32) -> u16 {
+    let crc: u16 = 0u16
+    let i = 0u32
+    while i < len {
+        crc = crc ^ bus.read8(addr + i).to_u16()
+        let b = 0u32
+        while b < 8u32 {
+            if (crc & 1u16) != 0u16 {
+                crc = (crc >> 1u16) ^ 0xA001u16
+            } else {
+                crc = crc >> 1u16
+            }
+            b += 1u32
+        }
+        i += 1u32
+    }
+    crc
+}
+
+// =========================================================================
+// Slave HUNK loader (loads slave HUNK into WHD_SLAVE_BASE in high Fast RAM)
+// =========================================================================
+
+@overflow(wrap)
+priv fn whd_load_slave_hunk(mut bus: Bus, data: [u8], base_addr: u32) -> Option<u32> {
+    if data.len() < 20u64 || whd_be32(data, 0u64) != HUNK_HEADER {
+        // Fallback: raw binary with WHDLOADS header at offset 0
+        if whd_find_header_off(data) is .Some(off) {
+            let n = data.len() - off
+            let i = 0u64
+            while i < n {
+                bus.write8(base_addr + i.to_u32(), data[off + i])
+                i += 1u64
+            }
+            return Option.Some(base_addr)
+        }
+        return Option.None
+    }
+    let at = 4u64
+    let guard = 0u32
+    while at + 4u64 <= data.len() && guard < 64u32 {
+        let n = whd_be32(data, at)
+        at += 4u64
+        if n == 0u32 { break }
+        at += n.to_u64() * 4u64
+        guard += 1u32
+    }
+    if at + 12u64 > data.len() { return Option.None }
+    let table = whd_be32(data, at)
+    let first = whd_be32(data, at + 4u64)
+    let last = whd_be32(data, at + 8u64)
+    at += 12u64
+    if last < first || table == 0u32 || table > 64u32 { return Option.None }
+    let count = last - first + 1u32
+    let addrs = Vec.new<u32>()
+    let cur = base_addr
+    let i = 0u32
+    while i < count {
+        if at + 4u64 > data.len() { return Option.None }
+        let raw = whd_be32(data, at)
+        at += 4u64
+        if (raw & (HUNK_MEMF_CHIP | HUNK_MEMF_FAST)) == (HUNK_MEMF_CHIP | HUNK_MEMF_FAST) {
+            at += 4u64
+        }
+        let bytes = (raw & 0x3FFFFFFFu32) * 4u32
+        addrs.push(cur)
+        let z = 0u32
+        while z < bytes {
+            bus.write8(cur + z, 0u8)
+            z += 1u32
+        }
+        cur = (cur + bytes + 7u32) & 0xFFFFFFF8u32
+        i += 1u32
+    }
+    let hunk = first
+    let filled = false
+    guard = 0u32
+    while at + 4u64 <= data.len() && guard < 4096u32 {
+        let kind = whd_be32(data, at) & 0x3FFFFFFFu32
+        at += 4u64
+        guard += 1u32
+        if kind == HUNK_END {
+            hunk += 1u32
+            filled = false
+        } else if kind == HUNK_CODE || kind == HUNK_DATA {
+            if at + 4u64 > data.len() { break }
+            if filled { hunk += 1u32; filled = false }
+            let bytes = (whd_be32(data, at) & 0x3FFFFFFFu32) * 4u32
+            at += 4u64
+            let idx = (hunk - first).to_u64()
+            if idx >= addrs.len() { break }
+            let dest = addrs[idx]
+            let n = 0u32
+            while n < bytes && at < data.len() {
+                bus.write8(dest + n, data[at])
+                at += 1u64
+                n += 1u32
+            }
+            filled = true
+        } else if kind == HUNK_BSS {
+            if at + 4u64 > data.len() { break }
+            if filled { hunk += 1u32; filled = false }
+            at += 4u64
+            filled = true
+        } else if kind == HUNK_RELOC32 {
+            loop {
+                if at + 4u64 > data.len() { break }
+                let nrel = whd_be32(data, at)
+                at += 4u64
+                if nrel == 0u32 { break }
+                if at + 4u64 > data.len() { break }
+                let target = whd_be32(data, at)
+                at += 4u64
+                let tidx = (target - first).to_u64()
+                let hidx = (hunk - first).to_u64()
+                if tidx >= addrs.len() || hidx >= addrs.len() { break }
+                let tbase = addrs[tidx]
+                let hbase = addrs[hidx]
+                let r = 0u32
+                while r < nrel {
+                    if at + 4u64 > data.len() { break }
+                    let off = whd_be32(data, at)
+                    at += 4u64
+                    let v = bus.read32(hbase + off)
+                    bus.write32(hbase + off, v + tbase)
+                    r += 1u32
+                }
+            }
+        } else if kind == HUNK_RELOC32SHORT {
+            let words = 0u32
+            loop {
+                if at + 2u64 > data.len() { break }
+                let nrel = whd_be16(data, at).to_u32()
+                at += 2u64
+                words += 1u32
+                if nrel == 0u32 { break }
+                if at + 2u64 > data.len() { break }
+                let target = whd_be16(data, at).to_u32()
+                at += 2u64
+                words += 1u32
+                let tidx = (target - first).to_u64()
+                let hidx = (hunk - first).to_u64()
+                if tidx >= addrs.len() || hidx >= addrs.len() { break }
+                let tbase = addrs[tidx]
+                let hbase = addrs[hidx]
+                let r = 0u32
+                while r < nrel {
+                    if at + 2u64 > data.len() { break }
+                    let off = whd_be16(data, at).to_u32()
+                    at += 2u64
+                    words += 1u32
+                    let v = bus.read32(hbase + off)
+                    bus.write32(hbase + off, v + tbase)
+                    r += 1u32
+                }
+            }
+            if (words & 1u32) != 0u32 { at += 2u64 }
+        } else if kind == HUNK_DEBUG {
+            if at + 4u64 > data.len() { break }
+            let longs = whd_be32(data, at)
+            at += 4u64 + longs.to_u64() * 4u64
+        } else if kind == HUNK_SYMBOL {
+            loop {
+                if at + 4u64 > data.len() { break }
+                let sl = whd_be32(data, at)
+                at += 4u64
+                if sl == 0u32 { break }
+                at += sl.to_u64() * 4u64 + 4u64
+            }
+        } else {
+            break
+        }
+    }
+    Option.Some(addrs[0u64])
+}
+
+// =========================================================================
+// Boot a WHDLoad .zip archive into an Amiga machine
+// =========================================================================
+
+@overflow(wrap)
+pub fn whd_boot_zip(mut cpu: Cpu, mut bus: Bus, zip: [u8], kick_rom: [u8], kick_rtb: [u8]) -> bool {
+    let entries = whd_zip_extract_all(zip, true)
+    let slave_idx = 0u64
+    let found_slave = false
+    let i = 0u64
+    while i < entries.len() {
+        if whd_lower_ascii(entries[i].name.clone()).ends_with(".slave") {
+            slave_idx = i
+            found_slave = true
+            break
+        }
+        i += 1u64
+    }
+    if !found_slave { return false }
+
+    let slave_norm = whd_norm_path(entries[slave_idx].name.clone())
+    let slave_root = whd_parent_dir(slave_norm)
+    let hdr_opt = whd_parse_slave_header(entries[slave_idx].data.view_of())
+    let hdr = match hdr_opt {
+        .Some(h) => h,
+        .None => return false,
+    }
+
+    // Reset bus state cleanly for WHDLoad execution
+    bus.cia_a = Cia.new(true)
+    bus.cia_b = Cia.new(false)
+    bus.custom = Custom.new()
+    bus.cia_a.ddra = 0x03u8
+    bus.cia_a.pra = 0xFCu8 // OVL = 0 so $000000 maps to Chip RAM!
+    bus.cia_b.ddrb = 0xFFu8
+    bus.cia_b.prb = 0xFFu8
+    bus.custom.bplcon0 = 0x0200u16 // COLOR bit set
+    bus.custom.fmode = 0u16
+    bus.custom.dmacon = 0u16
+    bus.custom.intena = 0u16
+    bus.custom.intreq = 0u16
+    bus.custom.adkcon = 0u16
+    bus.bk = BloodstartState.new()
+    bus.bk.booted_disk = true
+    bus.phys_chip = true
+
+    // Clear Chip RAM and Fast RAM cleanly
+    let ci = 0u64
+    while ci < bus.chip.len() {
+        bus.chip[ci] = 0u8
+        ci += 1u64
+    }
+    let fi = 0u64
+    while fi < bus.fast.len() {
+        bus.fast[fi] = 0u8
+        fi += 1u64
+    }
+
+    // Install safe RTE stubs for exception vectors $08..$FC
+    let v = 8u32
+    while v < 256u32 {
+        bus.write32(v, BK_RTE_STUB)
+        v += 4u32
+    }
+
+    // Load slave HUNK into high Fast RAM at WHD_SLAVE_BASE
+    let sbase_opt = whd_load_slave_hunk(mut bus, entries[slave_idx].data.view_of(), WHD_SLAVE_BASE)
+    let slave_base = match sbase_opt {
+        .Some(a) => a,
+        .None => {
+            bus.phys_chip = false
+            return false
+        },
+    }
+
+    // Populate in-memory WHDLoad VFS relative to slave_root
+    let vfs_files = Vec.new<WhdFile>()
+    let root_prefix = if slave_root.len() > 0u64 { "${slave_root}/" } else { "" }
+    for e in entries {
+        let norm = whd_norm_path(e.name.clone())
+        let rel = if root_prefix.len() > 0u64 {
+            if norm.starts_with(root_prefix.clone()) {
+                norm[root_prefix.len()..norm.len()].clone()
+            } else {
+                continue
+            }
+        } else {
+            norm
+        }
+        if rel.len() == 0u64 { continue }
+        // Preserve original casing of basename where helpful, store normalized lower for lookups
+        let orig_rel = if root_prefix.len() > 0u64 && e.name.len() > root_prefix.len() {
+            e.name[root_prefix.len()..e.name.len()].clone()
+        } else {
+            e.name.clone()
+        }
+        vfs_files.push(WhdFile {
+            path: orig_rel,
+            lower: rel,
+            data: e.data.clone(),
+        })
+    }
+
+    // Compute ExpMem allocation (positive = required, negative = optional)
+    let exp_req_u32: u32 = if hdr.exp_mem_req > 0i32 {
+        hdr.exp_mem_req.to_u32()
+    } else if hdr.exp_mem_req < 0i32 {
+        (0i32 - hdr.exp_mem_req).to_u32()
+    } else {
+        0u32
+    }
+    let exp_max: u32 = WHD_SLAVE_BASE - WHD_EXPMEM_BASE // 7 MB
+    let exp_size = if exp_req_u32 > exp_max { exp_max } else { exp_req_u32 }
+    let exp_base = if exp_size > 0u32 { WHD_EXPMEM_BASE } else { 0u32 }
+
+    // Write allocated ExpMem base into slave_base + 0x20 (ws_ExpMem) for v8+ slaves!
+    if hdr.ws_version >= 8u16 && exp_size > 0u32 {
+        bus.write32(slave_base + 0x20u32, exp_base)
+    }
+
+    // Handle v16+ KickEmu automatic Kickstart loading & relocation
+    let kick_base = 0u32
+    let kick_size = 0u32
+    let kick_crc = 0u16
+    if hdr.ws_version >= 16u16 && hdr.kick_size != 0u32 && kick_rom.len() == hdr.kick_size.to_u64() {
+        let rom_crc = whd_crc16_slice(kick_rom)
+        let target_base = if exp_base != 0u32 { exp_base } else { WHD_EXPMEM_BASE }
+        whd_install_kickstart(mut bus, target_base, kick_rom, kick_rtb)
+        kick_base = target_base
+        kick_size = hdr.kick_size
+        kick_crc = rom_crc
+        // Write matched Kickstart CRC into ws_kickcrc (offset 0x30) and ensure ws_ExpMem points to kick_base!
+        bus.write16(slave_base + 0x30u32, rom_crc)
+        bus.write32(slave_base + 0x20u32, target_base)
+    }
+
+    // Initialize static whdload_time struct at WHD_TIME_ADDR (Amiga DateStamp: days, mins, ticks)
+    // Days since 1978-01-01 (~17500 = ~2026)
+    bus.write32(WHD_TIME_ADDR + 0u32, 17532u32)
+    bus.write32(WHD_TIME_ADDR + 4u32, 720u32)
+    bus.write32(WHD_TIME_ADDR + 8u32, 0u32)
+
+    let title = if hdr.title.len() > 0u64 { hdr.title.clone() } else { "WHDLoad" }
+    bus.bk.whd = WhdState {
+        active: true,
+        slave_base,
+        base_mem_size: hdr.base_mem_size,
+        exp_mem_base: exp_base,
+        exp_mem_size: exp_size,
+        kick_base,
+        kick_size,
+        kick_crc,
+        ws_version: hdr.ws_version,
+        ws_flags: hdr.ws_flags,
+        ws_loader: hdr.game_loader,
+        current_dir: hdr.current_dir.clone(),
+        title,
+        files: move vfs_files,
+        ex_dirs: [],
+        cbswitch: 0u32,
+        cacr: 0u32,
+        cpu_flags: 0u32,
+        unimpl_resload: [],
+    }
+
+    // Initialize 68020 CPU state per public WHDLoad spec
+    cpu = Cpu.new()
+    cpu.cpu020 = true
+    cpu.sr = 0x2000u16 // Supervisor mode, IPL 0
+    cpu.vbr = 0u32
+    cpu.usp = WHD_USP_INIT
+    cpu.a[0u64] = WHD_RESLOAD_BASE
+    cpu.a[7u64] = WHD_SSP_INIT - 4u32
+    bus.write32(cpu.a[7u64], WHD_ABORT_ADDR)
+    cpu.pc = slave_base + hdr.game_loader.to_u32()
+    bus.phys_chip = false
+    true
+}
+
+// =========================================================================
+// In-memory WHDLoad VFS lookups & mutations
+// =========================================================================
+
+priv fn whd_vfs_find(whd: WhdState, raw_name: str) -> Option<u64> {
+    let norm = whd_norm_path(raw_name)
+    if norm.len() == 0u64 { return Option.None }
+    // 1. Try under ws_CurrentDir first
+    if whd.current_dir.len() > 0u64 {
+        let full = "${whd.current_dir}/${norm}"
+        let i = 0u64
+        while i < whd.files.len() {
+            if whd.files[i].lower == full { return Option.Some(i) }
+            i += 1u64
+        }
+    }
+    // 2. Fallback: directly relative to slave root
+    let i = 0u64
+    while i < whd.files.len() {
+        if whd.files[i].lower == norm { return Option.Some(i) }
+        i += 1u64
+    }
+    Option.None
+}
+
+priv fn whd_vfs_resolve_write_path(whd: WhdState, raw_name: str) -> str {
+    let norm = whd_norm_path(raw_name)
+    if whd.current_dir.len() > 0u64 {
+        if norm.starts_with("${whd.current_dir}/") {
+            return norm
+        }
+        return "${whd.current_dir}/${norm}"
+    }
+    norm
+}
+
+priv fn whd_vfs_dir_prefix(whd: WhdState, raw_dir: str) -> str {
+    let norm = whd_norm_path(raw_dir)
+    if norm.len() == 0u64 {
+        return whd.current_dir.clone()
+    }
+    if whd.current_dir.len() > 0u64 {
+        if norm == whd.current_dir || norm.starts_with("${whd.current_dir}/") {
+            return norm
+        }
+        return "${whd.current_dir}/${norm}"
+    }
+    norm
+}
+
+priv fn whd_vfs_is_dir(whd: WhdState, dir_prefix: str) -> bool {
+    if dir_prefix.len() == 0u64 { return true }
+    let pfx = "${dir_prefix}/"
+    let i = 0u64
+    while i < whd.files.len() {
+        if whd.files[i].lower.starts_with(pfx.clone()) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn whd_collect_dir_children(whd: WhdState, dir_prefix: str) -> (Vec<str>, Vec<bool>, Vec<u32>) {
+    let names = Vec.new<str>()
+    let is_dir = Vec.new<bool>()
+    let sizes = Vec.new<u32>()
+    let seen = Vec.new<str>()
+    let pfx = if dir_prefix.len() > 0u64 { "${dir_prefix}/" } else { "" }
+
+    let i = 0u64
+    while i < whd.files.len() {
+        let low = whd.files[i].lower.clone()
+        let matches = if pfx.len() > 0u64 { low.starts_with(pfx.clone()) } else { true }
+        if matches {
+            let rest_low = low[pfx.len()..low.len()].clone()
+            let orig_path = whd.files[i].path.clone()
+            let rest_orig = if orig_path.len() >= pfx.len() {
+                orig_path[pfx.len()..orig_path.len()].clone()
+            } else {
+                rest_low.clone()
+            }
+            // Check if rest has a '/' (subdirectory!)
+            let slash = 0u64
+            let has_slash = false
+            let k = 0u64
+            while k < rest_low.len() {
+                if rest_low.byte(k) == 47u8 {
+                    slash = k
+                    has_slash = true
+                    break
+                }
+                k += 1u64
+            }
+            if has_slash {
+                let dlow = rest_low[0u64..slash].clone()
+                let dorig = if slash <= rest_orig.len() { rest_orig[0u64..slash].clone() } else { dlow.clone() }
+                let dup = false
+                for s in seen {
+                    if s == dlow { dup = true; break }
+                }
+                if !dup {
+                    seen.push(dlow)
+                    names.push(dorig)
+                    is_dir.push(true)
+                    sizes.push(0u32)
+                }
+            } else if rest_low.len() > 0u64 {
+                let dup = false
+                for s in seen {
+                    if s == rest_low { dup = true; break }
+                }
+                if !dup {
+                    seen.push(rest_low)
+                    names.push(rest_orig)
+                    is_dir.push(false)
+                    sizes.push(whd.files[i].data.len().to_u32())
+                }
+            }
+        }
+        i += 1u64
+    }
+    (names, is_dir, sizes)
+}
+
+@overflow(wrap)
+priv fn whd_write_fib(mut bus: Bus, fib_addr: u32, key: u32, name: str, is_dir: bool, size: u32) {
+    // Only write fib_DiskKey..fib_Comment (offsets 0..223); NEVER touch fib_Reserved
+    // (224..259), which KickEmu reuses/trims at the tail of its 0x108-byte lock struct!
+    let z = 0u32
+    while z < 224u32 {
+        bus.write8(fib_addr + z, 0u8)
+        z += 1u32
+    }
+    let entry_type: u32 = if is_dir { 2u32 } else { 0xFFFFFFFDu32 } // ST_USERDIR (+2) / ST_FILE (-3)
+    bus.write32(fib_addr + 0u32, key)
+    bus.write32(fib_addr + 4u32, entry_type)
+    // fib_FileName at +8: NUL-terminated C-string (max 107 chars)
+    let lim = if name.len() < 107u64 { name.len() } else { 107u64 }
+    let i = 0u64
+    while i < lim {
+        bus.write8(fib_addr + 8u32 + i.to_u32(), name.byte(i))
+        i += 1u64
+    }
+    bus.write8(fib_addr + 8u32 + lim.to_u32(), 0u8)
+    bus.write32(fib_addr + 116u32, 0u32) // fib_Protection
+    bus.write32(fib_addr + 120u32, entry_type) // fib_EntryType
+    bus.write32(fib_addr + 124u32, size) // fib_Size
+    bus.write32(fib_addr + 128u32, (size + 511u32) / 512u32) // fib_NumBlocks
+    bus.write32(fib_addr + 132u32, 17532u32) // fib_Date.ds_Days
+    bus.write32(fib_addr + 136u32, 720u32) // fib_Date.ds_Minute
+    bus.write32(fib_addr + 140u32, 0u32) // fib_Date.ds_Tick
+}
+
+// =========================================================================
+// resload_* trap implementations
+// =========================================================================
+
+@overflow(wrap)
+priv fn whd_resload_loadfile(mut cpu: Cpu, mut bus: Bus) {
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let dest = cpu.a[1u64]
+    let idx_opt = whd_vfs_find(bus.bk.whd, name)
+    match idx_opt {
+        .Some(idx) => {
+            let n = bus.bk.whd.files[idx].data.len()
+            let i = 0u64
+            while i < n {
+                let b = bus.bk.whd.files[idx].data[i]
+                bus.write8(dest + i.to_u32(), b)
+                i += 1u64
+            }
+            cpu.d[0u64] = n.to_u32()
+            cpu.d[1u64] = 0u32
+        },
+        .None => {
+            cpu.d[0u64] = 0u32
+            cpu.d[1u64] = WHD_ERR_NOT_FOUND
+        },
+    }
+}
+
+@overflow(wrap)
+priv fn whd_resload_loadfile_decrunch(mut cpu: Cpu, mut bus: Bus) {
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let dest = cpu.a[1u64]
+    let idx_opt = whd_vfs_find(bus.bk.whd, name)
+    match idx_opt {
+        .Some(idx) => {
+            let raw = bus.bk.whd.files[idx].data.clone()
+            let dec_opt = whd_decrunch_bytes(raw.view_of())
+            match dec_opt {
+                .Some(out) => {
+                    let n = out.len()
+                    let i = 0u64
+                    while i < n {
+                        bus.write8(dest + i.to_u32(), out[i])
+                        i += 1u64
+                    }
+                    cpu.d[0u64] = n.to_u32()
+                    cpu.d[1u64] = 0u32
+                },
+                .None => {
+                    let n = raw.len()
+                    let i = 0u64
+                    while i < n {
+                        bus.write8(dest + i.to_u32(), raw[i])
+                        i += 1u64
+                    }
+                    cpu.d[0u64] = n.to_u32()
+                    cpu.d[1u64] = 0u32
+                },
+            }
+        },
+        .None => {
+            cpu.d[0u64] = 0u32
+            cpu.d[1u64] = WHD_ERR_NOT_FOUND
+        },
+    }
+}
+
+@overflow(wrap)
+priv fn whd_resload_loadfile_offset(mut cpu: Cpu, mut bus: Bus) {
+    let size = cpu.d[0u64]
+    let offset = cpu.d[1u64]
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let dest = cpu.a[1u64]
+    let idx_opt = whd_vfs_find(bus.bk.whd, name)
+    match idx_opt {
+        .Some(idx) => {
+            let flen = bus.bk.whd.files[idx].data.len()
+            let off64 = offset.to_u64()
+            let i = 0u64
+            let sz64 = size.to_u64()
+            while i < sz64 && off64 + i < flen {
+                let b = bus.bk.whd.files[idx].data[off64 + i]
+                bus.write8(dest + i.to_u32(), b)
+                i += 1u64
+            }
+            cpu.d[0u64] = 0xFFFFFFFFu32
+            cpu.d[1u64] = 0u32
+        },
+        .None => {
+            cpu.d[0u64] = 0u32
+            cpu.d[1u64] = WHD_ERR_NOT_FOUND
+        },
+    }
+}
+
+@overflow(wrap)
+priv fn whd_resload_savefile(mut cpu: Cpu, mut bus: Bus) {
+    let size = cpu.d[0u64]
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let src = cpu.a[1u64]
+    let buf = Vec.filled<u8>(size.to_u64(), 0u8)
+    let i = 0u32
+    while i < size {
+        buf[i.to_u64()] = bus.read8(src + i)
+        i += 1u32
+    }
+    let idx_opt = whd_vfs_find(bus.bk.whd, name.clone())
+    match idx_opt {
+        .Some(idx) => {
+            bus.bk.whd.files[idx].data = move buf
+        },
+        .None => {
+            let wpath = whd_vfs_resolve_write_path(bus.bk.whd, name)
+            bus.bk.whd.files.push(WhdFile {
+                path: wpath.clone(),
+                lower: wpath,
+                data: move buf,
+            })
+        },
+    }
+    cpu.d[0u64] = 0xFFFFFFFFu32
+    cpu.d[1u64] = 0u32
+}
+
+@overflow(wrap)
+priv fn whd_resload_savefile_offset(mut cpu: Cpu, mut bus: Bus) {
+    let size = cpu.d[0u64]
+    let offset = cpu.d[1u64]
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let src = cpu.a[1u64]
+    let need_len = offset.to_u64() + size.to_u64()
+    let idx_opt = whd_vfs_find(bus.bk.whd, name.clone())
+    let idx = match idx_opt {
+        .Some(i) => i,
+        .None => {
+            let wpath = whd_vfs_resolve_write_path(bus.bk.whd, name)
+            let new_idx = bus.bk.whd.files.len()
+            bus.bk.whd.files.push(WhdFile {
+                path: wpath.clone(),
+                lower: wpath,
+                data: Vec.filled<u8>(need_len, 0u8),
+            })
+            new_idx
+        },
+    }
+    while bus.bk.whd.files[idx].data.len() < need_len {
+        bus.bk.whd.files[idx].data.push(0u8)
+    }
+    let i = 0u32
+    while i < size {
+        bus.bk.whd.files[idx].data[offset.to_u64() + i.to_u64()] = bus.read8(src + i)
+        i += 1u32
+    }
+    cpu.d[0u64] = 0xFFFFFFFFu32
+    cpu.d[1u64] = 0u32
+}
+
+@overflow(wrap)
+priv fn whd_resload_deletefile(mut cpu: Cpu, mut bus: Bus) {
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let idx_opt = whd_vfs_find(bus.bk.whd, name)
+    match idx_opt {
+        .Some(idx) => {
+            let keep = Vec.new<WhdFile>()
+            let i = 0u64
+            while i < bus.bk.whd.files.len() {
+                if i != idx {
+                    keep.push(WhdFile {
+                        path: bus.bk.whd.files[i].path.clone(),
+                        lower: bus.bk.whd.files[i].lower.clone(),
+                        data: bus.bk.whd.files[i].data.clone(),
+                    })
+                }
+                i += 1u64
+            }
+            bus.bk.whd.files = move keep
+            cpu.d[0u64] = 0xFFFFFFFFu32
+            cpu.d[1u64] = 0u32
+        },
+        .None => {
+            cpu.d[0u64] = 0u32
+            cpu.d[1u64] = WHD_ERR_NOT_FOUND
+        },
+    }
+}
+
+@overflow(wrap)
+priv fn whd_resload_getfilesize(mut cpu: Cpu, mut bus: Bus) {
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let idx_opt = whd_vfs_find(bus.bk.whd, name)
+    match idx_opt {
+        .Some(idx) => { cpu.d[0u64] = bus.bk.whd.files[idx].data.len().to_u32() },
+        .None => { cpu.d[0u64] = 0u32 },
+    }
+}
+
+@overflow(wrap)
+priv fn whd_resload_getfilesize_dec(mut cpu: Cpu, mut bus: Bus) {
+    let name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let idx_opt = whd_vfs_find(bus.bk.whd, name)
+    match idx_opt {
+        .Some(idx) => {
+            let dec_sz = whd_decrunched_size(bus.bk.whd.files[idx].data.view_of())
+            cpu.d[0u64] = if dec_sz > 0u32 { dec_sz } else { bus.bk.whd.files[idx].data.len().to_u32() }
+        },
+        .None => { cpu.d[0u64] = 0u32 },
+    }
+}
+
+@overflow(wrap)
+priv fn whd_resload_diskload(mut cpu: Cpu, mut bus: Bus) {
+    let offset = cpu.d[0u64]
+    let size = cpu.d[1u64]
+    let disknum = cpu.d[2u64] & 0xFFu32
+    let dest = cpu.a[0u64]
+    let dname = "disk.${disknum}"
+    let idx_opt = whd_vfs_find(bus.bk.whd, dname)
+    match idx_opt {
+        .Some(idx) => {
+            let flen = bus.bk.whd.files[idx].data.len()
+            let off64 = offset.to_u64()
+            let sz64 = size.to_u64()
+            let i = 0u64
+            while i < sz64 {
+                let b = if off64 + i < flen { bus.bk.whd.files[idx].data[off64 + i] } else { 0u8 }
+                bus.write8(dest + i.to_u32(), b)
+                i += 1u64
+            }
+            cpu.d[0u64] = 0xFFFFFFFFu32
+            cpu.d[1u64] = 0u32
+        },
+        .None => {
+            cpu.d[0u64] = 0u32
+            cpu.d[1u64] = WHD_ERR_NOT_FOUND
+        },
+    }
+}
+
+@overflow(wrap)
+priv fn whd_resload_listfiles(mut cpu: Cpu, mut bus: Bus) {
+    let bufsize = cpu.d[0u64]
+    let dirname = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let buf = cpu.a[1u64]
+    let prefix = whd_vfs_dir_prefix(bus.bk.whd, dirname)
+    let (names, _, _) = whd_collect_dir_children(bus.bk.whd, prefix)
+    let written = 0u32
+    let count = 0u32
+    for nm in names {
+        let need = nm.len().to_u32() + 1u32
+        if written + need > bufsize { break }
+        let k = 0u64
+        while k < nm.len() {
+            bus.write8(buf + written + k.to_u32(), nm.byte(k))
+            k += 1u64
+        }
+        bus.write8(buf + written + nm.len().to_u32(), 0u8)
+        written += need
+        count += 1u32
+    }
+    cpu.d[0u64] = count
+    cpu.d[1u64] = 0u32
+}
+
+@overflow(wrap)
+priv fn whd_resload_examine(mut cpu: Cpu, mut bus: Bus) {
+    let raw_name = whd_read_bus_cstr(mut bus, cpu.a[0u64])
+    let fib_addr = cpu.a[1u64]
+
+    // First check if it's a file
+    let fidx_opt = whd_vfs_find(bus.bk.whd, raw_name.clone())
+    if fidx_opt is .Some(idx) {
+        let nm = whd_basename(bus.bk.whd.files[idx].path.clone())
+        let sz = bus.bk.whd.files[idx].data.len().to_u32()
+        whd_write_fib(mut bus, fib_addr, (idx + 1u64).to_u32(), nm, false, sz)
+        cpu.d[0u64] = 0xFFFFFFFFu32
+        cpu.d[1u64] = 0u32
+        return
+    }
+
+    // Check if it's a directory (including "" = current dir)
+    let prefix = whd_vfs_dir_prefix(bus.bk.whd, raw_name.clone())
+    if whd_vfs_is_dir(bus.bk.whd, prefix.clone()) {
+        let (names, is_dir, sizes) = whd_collect_dir_children(bus.bk.whd, prefix.clone())
+        let dname = if raw_name.len() > 0u64 { whd_basename(raw_name) } else { "WHDLoad" }
+        whd_write_fib(mut bus, fib_addr, 1u32, dname, true, 0u32)
+        // Store/replace ExNext cursor for this fib_addr
+        let ex_idx = 0u64
+        let replaced = false
+        let i = 0u64
+        while i < bus.bk.whd.ex_dirs.len() {
+            if bus.bk.whd.ex_dirs[i].fib_addr == fib_addr {
+                ex_idx = i
+                replaced = true
+                break
+            }
+            i += 1u64
+        }
+        let ex = WhdExDir { fib_addr, names: move names, is_dir: move is_dir, sizes: move sizes, pos: 0u64 }
+        if replaced {
+            bus.bk.whd.ex_dirs[ex_idx] = move ex
+        } else {
+            bus.bk.whd.ex_dirs.push(move ex)
+        }
+        cpu.d[0u64] = 0xFFFFFFFFu32
+        cpu.d[1u64] = 0u32
+        return
+    }
+
+    cpu.d[0u64] = 0u32
+    cpu.d[1u64] = WHD_ERR_NOT_FOUND
+}
+
+@overflow(wrap)
+priv fn whd_resload_exnext(mut cpu: Cpu, mut bus: Bus) {
+    let fib_addr = cpu.a[0u64]
+    let slot = 0u64
+    let found = false
+    let i = 0u64
+    while i < bus.bk.whd.ex_dirs.len() {
+        if bus.bk.whd.ex_dirs[i].fib_addr == fib_addr {
+            slot = i
+            found = true
+            break
+        }
+        i += 1u64
+    }
+    if !found && bus.bk.whd.ex_dirs.len() > 0u64 {
+        slot = bus.bk.whd.ex_dirs.len() - 1u64
+        found = true
+    }
+    if !found {
+        cpu.d[0u64] = 0u32
+        cpu.d[1u64] = WHD_ERR_NO_MORE
+        return
+    }
+    let pos = bus.bk.whd.ex_dirs[slot].pos
+    if pos >= bus.bk.whd.ex_dirs[slot].names.len() {
+        cpu.d[0u64] = 0u32
+        cpu.d[1u64] = WHD_ERR_NO_MORE
+        return
+    }
+    let nm = bus.bk.whd.ex_dirs[slot].names[pos].clone()
+    let is_d = bus.bk.whd.ex_dirs[slot].is_dir[pos]
+    let sz = bus.bk.whd.ex_dirs[slot].sizes[pos]
+    bus.bk.whd.ex_dirs[slot].pos = pos + 1u64
+    whd_write_fib(mut bus, fib_addr, (pos + 2u64).to_u32(), nm, is_d, sz)
+    cpu.d[0u64] = 0xFFFFFFFFu32
+    cpu.d[1u64] = 0u32
+}
+
+@overflow(wrap)
+priv fn whd_resload_control(mut cpu: Cpu, mut bus: Bus) {
+    let tag_ptr = cpu.a[0u64]
+    let guard = 0u32
+    while tag_ptr != 0u32 && guard < 128u32 {
+        let tag = bus.read32(tag_ptr)
+        let data = bus.read32(tag_ptr + 4u32)
+        guard += 1u32
+        if tag == 0u32 { // TAG_DONE
+            break
+        } else if tag == 1u32 { // TAG_IGNORE
+            tag_ptr += 8u32
+            continue
+        } else if tag == 2u32 { // TAG_MORE
+            tag_ptr = data
+            continue
+        } else if tag == 3u32 { // TAG_SKIP
+            tag_ptr += (1u32 + data) * 8u32
+            continue
+        } else if tag == WHDLTAG_ATTNFLAGS_GET {
+            // 68010 | 68020 (A1200 68EC020)
+            bus.write32(tag_ptr + 4u32, 0x0003u32)
+        } else if tag == WHDLTAG_ECLOCKFREQ_GET {
+            bus.write32(tag_ptr + 4u32, 709379u32)
+        } else if tag == WHDLTAG_MONITOR_GET {
+            bus.write32(tag_ptr + 4u32, 0x00021000u32) // PAL_MONITOR_ID
+        } else if tag == WHDLTAG_BPLCON0_DEF {
+            bus.write32(tag_ptr + 4u32, 0x0200u32)
+        } else if tag == WHDLTAG_CHIPREVBITS_GET {
+            bus.write32(tag_ptr + 4u32, 0x0000000Fu32) // AGA (AA Alice + Lisa)
+        } else if tag == WHDLTAG_VERSION_GET {
+            bus.write32(tag_ptr + 4u32, 18u32)
+        } else if tag == WHDLTAG_REVISION_GET {
+            bus.write32(tag_ptr + 4u32, 2u32)
+        } else if tag == WHDLTAG_BUILD_GET {
+            bus.write32(tag_ptr + 4u32, 1u32)
+        } else if tag == WHDLTAG_BUTTONWAIT_GET
+            || tag == WHDLTAG_CUSTOM1_GET
+            || tag == WHDLTAG_CUSTOM2_GET
+            || tag == WHDLTAG_CUSTOM3_GET
+            || tag == WHDLTAG_CUSTOM4_GET
+            || tag == WHDLTAG_CUSTOM5_GET
+            || tag == WHDLTAG_LANG_GET
+            || tag == WHDLTAG_KEYTRANS_GET
+        {
+            bus.write32(tag_ptr + 4u32, 0u32)
+        } else if tag == WHDLTAG_CBSWITCH_SET {
+            bus.bk.whd.cbswitch = data
+        } else if tag == WHDLTAG_TIME_GET {
+            bus.write32(tag_ptr + 4u32, WHD_TIME_ADDR)
+        } else if tag == WHDLTAG_EXPMEM_GET {
+            bus.write32(tag_ptr + 4u32, bus.bk.whd.exp_mem_base)
+        }
+        tag_ptr += 8u32
+    }
+    cpu.d[0u64] = 0xFFFFFFFFu32
+}
+
+// =========================================================================
+// Main WHDLoad resload trap dispatcher (traps 0x300 .. 0x323)
+// =========================================================================
+
+@overflow(wrap)
+pub fn whd_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
+    if trap_id < TRAP_WHD_BASE || trap_id > TRAP_WHD_END {
+        return 0u32
+    }
+    let off = (trap_id - TRAP_WHD_BASE).to_u32() * 4u32
+    match off {
+        0x00u32 => { // resload_Install
+            16u32
+        },
+        0x04u32 => { // resload_Abort
+            bus.bk.program_exited = true
+            cpu.pc = 0x00F800D4u32 // Bloodstart idle loop
+            16u32
+        },
+        0x08u32 => { // resload_LoadFile
+            whd_resload_loadfile(mut cpu, mut bus)
+            32u32
+        },
+        0x0Cu32 => { // resload_SaveFile
+            whd_resload_savefile(mut cpu, mut bus)
+            32u32
+        },
+        0x10u32 => { // resload_SetCACR (D0=val, D1=mask -> D0=old)
+            let old = bus.bk.whd.cacr
+            let mask = cpu.d[1u64]
+            bus.bk.whd.cacr = (old & (mask ^ 0xFFFFFFFFu32)) | (cpu.d[0u64] & mask)
+            cpu.d[0u64] = old
+            12u32
+        },
+        0x14u32 => { // resload_ListFiles
+            whd_resload_listfiles(mut cpu, mut bus)
+            32u32
+        },
+        0x18u32 => { // resload_Decrunch (A0=src, A1=dest -> D0=size)
+            cpu.d[0u64] = whd_resload_decrunch(mut bus, cpu.a[0u64], cpu.a[1u64])
+            64u32
+        },
+        0x1Cu32 => { // resload_LoadFileDecrunch
+            whd_resload_loadfile_decrunch(mut cpu, mut bus)
+            64u32
+        },
+        0x20u32 => { // resload_FlushCache
+            8u32
+        },
+        0x24u32 => { // resload_GetFileSize
+            whd_resload_getfilesize(mut cpu, mut bus)
+            16u32
+        },
+        0x28u32 => { // resload_DiskLoad
+            whd_resload_diskload(mut cpu, mut bus)
+            32u32
+        },
+        0x2Cu32 => { // resload_DiskLoadDev (read Disk.1)
+            let saved_d2 = cpu.d[2u64]
+            cpu.d[2u64] = 1u32
+            whd_resload_diskload(mut cpu, mut bus)
+            cpu.d[2u64] = saved_d2
+            32u32
+        },
+        0x30u32 => { // resload_CRC16 (D0=len, A0=addr -> D0=crc16)
+            cpu.d[0u64] = whd_crc16_bus(mut bus, cpu.a[0u64], cpu.d[0u64]).to_u32()
+            32u32
+        },
+        0x34u32 => { // resload_Control (A0=taglist -> D0=ok)
+            whd_resload_control(mut cpu, mut bus)
+            24u32
+        },
+        0x38u32 => { // resload_SaveFileOffset
+            whd_resload_savefile_offset(mut cpu, mut bus)
+            32u32
+        },
+        0x3Cu32 => { 8u32 }, // resload_ProtectRead
+        0x40u32 => { 8u32 }, // resload_ProtectReadWrite
+        0x44u32 => { 8u32 }, // resload_ProtectWrite
+        0x48u32 => { 8u32 }, // resload_ProtectRemove
+        0x4Cu32 => { // resload_LoadFileOffset
+            whd_resload_loadfile_offset(mut cpu, mut bus)
+            32u32
+        },
+        0x50u32 => { // resload_Relocate (A0=addr, A1=taglist -> D0=size)
+            cpu.d[0u64] = whd_resload_relocate(mut bus, cpu.a[0u64], cpu.a[1u64])
+            64u32
+        },
+        0x54u32 => { // resload_Delay (D0=tenths of a second)
+            // Brief non-blocking delay so startup doesn't stall
+            200u32
+        },
+        0x58u32 => { // resload_DeleteFile
+            whd_resload_deletefile(mut cpu, mut bus)
+            24u32
+        },
+        0x5Cu32 => { 8u32 }, // resload_ProtectSMC
+        0x60u32 => { // resload_SetCPU (D0=flags, D1=mask -> D0=old)
+            let old = bus.bk.whd.cpu_flags
+            let mask = cpu.d[1u64]
+            bus.bk.whd.cpu_flags = (old & (mask ^ 0xFFFFFFFFu32)) | (cpu.d[0u64] & mask)
+            cpu.d[0u64] = old
+            12u32
+        },
+        0x64u32 => { // resload_Patch (A0=patchlist, A1=dest)
+            whd_resload_patch(mut bus, cpu.a[0u64], cpu.a[1u64], false)
+            48u32
+        },
+        0x68u32 => { // resload_LoadKick (D0=size, D1=crc, A0=name)
+            // Kickstart is pre-loaded into ExpMem if provided at boot time.
+            24u32
+        },
+        0x6Cu32 => { 16u32 }, // resload_Delta
+        0x70u32 => { // resload_GetFileSizeDec
+            whd_resload_getfilesize_dec(mut cpu, mut bus)
+            24u32
+        },
+        0x74u32 => { // resload_PatchSeg (A0=patchlist, A1=seglist_bptr)
+            whd_resload_patch(mut bus, cpu.a[0u64], cpu.a[1u64], true)
+            48u32
+        },
+        0x78u32 => { // resload_Examine (A0=name, A1=fib)
+            whd_resload_examine(mut cpu, mut bus)
+            24u32
+        },
+        0x7Cu32 => { // resload_ExNext (A0=fib)
+            whd_resload_exnext(mut cpu, mut bus)
+            24u32
+        },
+        0x80u32 => { 8u32 }, // resload_ProtectRange
+        0x84u32 => { // resload_GetCustom (D0=bufsize, D1=res, A0=buf -> D0=0)
+            if cpu.d[0u64] > 0u32 && cpu.a[0u64] != 0u32 {
+                bus.write8(cpu.a[0u64], 0u8)
+            }
+            cpu.d[0u64] = 0u32
+            12u32
+        },
+        0x88u32 => { // resload_VSNPrintF
+            if cpu.d[0u64] > 0u32 && cpu.a[0u64] != 0u32 {
+                bus.write8(cpu.a[0u64], 0u8)
+            }
+            cpu.d[0u64] = 0u32
+            12u32
+        },
+        0x8Cu32 => { 8u32 }, // resload_Log
+        _ => {
+            if bus.bk.whd.unimpl_resload.len() < 32u64 {
+                bus.bk.whd.unimpl_resload.push(off)
+            }
+            8u32
+        },
+    }
+}

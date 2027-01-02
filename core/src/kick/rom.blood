@@ -639,6 +639,7 @@ pub const LIB_IFFPARSE: u16 = 26u16
 pub const LIB_WORKBENCH: u16 = 27u16
 pub const LIB_ASL: u16 = 28u16
 pub const LIB_REXX: u16 = 29u16
+pub const LIB_WHDLOAD: u16 = 30u16
 
 @derive(Copy)
 pub struct UnimplTrap {
@@ -788,6 +789,7 @@ pub struct BloodstartState {
     pub input_saved_a5: u32
     pub input_saved_a6: u32
     pub dos_io_frames: u32
+    pub whd: WhdState
 }
 
 pub fn BloodstartState.new() -> BloodstartState {
@@ -912,6 +914,7 @@ pub fn BloodstartState.new() -> BloodstartState {
         input_saved_a5: 0u32,
         input_saved_a6: 0u32,
         dos_io_frames: 0u32,
+        whd: WhdState.new(),
     }
 }
 
@@ -1116,6 +1119,7 @@ pub fn bk_lib_name(lib_id: u16) -> str {
     else if lib_id == LIB_WORKBENCH { "workbench.library" }
     else if lib_id == LIB_ASL { "asl.library" }
     else if lib_id == LIB_REXX { "rexxsyslib.library" }
+    else if lib_id == LIB_WHDLOAD { "whdload" }
     else { "unknown" }
 }
 
@@ -1272,6 +1276,31 @@ pub fn bk_lvo_name(lib_id: u16, lvo: u16) -> str {
         if lvo == 66u16 { return "CloseScreen" }
         if lvo == 72u16 { return "CloseWindow" }
         if lvo == 342u16 { return "WBenchToFront" }
+    } else if lib_id == LIB_WHDLOAD {
+        if lvo == 0x04u16 { return "resload_Abort" }
+        if lvo == 0x08u16 { return "resload_LoadFile" }
+        if lvo == 0x0Cu16 { return "resload_SaveFile" }
+        if lvo == 0x10u16 { return "resload_SetCACR" }
+        if lvo == 0x14u16 { return "resload_ListFiles" }
+        if lvo == 0x18u16 { return "resload_Decrunch" }
+        if lvo == 0x1Cu16 { return "resload_LoadFileDecrunch" }
+        if lvo == 0x20u16 { return "resload_FlushCache" }
+        if lvo == 0x24u16 { return "resload_GetFileSize" }
+        if lvo == 0x28u16 { return "resload_DiskLoad" }
+        if lvo == 0x30u16 { return "resload_CRC16" }
+        if lvo == 0x34u16 { return "resload_Control" }
+        if lvo == 0x38u16 { return "resload_SaveFileOffset" }
+        if lvo == 0x4Cu16 { return "resload_LoadFileOffset" }
+        if lvo == 0x50u16 { return "resload_Relocate" }
+        if lvo == 0x54u16 { return "resload_Delay" }
+        if lvo == 0x58u16 { return "resload_DeleteFile" }
+        if lvo == 0x60u16 { return "resload_SetCPU" }
+        if lvo == 0x64u16 { return "resload_Patch" }
+        if lvo == 0x68u16 { return "resload_LoadKick" }
+        if lvo == 0x70u16 { return "resload_GetFileSizeDec" }
+        if lvo == 0x74u16 { return "resload_PatchSeg" }
+        if lvo == 0x78u16 { return "resload_Examine" }
+        if lvo == 0x7Cu16 { return "resload_ExNext" }
     }
     ""
 }
@@ -1323,6 +1352,32 @@ pub fn bk_log_call(mut bus: Bus, move rec_in: CallTrap, d0_ret: u32) {
 
 @overflow(wrap)
 pub fn bk_capture_call(mut bus: Bus, cpu: Cpu, trap_id: u16) -> CallTrap {
+    if trap_id >= TRAP_WHD_BASE && trap_id <= TRAP_WHD_END {
+        let off = (trap_id - TRAP_WHD_BASE) * 4u16
+        let arg = if off == 0x4Cu16 {
+            let nm = bk_read_cstr(mut bus, cpu.a[0u64])
+            "${nm} sz=${cpu.d[0u64]} off=${cpu.d[1u64]} dst=${bk_hex32(cpu.a[1u64])}"
+        } else if off == 0x18u16 {
+            "sig=${bk_hex32(bus.read32(cpu.a[0u64]))} src=${bk_hex32(cpu.a[0u64])} dst=${bk_hex32(cpu.a[1u64])}"
+        } else if off == 0x08u16 || off == 0x0Cu16 || off == 0x14u16 || off == 0x1Cu16 || off == 0x24u16 || off == 0x38u16 || off == 0x58u16 || off == 0x70u16 || off == 0x78u16 {
+            bk_read_cstr(mut bus, cpu.a[0u64])
+        } else {
+            ""
+        }
+        return CallTrap {
+            lib_id: LIB_WHDLOAD,
+            lvo: off,
+            trap_id,
+            pc: bus.read32(cpu.a[7u64]),
+            d0: cpu.d[0u64],
+            d1: cpu.d[1u64],
+            a0: cpu.a[0u64],
+            a1: cpu.a[1u64],
+            a6: cpu.a[6u64],
+            d0_ret: 0u32,
+            arg,
+        }
+    }
     let decoded = bk_decode_lvo(mut bus, cpu)
     CallTrap {
         lib_id: decoded.0,
@@ -2353,9 +2408,13 @@ pub fn bloodstart_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
                                                     let bcyc = bcpl_trap(trap_id, mut cpu, mut bus)
                                                     if bcyc != 0u32 { bcyc }
                                                     else {
-                                                        bk_log_unimpl(mut bus, cpu, trap_id)
-                                                        cpu.d[0u64] = 0u32
-                                                        8u32
+                                                        let wcyc = whd_trap(trap_id, mut cpu, mut bus)
+                                                        if wcyc != 0u32 { wcyc }
+                                                        else {
+                                                            bk_log_unimpl(mut bus, cpu, trap_id)
+                                                            cpu.d[0u64] = 0u32
+                                                            8u32
+                                                        }
                                                     }
                                                 }
                                             }
