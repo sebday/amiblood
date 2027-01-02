@@ -996,7 +996,7 @@ pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
             }
         }
         let attached_odd = (n & 1u64) == 1u64 && (c.sprctl[n] & 0x0080u16) != 0u16
-        if !attached_odd && c.spr_armed[n] {
+        if !c.spr_cop_midline && !attached_odd && c.spr_armed[n] {
             let attached = (n & 1u64) == 0u64 && n + 1u64 < 8u64 && (c.sprctl[n + 1u64] & 0x0080u16) != 0u16 && c.spr_armed[n + 1u64]
             let hstart = (((c.sprpos[n] & 0xFFu16).to_u32()) << 1u32) | ((c.sprctl[n] & 1u16).to_u32())
             let base_x = (hstart.to_i32() - 0x81i32) * 2i32
@@ -1044,6 +1044,91 @@ pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
                 bit = bit + 1u32
             }
         }
+    }
+    if c.spr_cop_midline {
+        if visible {
+            c.copper_restore_snap_sprites()
+            let spr_ev = c.copper_apply_upto_sprites(-128i32, 0u32)
+            let width = sprite_fetch_words(c.fmode) * 16u32
+            let top_sh = (width - 1u32).to_u64()
+            let shift_a: [u64; 8] = [0u64; 8]
+            let shift_b: [u64; 8] = [0u64; 8]
+            let shift_rem: [u32; 8] = [0u32; 8]
+            let sx = -128i32
+            while sx < 640i32 {
+                spr_ev = c.copper_apply_upto_sprites(sx, spr_ev)
+                // Hardware compares beam H against each armed sprite's SPRxPOS.
+                // Rewriting SPRxPOS mid-line re-triggers the sprite later on the same scanline.
+                let k = 0u64
+                while k < 8u64 {
+                    if c.spr_armed[k] {
+                        let hstart = (((c.sprpos[k] & 0xFFu16).to_u32()) << 1u32) | ((c.sprctl[k] & 1u16).to_u32())
+                        let spr_x = (hstart.to_i32() - 0x81i32) * 2i32
+                        if spr_x == sx {
+                            shift_a[k] = c.spr_dat_a[k]
+                            shift_b[k] = c.spr_dat_b[k]
+                            shift_rem[k] = width
+                        }
+                    }
+                    k = k + 1u64
+                }
+                if sx >= 0i32 && sx < 639i32 {
+                    let ux = sx.to_u64()
+                    let sn = 8u64
+                    while sn > 0u64 {
+                        sn = sn - 1u64
+                        let att_odd = (sn & 1u64) == 1u64 && (c.sprctl[sn] & 0x0080u16) != 0u16
+                        if !att_odd && shift_rem[sn] > 0u32 {
+                            let attached = (sn & 1u64) == 0u64 && sn + 1u64 < 8u64 && (c.sprctl[sn + 1u64] & 0x0080u16) != 0u16 && shift_rem[sn + 1u64] > 0u32
+                            let p0 = (((shift_a[sn] >> top_sh) & 1u64) | (((shift_b[sn] >> top_sh) & 1u64) << 1u64)).to_u16()
+                            let p1 = if attached {
+                                (((shift_a[sn + 1u64] >> top_sh) & 1u64) | (((shift_b[sn + 1u64] >> top_sh) & 1u64) << 1u64)).to_u16()
+                            } else {
+                                0u16
+                            }
+                            let pix = if attached { p0 | (p1 << 2u16) } else { p0 }
+                            if pix != 0u16 {
+                                if !any_spr_px {
+                                    let mi = 0u64
+                                    while mi < 640u64 {
+                                        c.spr_mask[mi] = 0u8
+                                        mi = mi + 1u64
+                                    }
+                                    any_spr_px = true
+                                }
+                                let sm: u8 = 0u8
+                                if p0 != 0u16 { sm = sm | (1u8 << sn.to_u8()) }
+                                if attached && p1 != 0u16 { sm = sm | (1u8 << (sn + 1u64).to_u8()) }
+                                c.spr_mask[ux] = c.spr_mask[ux] | sm
+                                c.spr_mask[ux + 1u64] = c.spr_mask[ux + 1u64] | sm
+                                let pair = sn >> 1u64
+                                if sprite_in_front(c, ux, pair) {
+                                    let col = if attached {
+                                        let bank = (c.bplcon4 & 0x0Fu16).to_u64()
+                                        0xFF000000u32 | (c.aga_rgb[(bank * 16u64 + pix.to_u64()) & 255u64] & 0x00FFFFFFu32)
+                                    } else {
+                                        sprite_colour(c, sn, pix)
+                                    }
+                                    c.fb[row_base + ux] = col
+                                    c.fb[row_base + ux + 1u64] = col
+                                }
+                            }
+                        }
+                    }
+                }
+                let m = 0u64
+                while m < 8u64 {
+                    if shift_rem[m] > 0u32 {
+                        shift_a[m] = shift_a[m] << 1u64
+                        shift_b[m] = shift_b[m] << 1u64
+                        shift_rem[m] = shift_rem[m] - 1u32
+                    }
+                    m = m + 1u64
+                }
+                sx = sx + 2i32
+            }
+        }
+        c.copper_restore_end_sprites()
     }
     if visible && (any_spr_px || c.pf_line_valid) {
         c.update_clxdat(any_spr_px)

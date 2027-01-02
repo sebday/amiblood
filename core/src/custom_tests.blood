@@ -1294,3 +1294,44 @@ test "AGA FMODE=3 fetch clock finishes before late Copper BPLxPT reload even wit
     assert bus.custom.bplpt[0u64] == 0x00005000u32
 }
 
+test "midline copper SPRxPOS reuse and BPLCON4 bank switch re-triggers sprite on same line" {
+    let bus = custom_bus()
+    bus.custom.vpos = 60u32
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus.custom.bplcon0 = 0x1001u16
+    bus.custom.bplcon2 = 0x0024u16
+    bus.custom.bplcon3 = 0x0C00u16
+    bus.custom.bplcon4 = 0x0011u16
+    bus.custom.diwstrt = 0x2C81u16
+    bus.custom.diwstop = 0x2CC1u16
+    bus.custom.ddfstrt = 0x0028u16
+    bus.custom.ddfstop = 0x0028u16
+    bus.custom.fmode = 0x0000u16
+    // Bank 1 color 17 = red, bank 2 color 33 = green.
+    bus.custom.aga_rgb[17u64] = 0x00FF0000u32
+    bus.custom.aga_rgb[33u64] = 0x0000FF00u32
+    bus.custom.spr_armed[0u64] = true
+    bus.custom.sprpos[0u64] = 0x3C50u16 // H=$50 -> hstart=$A0 -> x=62
+    bus.custom.sprctl[0u64] = 0x4000u16
+    bus.custom.spr_dat_a[0u64] = 0x8000u64
+    bus.custom.spr_dat_b[0u64] = 0x0000u64
+    // Mid-line at hp=$80 (x=254): switch BPLCON4 bank to 2 and move SPR0POS to H=$90 (hstart=$120 -> x=318).
+    bus.write16(0x2000u32, 0x3C81u16)
+    bus.write16(0x2002u32, 0xFFFEu16)
+    bus.write16(0x2004u32, 0x010Cu16)
+    bus.write16(0x2006u32, 0x0022u16)
+    bus.write16(0x2008u32, 0x0140u16)
+    bus.write16(0x200Au32, 0x3C90u16)
+    bus.write16(0x200Cu32, 0xFFFFu16)
+    bus.write16(0x200Eu32, 0xFFFEu16)
+    bus.write16(0xDFF080u32, 0x0000u16)
+    bus.write16(0xDFF082u32, 0x2000u16)
+    bus.write16(0xDFF088u32, 0x0000u16)
+    bus.custom.run_copper_line(mut bus.chip, CHIP_RAM_MASK)
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    bus.custom.draw_sprites(bus.chip.view_of(), CHIP_RAM_MASK)
+    let row = (60u64 - 44u64) * FB_W
+    // First trigger at x=62 uses bank 1 (red); second trigger at x=318 uses bank 2 (green).
+    assert bus.custom.fb[row + 62u64] == 0xFFFF0000u32
+    assert bus.custom.fb[row + 318u64] == 0xFF00FF00u32
+}

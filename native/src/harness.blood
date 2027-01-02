@@ -1437,6 +1437,11 @@ pub fn harness_dump_display(machine: amiga_core.Amiga, path: str) -> bool needs 
     let decoded = dump_decode_copper(machine, c.cop1lc)
     std.sys.Stdio.write_out("copper ${harness_hex32(c.cop1lc)}\n")?
     std.sys.Stdio.write_out(decoded.0)?
+    if c.cop2lc != 0u32 && c.cop2lc != c.cop1lc {
+        let decoded2 = dump_decode_copper(machine, c.cop2lc)
+        std.sys.Stdio.write_out("copper2 ${harness_hex32(c.cop2lc)}\n")?
+        std.sys.Stdio.write_out(decoded2.0)?
+    }
 
     let planes = decoded.1
     let have_copper_planes = planes[0u64] != 0u32

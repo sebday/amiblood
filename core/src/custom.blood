@@ -158,6 +158,7 @@ pub struct Custom {
 
     // Mid-line Copper MOVEs recorded while the beam crosses the scanline.
     priv cop_midline: bool
+    priv spr_cop_midline: bool
     priv cop_ev_n: u32
     priv cop_ev_x: [i32; 128]
     priv cop_ev_reg: [u16; 128]
@@ -173,6 +174,7 @@ pub struct Custom {
     priv snap_bpl1mod: i16
     priv snap_bpl2mod: i16
     priv snap_bplpt: [u32; 8]
+    priv snap_sprpos: [u16; 8]
     priv snap_diwstrt: u16
     priv snap_diwstop: u16
     priv snap_ddfstrt: u16
@@ -190,6 +192,7 @@ pub struct Custom {
     priv end_bplcon4: u16
     priv end_bpl1mod: i16
     priv end_bpl2mod: i16
+    priv end_sprpos: [u16; 8]
     priv end_diwstrt: u16
     priv end_diwstop: u16
     priv end_ddfstrt: u16
@@ -344,6 +347,7 @@ pub fn Custom.new() -> Custom {
         lp_l: 0i32,
         lp_r: 0i32,
         cop_midline: false,
+        spr_cop_midline: false,
         cop_ev_n: 0u32,
         cop_ev_x: [0i32; 128],
         cop_ev_reg: [0u16; 128],
@@ -359,6 +363,7 @@ pub fn Custom.new() -> Custom {
         snap_bpl1mod: 0i16,
         snap_bpl2mod: 0i16,
         snap_bplpt: [0u32; 8],
+        snap_sprpos: [0u16; 8],
         snap_diwstrt: 0x2C81u16,
         snap_diwstop: 0x2CC1u16,
         snap_ddfstrt: 0x0038u16,
@@ -376,6 +381,7 @@ pub fn Custom.new() -> Custom {
         end_bplcon4: 0x0011u16,
         end_bpl1mod: 0i16,
         end_bpl2mod: 0i16,
+        end_sprpos: [0u16; 8],
         end_diwstrt: 0x2C81u16,
         end_diwstop: 0x2CC1u16,
         end_ddfstrt: 0x0038u16,

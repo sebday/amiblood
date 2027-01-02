@@ -51,6 +51,7 @@ fn Custom.copper_snapshot(mut c: Custom) {
     let bp = 0u64
     while bp < 8u64 {
         c.snap_bplpt[bp] = c.bplpt[bp]
+        c.snap_sprpos[bp] = c.sprpos[bp]
         bp = bp + 1u64
     }
     c.snap_diwstrt = c.diwstrt
@@ -81,6 +82,11 @@ fn Custom.copper_save_end(mut c: Custom) {
     c.end_bplcon4 = c.bplcon4
     c.end_bpl1mod = c.bpl1mod
     c.end_bpl2mod = c.bpl2mod
+    let sp = 0u64
+    while sp < 8u64 {
+        c.end_sprpos[sp] = c.sprpos[sp]
+        sp = sp + 1u64
+    }
     c.end_diwstrt = c.diwstrt
     c.end_diwstop = c.diwstop
     c.end_ddfstrt = c.ddfstrt
@@ -173,6 +179,7 @@ fn Custom.copper_record(mut c: Custom, h: u32, reg: u16, val: u16) {
 @overflow(wrap)
 pub fn Custom.run_copper_line(mut c: Custom, mut chip: Vec<u8>, chip_mask: u32) {
     c.cop_midline = false
+    c.spr_cop_midline = false
     c.cop_ev_n = 0u32
     if c.cop_stopped {
         return
@@ -315,6 +322,7 @@ fn Custom.copper_finish_line(mut c: Custom) {
     }
     // Keep the end-of-line register file for the CPU. The renderer rewinds to
     // the start-of-line snapshot and replays mid-line MOVEs at their beam x.
+    c.spr_cop_midline = true
     c.copper_save_end()
 }
 
@@ -351,6 +359,45 @@ fn Custom.copper_apply_upto_ex(mut c: Custom, x: i32, cursor: u32, with_bplpt: b
     i
 }
 
+@overflow(wrap)
+fn Custom.copper_apply_upto_sprites(mut c: Custom, x: i32, cursor: u32) -> u32 {
+    let i = cursor
+    while i < c.cop_ev_n {
+        if c.cop_ev_x[i.to_u64()] > x {
+            return i
+        }
+        let r = c.cop_ev_reg[i.to_u64()] & 0x01FEu16
+        let val = c.cop_ev_val[i.to_u64()]
+        let colour = r >= 0x180u16 && r <= 0x1BEu16
+        let sprpos = r >= 0x140u16 && r <= 0x178u16 && ((r & 7u16) == 0u16)
+        if colour || sprpos || r == 0x104u16 || r == 0x106u16 || r == 0x10Cu16 || r == 0x1FCu16 {
+            c.write16(r, val)
+        }
+        i = i + 1u32
+    }
+    i
+}
+
+fn Custom.copper_restore_snap_sprites(mut c: Custom) {
+    c.copper_restore_snap_display()
+    let sp = 0u64
+    while sp < 8u64 {
+        c.sprpos[sp] = c.snap_sprpos[sp]
+        sp = sp + 1u64
+    }
+}
+
+fn Custom.copper_restore_end_sprites(mut c: Custom) {
+    c.copper_restore_end()
+    let sp = 0u64
+    while sp < 8u64 {
+        c.sprpos[sp] = c.end_sprpos[sp]
+        sp = sp + 1u64
+    }
+    c.spr_cop_midline = false
+    c.cop_ev_n = 0u32
+}
+
 fn Custom.finish_copper_replay(mut c: Custom) {
     if !c.cop_midline {
         return
@@ -361,5 +408,4 @@ fn Custom.finish_copper_replay(mut c: Custom) {
     let _ = c.copper_apply_upto_ex(639i32, 0u32, false)
     c.copper_restore_end()
     c.cop_midline = false
-    c.cop_ev_n = 0u32
 }
