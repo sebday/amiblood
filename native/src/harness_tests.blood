@@ -1319,3 +1319,162 @@ test "Added playable game and coverdisk demos boot cleanly on Bloodstart" {
     }
 }
 
+priv fn harness_push_le16(mut v: Vec<u8>, x: u16) {
+    v.push((x & 0xFFu16).to_u8())
+    v.push(((x >> 8u16) & 0xFFu16).to_u8())
+}
+
+priv fn harness_push_le32(mut v: Vec<u8>, x: u32) {
+    v.push((x & 0xFFu32).to_u8())
+    v.push(((x >> 8u32) & 0xFFu32).to_u8())
+    v.push(((x >> 16u32) & 0xFFu32).to_u8())
+    v.push(((x >> 24u32) & 0xFFu32).to_u8())
+}
+
+priv fn harness_build_stored_zip_one(name: str, data: [u8]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    out.push(0x50u8); out.push(0x4Bu8); out.push(0x03u8); out.push(0x04u8)
+    harness_push_le16(mut out, 20u16); harness_push_le16(mut out, 0u16); harness_push_le16(mut out, 0u16)
+    harness_push_le16(mut out, 0u16); harness_push_le16(mut out, 0u16); harness_push_le32(mut out, 0u32)
+    harness_push_le32(mut out, data.len().to_u32()); harness_push_le32(mut out, data.len().to_u32())
+    harness_push_le16(mut out, name.len().to_u16()); harness_push_le16(mut out, 0u16)
+    let i = 0u64
+    while i < name.len() { out.push(name.byte(i)); i += 1u64 }
+    i = 0u64
+    while i < data.len() { out.push(data[i]); i += 1u64 }
+    let cd_start = out.len().to_u32()
+    out.push(0x50u8); out.push(0x4Bu8); out.push(0x01u8); out.push(0x02u8)
+    harness_push_le16(mut out, 20u16); harness_push_le16(mut out, 20u16)
+    harness_push_le16(mut out, 0u16); harness_push_le16(mut out, 0u16)
+    harness_push_le16(mut out, 0u16); harness_push_le16(mut out, 0u16); harness_push_le32(mut out, 0u32)
+    harness_push_le32(mut out, data.len().to_u32()); harness_push_le32(mut out, data.len().to_u32())
+    harness_push_le16(mut out, name.len().to_u16()); harness_push_le16(mut out, 0u16); harness_push_le16(mut out, 0u16)
+    harness_push_le16(mut out, 0u16); harness_push_le16(mut out, 0u16)
+    harness_push_le32(mut out, 0u32); harness_push_le32(mut out, 0u32)
+    i = 0u64
+    while i < name.len() { out.push(name.byte(i)); i += 1u64 }
+    let cd_size = out.len().to_u32() - cd_start
+    out.push(0x50u8); out.push(0x4Bu8); out.push(0x05u8); out.push(0x06u8)
+    harness_push_le16(mut out, 0u16); harness_push_le16(mut out, 0u16)
+    harness_push_le16(mut out, 1u16); harness_push_le16(mut out, 1u16)
+    harness_push_le32(mut out, cd_size); harness_push_le32(mut out, cd_start)
+    harness_push_le16(mut out, 0u16)
+    out
+}
+
+test "Bloodbench Drop ADF and DH1 mount accept zipped ADF archives" {
+    provide { std.sys.Host } {
+        let tmp = "/tmp/amiblood-test-zip-adf"
+        std.sys.Fs.make_dir_all(tmp)?
+        let blank = Vec.filled<u8>(amiga_core.ADF_SIZE, 0u8)
+        let zip_bytes = harness_build_stored_zip_one("ZippedDisk.adf", blank.view_of())
+        let zip_path = "${tmp}/ZippedGame.zip"
+        std.sys.Fs.write(zip_path.clone(), zip_bytes)?
+
+        let live = bloodbench_live_new()?
+        live.os.skip_boot()
+        // Drop the zipped ADF directly
+        let dropped: Vec<str> = [zip_path.clone()]
+        assert bloodbench_boot_dropped_adfs(mut live, dropped)?
+        assert live.emu_live
+        assert live.screen_mode == 1u8
+        assert live.active_title == "ZippedGame"
+        assert live.emu.bus.floppy.drive[0u64].inserted
+
+        // Mount folder containing the .zip on DH1:
+        let folder: Vec<str> = [tmp.clone()]
+        assert bloodbench_boot_dropped_adfs(mut live, folder)?
+        assert live.os.vfs.find("DH1:", "ZippedGame") is .Some(_)
+    }
+}
+
+priv fn harness_assert_whd_zip_boots(path: str, frames: u64, min_non_black: f64, check_audio: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path.clone())? {
+        return
+    }
+    let m = amiga_core.Amiga.new_bloodstart()
+    let res = boot_zip_into_emu(mut m, path)?
+    assert res.0 && res.2
+    let peak = 0u32
+    let f = 0u64
+    while f < frames {
+        m.run_frame()
+        if check_audio && f + 60u64 >= frames {
+            let a = m.mix_audio()
+            let p = harness_audio_peak(a.view_of())
+            if p > peak { peak = p }
+        }
+        f += 1u64
+    }
+    assert !m.bloodstart_program_exited()
+    assert m.bus.bk.unimpl_seen == 0u32
+    assert harness_non_black_pct(m.bus.custom.fb.view_of()) > min_non_black
+    if check_audio {
+        assert peak > 100u32
+    }
+}
+
+test "WHDLoad pure-resload Commando.zip boots to live graphics and audio" {
+    provide { std.sys.Host } {
+        harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/Commando.zip", 120u64, 10.0, true)?
+    }
+}
+
+test "WHDLoad pure-resload Zeewolf2.zip boots to live graphics and audio" {
+    provide { std.sys.Host } {
+        harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/Zeewolf2.zip", 120u64, 10.0, true)?
+    }
+}
+
+test "WHDLoad pure-resload CannonFodder.zip boots to live graphics and audio" {
+    provide { std.sys.Host } {
+        harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/CannonFodder.zip", 600u64, 5.0, true)?
+    }
+}
+
+test "WHDLoad OSEmu JamesPond2AGA.zip boots to live AGA graphics" {
+    provide { std.sys.Host } {
+        harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/JamesPond2AGA.zip", 400u64, 5.0, false)?
+    }
+}
+
+test "WHDLoad KickEmu 1.3 Settlers.zip boots to live graphics and audio" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("/mnt/internal/Software/Amiga/ksroms/kick34005.A500")? {
+            harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/Settlers.zip", 240u64, 50.0, true)?
+        }
+    }
+}
+
+test "WHDLoad KickEmu 1.3 Syndicate.zip boots to live graphics" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("/mnt/internal/Software/Amiga/ksroms/kick34005.A500")? {
+            harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/Syndicate.zip", 240u64, 5.0, false)?
+        }
+    }
+}
+
+test "WHDLoad KickEmu 1.3 SkidmarksAGA.zip boots to live graphics" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("/mnt/internal/Software/Amiga/ksroms/kick34005.A500")? {
+            harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/SkidmarksAGA.zip", 300u64, 50.0, false)?
+        }
+    }
+}
+
+test "WHDLoad KickEmu 3.1 DeluxeGalagaAGA.zip boots to live AGA graphics" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("/mnt/internal/Software/Amiga/ksroms/kick40068.A1200")? {
+            harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/DeluxeGalagaAGA.zip", 500u64, 50.0, false)?
+        }
+    }
+}
+
+test "WHDLoad KickEmu 3.1 WormsDirectorsCutAGA.zip decrunches CrM2 and boots to 256-color AGA graphics" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("/mnt/internal/Software/Amiga/ksroms/kick40068.A1200")? {
+            harness_assert_whd_zip_boots("/mnt/internal/Software/Amiga/games/WormsDirectorsCutAGA.zip", 500u64, 50.0, false)?
+        }
+    }
+}
+
