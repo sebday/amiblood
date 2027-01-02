@@ -240,6 +240,11 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert amiga_raw_from_key("F8") == 0x57u8
     assert amiga_raw_from_key("F9") == 0x58u8
     assert amiga_raw_from_key("F10") == 0x59u8
+    assert amiga_raw_from_key("ShiftLeft") == 0x60u8
+    assert amiga_raw_from_key("Shift") == 0x60u8
+    assert amiga_raw_from_key("ShiftRight") == 0x61u8
+    assert amiga_raw_from_key("AltLeft") == 0x64u8
+    assert amiga_raw_from_key("AltRight") == 0x67u8
     assert amiga_raw_from_key("Alt") == 0x67u8
     let fire_on = State { joy_fire: true, autofire: true, autofire_phase: 0u32 }
     let fire_off = State { joy_fire: true, autofire: true, autofire_phase: 3u32 }

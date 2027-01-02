@@ -2345,6 +2345,7 @@ fn run_amigabos_window(disks_dir: str) -> u8 needs { Host, std.sys.Stdio, std.sy
                 let key = raw & 0x7Fu8
                 if key == 0x60u8 || key == 0x61u8 {
                     shift = !up
+                    live.emu.push_key(raw)
                 } else if !up && key == 0x45u8 && shift {
                     bloodbench_stop(mut live)?
                 } else if !up && key == 0x45u8 {

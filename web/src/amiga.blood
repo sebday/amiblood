@@ -1306,6 +1306,9 @@ fn amiga_raw_from_key(key: str) -> u8 {
     if key == "F8" { return 0x57u8 }
     if key == "F9" { return 0x58u8 }
     if key == "F10" { return 0x59u8 }
+    if key == "ShiftLeft" || key == "Shift" { return 0x60u8 }
+    if key == "ShiftRight" { return 0x61u8 }
+    if key == "AltLeft" { return 0x64u8 }
     if key == "Alt" || key == "AltRight" || key == "AltGraph" { return 0x67u8 }
     if key == " " || key == "Spacebar" { return 0x40u8 }
     if key == "Enter" { return 0x44u8 }
@@ -2085,6 +2088,19 @@ priv fn bind_game_key(id: str, key: str, keyup: bool, mut v: web.View<Msg>) {
     }
 }
 
+// Match physical `KeyboardEvent.code` (via `ka-` in blood-net) so Left/Right
+// Shift and Alt distinguish Amiga LShift/RShift/LAlt/RAmiga rawcodes.
+priv fn bind_code_key(id: str, code: str, keyup: bool, mut v: web.View<Msg>) {
+    v.on_shortcut("ka-${id}", code, web.ShortcutOptions {
+        prevent: true,
+        ignore_inputs: true,
+        repeat: false,
+        keyup: keyup,
+    }) { move ev =>
+        .Key(code.clone(), ev.shift, !keyup)
+    }
+}
+
 fn bind_amiga_keys(mut v: web.View<Msg>) {
     // Host shortcuts use Alt+... and MUST be registered before `ka-` game keys
     // so blood-net intercepts them first and leaves F1-F10 100% pure Amiga.
@@ -2125,6 +2141,16 @@ fn bind_amiga_keys(mut v: web.View<Msg>) {
     bind_key_up("k-f8-u", "F8", mut v)
     bind_key_up("k-f9-u", "F9", mut v)
     bind_key_up("k-f10-u", "F10", mut v)
+    bind_code_key("k-lshift", "ShiftLeft", false, mut v)
+    bind_code_key("k-lshift-u", "ShiftLeft", true, mut v)
+    bind_code_key("k-rshift", "ShiftRight", false, mut v)
+    bind_code_key("k-rshift-u", "ShiftRight", true, mut v)
+    bind_game_key("k-shift", "Shift", false, mut v)
+    bind_game_key("k-shift-u", "Shift", true, mut v)
+    bind_code_key("k-lalt", "AltLeft", false, mut v)
+    bind_code_key("k-lalt-u", "AltLeft", true, mut v)
+    bind_code_key("k-ralt", "AltRight", false, mut v)
+    bind_code_key("k-ralt-u", "AltRight", true, mut v)
     bind_game_key("k-alt", "Alt", false, mut v)
     bind_game_key("k-alt-u", "Alt", true, mut v)
     bind_game_key("k-up-u", "ArrowUp", true, mut v)
