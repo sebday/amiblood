@@ -1148,3 +1148,75 @@ test "Bloodbench Mount Disk Folder groups multi-disk ADFs on DH1 and ejects clea
     }
 }
 
+test "Arte boots and renders with audio on Bloodstart" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/arte.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/arte.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(800u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 20.0
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.005f64
+        }
+    }
+}
+
+test "Love boots from both disks and renders AGA graphics with audio on Bloodstart" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/love.adf")? && std.sys.Fs.exists("disks/love-2.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let d0 = std.sys.Fs.read("disks/love.adf")?
+            let d1 = std.sys.Fs.read("disks/love-2.adf")?
+            assert m.insert_adf(0u64, move d0, false)
+            assert m.insert_adf(1u64, move d1, false)
+            m.reset()
+            m.run_frames(800u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 50.0
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.005f64
+        }
+    }
+}
+
+test "Real boots and renders AGA graphics with audio on Bloodstart" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/real.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/real.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(800u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 5.0
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.005f64
+        }
+    }
+}
+
+test "Desert Dream boots from both disks and renders with audio on Bloodstart" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/desert-dream.adf")? && std.sys.Fs.exists("disks/desert-dream-2.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let d0 = std.sys.Fs.read("disks/desert-dream.adf")?
+            let d1 = std.sys.Fs.read("disks/desert-dream-2.adf")?
+            assert m.insert_adf(0u64, move d0, false)
+            assert m.insert_adf(1u64, move d1, false)
+            m.reset()
+            m.run_frames(800u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 2.0
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.01f64
+        }
+    }
+}
+
