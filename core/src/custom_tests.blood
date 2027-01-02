@@ -1651,3 +1651,63 @@ test "Paula disabling audio DMA finishes current word and asserts INT_AUDx once"
     bus.tick_cycles(1000u32)
     assert (bus.custom.intreq & INT_AUD0) == 0u16
 }
+
+test "Mid-line Copper palette split on SPRx vstop preserves next DMA-chained SPRxPOS" {
+    let bus = custom_bus()
+    bus.custom.dmacon = DMA_MASTER | DMA_COPPER | DMA_SPRITE
+    bus.custom.bplcon0 = 0x0200u16
+    bus.custom.bplcon2 = 0x0024u16
+    bus.custom.diwstrt = 0x2C81u16
+    bus.custom.diwstop = 0x2CC1u16
+    bus.write16(0xDFF180u32, 0x0000u16) // COLOR0 = black
+    bus.write16(0xDFF1A2u32, 0x00F0u16) // COLOR17 = green
+
+    // Sprite 0 DMA chain at 0x4000:
+    // Entry 0: v=60..62, hstart=0x88 (pos=0x3C88 -> x=286), transparent data.
+    bus.write16(0x4000u32, 0x3C88u16)
+    bus.write16(0x4002u32, 0x3E00u16)
+    bus.write16(0x4004u32, 0x0000u16)
+    bus.write16(0x4006u32, 0x0000u16)
+    bus.write16(0x4008u32, 0x0000u16)
+    bus.write16(0x400Au32, 0x0000u16)
+    // Entry 1: v=63..65, hstart=0x65 (pos=0x3F65 -> x=146), solid colour 17.
+    bus.write16(0x400Cu32, 0x3F65u16)
+    bus.write16(0x400Eu32, 0x4100u16)
+    bus.write16(0x4010u32, 0xFFFFu16)
+    bus.write16(0x4012u32, 0x0000u16)
+    bus.write16(0x4014u32, 0xFFFFu16)
+    bus.write16(0x4016u32, 0x0000u16)
+    // End of chain.
+    bus.write16(0x4018u32, 0x0000u16)
+    bus.write16(0x401Au32, 0x0000u16)
+
+    // Copper list at 0x2000: load SPR0PT=0x4000, then do a mid-line palette write on
+    // line 62 (SPR0[0].vstop) without writing SPR0POS (like Deluxe Galaga AGA).
+    bus.write16(0x2000u32, 0x0120u16)
+    bus.write16(0x2002u32, 0x0000u16)
+    bus.write16(0x2004u32, 0x0122u16)
+    bus.write16(0x2006u32, 0x4000u16)
+    bus.write16(0x2008u32, 0x3E41u16) // WAIT vp=62 hp=0x40 (mid-line!)
+    bus.write16(0x200Au32, 0xFFFEu16)
+    bus.write16(0x200Cu32, 0x01A2u16) // MOVE COLOR17, 0x0F00 (red)
+    bus.write16(0x200Eu32, 0x0F00u16)
+    bus.write16(0x2010u32, 0xFFFFu16)
+    bus.write16(0x2012u32, 0xFFFEu16)
+
+    start_copper(mut bus, 0x2000u32)
+    let v = 0u32
+    while v <= 64u32 {
+        bus.custom.vpos = v
+        bus.custom.run_copper_line(mut bus.chip, CHIP_RAM_MASK)
+        bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+        bus.custom.draw_sprites(bus.chip.view_of(), CHIP_RAM_MASK)
+        v = v + 1u32
+    }
+
+    // Entry 1 must keep its DMA-loaded SPR0POS (0x3F65, x=146) rather than being
+    // overwritten by Entry 0's stale end_sprpos (0x3C88, x=286).
+    assert bus.custom.sprpos[0u64] == 0x3F65u16
+    let row = (63u32 - bus.custom.fb_vstart).to_u64() * FB_W
+    assert bus.custom.fb[row + 146u64] == 0xFFFF0000u32
+    assert bus.custom.fb[row + 286u64] == 0xFF000000u32
+}
