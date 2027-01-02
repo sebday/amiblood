@@ -327,19 +327,13 @@ pub fn Cpu.exception(mut c: Cpu, mut bus: Bus, vector: u32, new_ipl: Option<u8>)
     if new_ipl is .Some(ipl) {
         next_sr = (next_sr & 0xF8FFu16) | ((ipl.to_u16() & 7u16) << 8u16)
     }
-    // A user task keeps one stack. SSP can lag behind the live user SP after
-    // the task pushes more data, and an exception frame placed at that stale
-    // SSP overwrites the stack. Bloodstart always resumes that shared stack
-    // at the current user SP. Other machines only correct a lag smaller than
-    // one exception frame, so a separate supervisor stack stays intact.
+    // Keep a separate supervisor stack (SSP) intact across user-mode exceptions.
+    // Only adjust SSP if a task genuinely shares one stack for both USP and SSP
+    // and SSP still sits immediately above the live USP within one exception frame.
     if (old_sr & SR_S) == 0u16 {
-        if bus.bloodstart {
+        let frame = if c.cpu020 { 8u32 } else { 6u32 }
+        if c.ssp > c.a[7u64] && c.ssp - c.a[7u64] < frame {
             c.ssp = c.a[7u64]
-        } else {
-            let frame = if c.cpu020 { 8u32 } else { 6u32 }
-            if c.ssp > c.a[7u64] && c.ssp - c.a[7u64] < frame {
-                c.ssp = c.a[7u64]
-            }
         }
     }
     c.set_sr(next_sr)
