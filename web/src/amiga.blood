@@ -9,6 +9,10 @@ pub const MODE_BENCH: u8 = 0u8
 pub const MODE_KICK: u8 = 1u8
 pub const MODE_SHED: u8 = 2u8
 
+pub const RACK_GAMES: u8 = 0u8
+pub const RACK_DEMOS: u8 = 1u8
+pub const RACK_APPS: u8 = 2u8
+
 pub const DISK_NONE: u8 = 255u8
 pub const DISK_DROP: u8 = 254u8
 pub const ADF_BYTES: u64 = 901120u64
@@ -101,6 +105,7 @@ pub struct State {
     pub dark_theme: bool = false
     pub theme_locked: bool = false
     pub faq_open: u8 = 3u8
+    pub rack_tab: u8 = 0u8
     pub fullscreen: bool = false
 }
 
@@ -122,6 +127,7 @@ pub enum Msg {
     ToggleAutofire
     SwapDisk(bool)
     ToggleFaq(u8)
+    SetRackTab(u8)
     ToggleFullscreen
     ResetDesk
     FetchAdf(Result<web.Reply, web.FetchErr>)
@@ -1752,6 +1758,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                 let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
             }
         },
+        .SetRackTab(tab) => {
+            s.rack_tab = tab
+        },
         .SetShader(sh) => {
             s.shader_id = sh
             ensure_os(mut s)
@@ -2343,40 +2352,54 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                         v.span(class: df0_cls) { v => v.text(df0_status_label(s)) }
                         v.span(class: "df0-model") { v => v.text("A1010") }
                     }
-                    v.div(class: "try-swatches") { v =>
-                        draw_swatch(s, "sw-banshee", 27u8, "Banshee AGA", "/images/demos/banshee.png", mut v)
-                        draw_swatch(s, "sw-blitz", 26u8, "Blitz Bombers", "/images/demos/blitzbombers.png", mut v)
-                        draw_swatch(s, "sw-galaga", 2u8, "Deluxe Galaga", "/images/demos/galaga.png", mut v)
-                        draw_swatch(s, "sw-pacman", 21u8, "Deluxe Pacman", "/images/demos/deluxepacman.png", mut v)
-                        draw_swatch(s, "sw-exile", 31u8, "Exile", "/images/demos/exile.png", mut v)
-                        draw_swatch(s, "sw-lem2", 23u8, "Lemmings 2", "/images/demos/lemmings2.png", mut v)
-                        draw_swatch(s, "sw-lotus3", 32u8, "Lotus III", "/images/demos/lotus3.png", mut v)
-                        draw_swatch(s, "sw-pdreams", 25u8, "Pinball Dreams", "/images/demos/pinballdreams.png", mut v)
-                        draw_swatch(s, "sw-pfant", 24u8, "Pinball Fantasies", "/images/demos/pinballfantasies.png", mut v)
-                        draw_swatch(s, "sw-ruff", 29u8, "Ruff 'n' Tumble", "/images/demos/ruffntumble.png", mut v)
-                        draw_swatch(s, "sw-sensi", 28u8, "Sensible Soccer", "/images/demos/sensiblesoccer.png", mut v)
-                        draw_swatch(s, "sw-skidmarks", 3u8, "Skidmarks", "/images/demos/skidmarks.png", mut v)
-                        draw_swatch(s, "sw-settlers", 5u8, "The Settlers", "/images/demos/settlers.png", mut v)
-                        draw_swatch(s, "sw-worms", 4u8, "Worms", "/images/demos/worms.png", mut v)
-                        draw_swatch(s, "sw-xmaslem", 22u8, "Xmas Lemmings", "/images/demos/xmaslemmings.png", mut v)
-                        draw_swatch(s, "sw-zeewolf", 6u8, "Zeewolf 2", "/images/demos/zeewolf.png", mut v)
-                        draw_swatch(s, "sw-zool", 30u8, "Zool", "/images/demos/zool.png", mut v)
-                        draw_swatch(s, "sw-dpaint", 1u8, "DeluxePaint V", "/images/demos/dpaint.png", mut v)
-                        draw_swatch(s, "sw-octamed", 0u8, "OctaMED", "/images/demos/octamed.png", mut v)
-                        draw_swatch(s, "sw-242", 20u8, "242", "/images/demos/242.png", mut v)
-                        draw_swatch(s, "sw-arte", 14u8, "Arte", "/images/demos/arte.png", mut v)
-                        draw_swatch(s, "sw-desert", 17u8, "Desert Dream", "/images/demos/desertdream.png", mut v)
-                        draw_swatch(s, "sw-enigma", 18u8, "Enigma", "/images/demos/enigma.png", mut v)
-                        draw_swatch(s, "sw-friday", 10u8, "Friday at Eight", "/images/demos/friday.png", mut v)
-                        draw_swatch(s, "sw-fullmoon", 11u8, "Full Moon", "/images/demos/fullmoon.png", mut v)
-                        draw_swatch(s, "sw-jesus", 8u8, "Jesus on E's", "/images/demos/jesus.png", mut v)
-                        draw_swatch(s, "sw-love", 15u8, "Love", "/images/demos/love.png", mut v)
-                        draw_swatch(s, "sw-nexus7", 9u8, "Nexus 7", "/images/demos/nexus7.png", mut v)
-                        draw_swatch(s, "sw-origin", 13u8, "Origin", "/images/demos/origin.png", mut v)
-                        draw_swatch(s, "sw-real", 16u8, "Real", "/images/demos/real.png", mut v)
-                        draw_swatch(s, "sw-roots", 12u8, "Roots", "/images/demos/roots.png", mut v)
-                        draw_swatch(s, "sw-sota", 7u8, "State of the Art", "/images/demos/sota.png", mut v)
-                        draw_swatch(s, "sw-woc", 19u8, "World of Commodore", "/images/demos/woc.png", mut v)
+                    v.div(class: "try-seg df0-tabs") { v =>
+                        let g_cls = if s.rack_tab == RACK_GAMES { "try-seg__btn is-active" } else { "try-seg__btn" }
+                        let d_cls = if s.rack_tab == RACK_DEMOS { "try-seg__btn is-active" } else { "try-seg__btn" }
+                        let a_cls = if s.rack_tab == RACK_APPS { "try-seg__btn is-active" } else { "try-seg__btn" }
+                        v.button("tab-games", "Games", .SetRackTab(RACK_GAMES), class: g_cls)
+                        v.button("tab-demos", "Demoscene", .SetRackTab(RACK_DEMOS), class: d_cls)
+                        v.button("tab-apps", "Apps", .SetRackTab(RACK_APPS), class: a_cls)
+                    }
+                    v.div(class: "df0-rack") { v =>
+                        v.div(class: "try-swatches") { v =>
+                            if s.rack_tab == RACK_GAMES {
+                                draw_swatch(s, "sw-banshee", 27u8, "Banshee AGA", "/images/demos/banshee.png", mut v)
+                                draw_swatch(s, "sw-blitz", 26u8, "Blitz Bombers", "/images/demos/blitzbombers.png", mut v)
+                                draw_swatch(s, "sw-galaga", 2u8, "Deluxe Galaga", "/images/demos/galaga.png", mut v)
+                                draw_swatch(s, "sw-pacman", 21u8, "Deluxe Pacman", "/images/demos/deluxepacman.png", mut v)
+                                draw_swatch(s, "sw-exile", 31u8, "Exile", "/images/demos/exile.png", mut v)
+                                draw_swatch(s, "sw-lem2", 23u8, "Lemmings 2", "/images/demos/lemmings2.png", mut v)
+                                draw_swatch(s, "sw-lotus3", 32u8, "Lotus III", "/images/demos/lotus3.png", mut v)
+                                draw_swatch(s, "sw-pdreams", 25u8, "Pinball Dreams", "/images/demos/pinballdreams.png", mut v)
+                                draw_swatch(s, "sw-pfant", 24u8, "Pinball Fantasies", "/images/demos/pinballfantasies.png", mut v)
+                                draw_swatch(s, "sw-ruff", 29u8, "Ruff 'n' Tumble", "/images/demos/ruffntumble.png", mut v)
+                                draw_swatch(s, "sw-sensi", 28u8, "Sensible Soccer", "/images/demos/sensiblesoccer.png", mut v)
+                                draw_swatch(s, "sw-skidmarks", 3u8, "Skidmarks", "/images/demos/skidmarks.png", mut v)
+                                draw_swatch(s, "sw-settlers", 5u8, "The Settlers", "/images/demos/settlers.png", mut v)
+                                draw_swatch(s, "sw-worms", 4u8, "Worms", "/images/demos/worms.png", mut v)
+                                draw_swatch(s, "sw-xmaslem", 22u8, "Xmas Lemmings", "/images/demos/xmaslemmings.png", mut v)
+                                draw_swatch(s, "sw-zeewolf", 6u8, "Zeewolf 2", "/images/demos/zeewolf.png", mut v)
+                                draw_swatch(s, "sw-zool", 30u8, "Zool", "/images/demos/zool.png", mut v)
+                            } else if s.rack_tab == RACK_DEMOS {
+                                draw_swatch(s, "sw-242", 20u8, "242", "/images/demos/242.png", mut v)
+                                draw_swatch(s, "sw-arte", 14u8, "Arte", "/images/demos/arte.png", mut v)
+                                draw_swatch(s, "sw-desert", 17u8, "Desert Dream", "/images/demos/desertdream.png", mut v)
+                                draw_swatch(s, "sw-enigma", 18u8, "Enigma", "/images/demos/enigma.png", mut v)
+                                draw_swatch(s, "sw-friday", 10u8, "Friday at Eight", "/images/demos/friday.png", mut v)
+                                draw_swatch(s, "sw-fullmoon", 11u8, "Full Moon", "/images/demos/fullmoon.png", mut v)
+                                draw_swatch(s, "sw-jesus", 8u8, "Jesus on E's", "/images/demos/jesus.png", mut v)
+                                draw_swatch(s, "sw-love", 15u8, "Love", "/images/demos/love.png", mut v)
+                                draw_swatch(s, "sw-nexus7", 9u8, "Nexus 7", "/images/demos/nexus7.png", mut v)
+                                draw_swatch(s, "sw-origin", 13u8, "Origin", "/images/demos/origin.png", mut v)
+                                draw_swatch(s, "sw-real", 16u8, "Real", "/images/demos/real.png", mut v)
+                                draw_swatch(s, "sw-roots", 12u8, "Roots", "/images/demos/roots.png", mut v)
+                                draw_swatch(s, "sw-sota", 7u8, "State of the Art", "/images/demos/sota.png", mut v)
+                                draw_swatch(s, "sw-woc", 19u8, "World of Commodore", "/images/demos/woc.png", mut v)
+                            } else {
+                                draw_swatch(s, "sw-dpaint", 1u8, "DeluxePaint V", "/images/demos/dpaint.png", mut v)
+                                draw_swatch(s, "sw-octamed", 0u8, "OctaMED", "/images/demos/octamed.png", mut v)
+                            }
+                        }
                     }
                 }
 

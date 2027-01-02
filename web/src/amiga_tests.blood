@@ -354,19 +354,12 @@ test "Monitor chrome renders swatches and theme/shader/faq handlers update state
     assert html.contains("DF0: · EMPTY")
     assert !html.contains("Try it out here")
     assert !html.contains("df0-slot-row")
+    assert html.contains("Games")
+    assert html.contains("Demoscene")
+    assert html.contains("Apps")
     assert html.contains("/images/demos/galaga.png")
     assert html.contains("/images/demos/worms.png")
     assert html.contains("/images/demos/settlers.png")
-    assert html.contains("/images/demos/octamed.png")
-    assert html.contains("/images/demos/friday.png")
-    assert html.contains("/images/demos/origin.png")
-    assert html.contains("/images/demos/arte.png")
-    assert html.contains("/images/demos/love.png")
-    assert html.contains("/images/demos/real.png")
-    assert html.contains("/images/demos/desertdream.png")
-    assert html.contains("/images/demos/enigma.png")
-    assert html.contains("/images/demos/woc.png")
-    assert html.contains("/images/demos/242.png")
     assert html.contains("/images/demos/deluxepacman.png")
     assert html.contains("/images/demos/xmaslemmings.png")
     assert html.contains("/images/demos/lemmings2.png")
@@ -379,8 +372,38 @@ test "Monitor chrome renders swatches and theme/shader/faq handlers update state
     assert html.contains("/images/demos/zool.png")
     assert html.contains("/images/demos/exile.png")
     assert html.contains("/images/demos/lotus3.png")
+    assert !html.contains("/images/demos/arte.png")
 
     let cmds = web.Cmds.new<Msg>()
+    // Switching rack tabs filters to Demoscene and Apps
+    on(mut s, .SetRackTab(RACK_DEMOS), mut cmds)
+    assert s.rack_tab == RACK_DEMOS
+    let vd = web.View.from_core<Msg>(web.ViewCore.new_ssr(8192u64))
+    draw(s, mut vd)
+    let web.View { core: cd, routed: _ } = vd
+    let html_d = cd.into_ssr_html()
+    assert html_d.contains("/images/demos/242.png")
+    assert html_d.contains("/images/demos/arte.png")
+    assert html_d.contains("/images/demos/friday.png")
+    assert html_d.contains("/images/demos/origin.png")
+    assert html_d.contains("/images/demos/love.png")
+    assert html_d.contains("/images/demos/real.png")
+    assert html_d.contains("/images/demos/desertdream.png")
+    assert html_d.contains("/images/demos/enigma.png")
+    assert html_d.contains("/images/demos/woc.png")
+    assert !html_d.contains("/images/demos/galaga.png")
+
+    on(mut s, .SetRackTab(RACK_APPS), mut cmds)
+    assert s.rack_tab == RACK_APPS
+    let va = web.View.from_core<Msg>(web.ViewCore.new_ssr(8192u64))
+    draw(s, mut va)
+    let web.View { core: ca, routed: _ } = va
+    let html_a = ca.into_ssr_html()
+    assert html_a.contains("/images/demos/dpaint.png")
+    assert html_a.contains("/images/demos/octamed.png")
+    assert !html_a.contains("/images/demos/galaga.png")
+    on(mut s, .SetRackTab(RACK_GAMES), mut cmds)
+    assert s.rack_tab == RACK_GAMES
     // Auto-detected system dark theme updates state until manually overridden
     on(mut s, .SysTheme(.Ok(web.Reply { status: 200u16, body: std.bytes.of_str("dark") })), mut cmds)
     assert s.dark_theme
