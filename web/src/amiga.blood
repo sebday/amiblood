@@ -636,6 +636,7 @@ fn stop_a1200(mut s: State) {
         let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
         os.vfs.clear_volume("DF0:")
         refresh_web_icons(mut os)
+        os.close_a1200_window()
         os.set_a1200_view(false, false, s.active_title.clone(), false)
         let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
     }
@@ -1281,6 +1282,9 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
         }
         emu.run_frame()
         emu.finish_audio_frame()
+        if emu.bloodstart_program_exited() {
+            break
+        }
         if emu.audio_audible() {
             saw_audio = true
             s.audio_cooldown = 60u32
@@ -1290,6 +1294,18 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
             break
         }
         step = step + 1u32
+    }
+    if emu.bloodstart_program_exited() {
+        let exited_title = s.active_title.clone()
+        let _ = std.hot.try_box_put<amiga_core.Amiga>(s.emu_handle, move emu)
+        stop_a1200(mut s)
+        if s.os_handle != 0u64 {
+            if std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) is .Some(os) {
+                os.set_status("$exited_title exited")
+                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+            }
+        }
+        return false
     }
     if !saw_audio && s.audio_cooldown > 0u32 {
         s.audio_cooldown = s.audio_cooldown - 1u32

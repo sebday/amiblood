@@ -1787,6 +1787,7 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                         live.emu.cpu.break_hit = false
                         live.emu.run_frame()
                         if live.emu.cpu.break_hit { dbg_paused = true; break }
+                        if live.emu.bloodstart_program_exited() { break }
                         if live.emu.audio_audible() {
                             saw_audio = true
                             audio_cooldown = 60u32
@@ -1797,13 +1798,20 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                         }
                         step = step + 1u32
                     }
-                    if !saw_audio && audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
-                    live.last_audio = live.emu.mix_audio()
-                    if !live.os.muted {
-                        Host.queue_audio(live.last_audio.view_of())
+                    if live.emu.bloodstart_program_exited() {
+                        let exited_title = live.active_title.clone()
+                        bloodbench_stop(mut live)?
+                        live.os.set_status("$exited_title exited")
+                        audio_cooldown = 0u32
+                    } else {
+                        if !saw_audio && audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
+                        live.last_audio = live.emu.mix_audio()
+                        if !live.os.muted {
+                            Host.queue_audio(live.last_audio.view_of())
+                        }
+                        sync_bloodbench_68k(mut live.os, mut live.emu)
+                        bloodbench_sync_view(mut live)
                     }
-                    sync_bloodbench_68k(mut live.os, mut live.emu)
-                    bloodbench_sync_view(mut live)
                 } else {
                     bloodbench_tick_emu(mut live)
                     if live.emu.cpu.break_hit { dbg_paused = true }
@@ -1899,6 +1907,7 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 live.emu.cpu.break_hit = false
                 live.emu.run_frame()
                 if live.emu.cpu.break_hit { dbg_paused = true; break }
+                if live.emu.bloodstart_program_exited() { break }
                 if live.emu.audio_audible() {
                     saw_audio = true
                     audio_cooldown = 60u32
@@ -1909,19 +1918,31 @@ fn run_amigabos_window() -> u8 needs { Host, std.sys.Stdio, std.sys.Fs, std.sys.
                 }
                 step = step + 1u32
             }
-            if !saw_audio && audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
-            live.last_audio = live.emu.mix_audio()
-            bloodbench_sync_view(mut live)
-            if !live.os.muted {
-                Host.queue_audio(live.last_audio.view_of())
-            }
-            if ctl_active {
-                host_ctl_publish_pointer(0i32, 0i32, 1i32)
-                host_ctl_set_inspect_json(harness_inspect_json(live.emu, live.last_audio.view_of()))
-            }
-            host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
-            if Host.fast_forward() == 0i32 {
-                Host.pace_50hz()
+            if live.emu.bloodstart_program_exited() {
+                let exited_title = live.active_title.clone()
+                bloodbench_stop(mut live)?
+                live.os.set_status("$exited_title exited")
+                audio_cooldown = 0u32
+                live.os.render()
+                host_present_fb(live.os.fb.view_of(), live.os.fb_w.to_u32(), live.os.fb_h.to_u32())
+                if Host.fast_forward() == 0i32 {
+                    Host.pace_50hz()
+                }
+            } else {
+                if !saw_audio && audio_cooldown > 0u32 { audio_cooldown = audio_cooldown - 1u32 }
+                live.last_audio = live.emu.mix_audio()
+                bloodbench_sync_view(mut live)
+                if !live.os.muted {
+                    Host.queue_audio(live.last_audio.view_of())
+                }
+                if ctl_active {
+                    host_ctl_publish_pointer(0i32, 0i32, 1i32)
+                    host_ctl_set_inspect_json(harness_inspect_json(live.emu, live.last_audio.view_of()))
+                }
+                host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
+                if Host.fast_forward() == 0i32 {
+                    Host.pace_50hz()
+                }
             }
         }
 

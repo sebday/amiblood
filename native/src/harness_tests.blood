@@ -630,6 +630,54 @@ test "Nexus 7 boots and renders on Bloodstart" {
     }
 }
 
+test "Nexus 7 exits cleanly on LMB click without Line-F crash" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/nexus-7.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/nexus-7.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(350u64)
+            assert m.cpu.linef_count == 0u64
+            assert !m.bloodstart_program_exited()
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(6u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(60u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bloodstart_program_exited()
+            assert !m.loading_warp_eligible()
+            assert m.bus.custom.cop1lc == amiga_core.BK_IDLE_COPPER
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 5.0
+        }
+    }
+}
+
+test "Friday at Eight exits cleanly on LMB click and restores Bloodstart idle art" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/friday-at-eight.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/friday-at-eight.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(350u64)
+            assert m.cpu.linef_count == 0u64
+            assert !m.bloodstart_program_exited()
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(6u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(60u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bloodstart_program_exited()
+            assert !m.loading_warp_eligible()
+            assert m.bus.custom.cop1lc == amiga_core.BK_IDLE_COPPER
+            // Verify Bloodstart idle art (not just a bare copper bar) was redrawn
+            // even though Friday at Eight is an OCS demo with FMODE == 0.
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 5.0
+        }
+    }
+}
+
 test "Skidmarks boots, starts a race with F1 and fire, and plays audio" {
     provide { std.sys.Host } {
         if std.sys.Fs.exists("disks/skidmarks-demo.adf")? {

@@ -129,11 +129,20 @@ pub fn Amiga.audio_audible(m: Amiga) -> bool {
     false
 }
 
+// True when a disk-booted Bloodstart program has cleanly returned to the
+// Bloodstart idle loop with no remaining peer tasks or active View.
+pub fn Amiga.bloodstart_program_exited(m: Amiga) -> bool {
+    m.bus.bloodstart && m.bus.bk.program_exited
+}
+
 // True when burst-stepping is safe for loading/decrunching: a floppy drive motor
 // is spinning, Bloodstart is actively streaming DOS files or sitting on its own
 // idle/safe copperlist after booting a disk, OR bitplanes are off and the
 // framebuffer is uniformly blank.
 pub fn Amiga.loading_warp_eligible(m: Amiga) -> bool {
+    if m.bloodstart_program_exited() {
+        return false
+    }
     let u = 0u64
     while u < m.bus.floppy.drive.len() {
         if m.bus.floppy.drive[u].motor {

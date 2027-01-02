@@ -1023,7 +1023,7 @@ fn AmigaBos.drawer_visible_count(os: AmigaBos, win: Window) -> i32 {
     n
 }
 
-fn AmigaBos.set_status(mut os: AmigaBos, msg: str) {
+pub fn AmigaBos.set_status(mut os: AmigaBos, msg: str) {
     os.status_msg = msg.clone()
     os.last_msg = msg.clone()
     os.status_ttl = 120i32

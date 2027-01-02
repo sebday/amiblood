@@ -675,6 +675,7 @@ pub struct BloodstartState {
     pub forbid_cnt: i32
     pub disable_cnt: i32
     pub booted_disk: bool
+    pub program_exited: bool
     pub idle_phase: u32
     pub this_task: u32
     pub wait_return: u32
@@ -798,6 +799,7 @@ pub fn BloodstartState.new() -> BloodstartState {
         forbid_cnt: 0i32,
         disable_cnt: 0i32,
         booted_disk: false,
+        program_exited: false,
         idle_phase: 0u32,
         this_task: BK_THIS_TASK,
         wait_return: 0u32,
@@ -2274,8 +2276,11 @@ pub fn bloodstart_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             } else {
                 bus.bk.idle_phase = bus.bk.vblank_count
                 if bus.read32(BK_GFX_BASE + 34u32) == 0u32 {
-                    if bus.bk.booted_disk && !tasks_have_peers(bus) && bus.custom.fmode != 0u16 {
-                        draw_idle_floppy_art(mut bus)
+                    if bus.bk.booted_disk && !tasks_have_peers(bus) {
+                        bus.bk.program_exited = true
+                        if bus.custom.cop1lc != BK_IDLE_COPPER || bus.custom.fmode != 0u16 {
+                            draw_idle_floppy_art(mut bus)
+                        }
                     }
                     setup_idle_screen(mut bus, bus.bk.idle_phase)
                 }
