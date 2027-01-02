@@ -169,6 +169,16 @@ fn Custom.copper_restore_end(mut c: Custom) {
     c.fmode = c.end_fmode
 }
 
+fn copper_is_display_or_sprite_reg(reg: u16) -> bool {
+    let r = reg & 0x01FEu16
+    (r >= 0x180u16 && r <= 0x1BEu16)
+        || (r >= 0x0E0u16 && r <= 0x0FEu16)
+        || (r >= 0x120u16 && r <= 0x17Eu16)
+        || r == 0x08Eu16 || r == 0x090u16 || r == 0x092u16 || r == 0x094u16 || r == 0x096u16
+        || r == 0x100u16 || r == 0x102u16 || r == 0x104u16 || r == 0x106u16 || r == 0x108u16
+        || r == 0x10Au16 || r == 0x10Cu16 || r == 0x1E4u16 || r == 0x1FCu16
+}
+
 fn Custom.copper_record(mut c: Custom, h: u32, reg: u16, val: u16) {
     let x = copper_fb_x(h)
     if c.cop_ev_n < 128u32 {
@@ -177,7 +187,7 @@ fn Custom.copper_record(mut c: Custom, h: u32, reg: u16, val: u16) {
         c.cop_ev_reg[n] = reg
         c.cop_ev_val[n] = val
         c.cop_ev_n = c.cop_ev_n + 1u32
-        if x > 0i32 && x < 640i32 {
+        if x > 0i32 && x < 640i32 && copper_is_display_or_sprite_reg(reg) {
             c.cop_midline = true
         }
     }
@@ -221,15 +231,23 @@ pub fn Custom.run_copper_line(mut c: Custom, mut chip: Vec<u8>, chip_mask: u32) 
                     return
                 }
                 // Same line: advance the Copper beam to the horizontal compare point.
-                let next_h = beam_h + 1u32
                 let found = false
-                while next_h < HPOS_MAX {
-                    if copper_reached(v_low, next_h, c.cop_wait_v, c.cop_wait_h, c.cop_wait_vmask, c.cop_wait_hmask) {
-                        beam_h = next_h
+                if c.cop_wait_hmask == 0xFEu32 {
+                    let cand = if beam_h + 1u32 >= c.cop_wait_h { beam_h + 1u32 } else { c.cop_wait_h }
+                    if cand < HPOS_MAX && copper_reached(v_low, cand, c.cop_wait_v, c.cop_wait_h, c.cop_wait_vmask, c.cop_wait_hmask) {
+                        beam_h = cand
                         found = true
-                        break
                     }
-                    next_h = next_h + 1u32
+                } else {
+                    let next_h = beam_h + 1u32
+                    while next_h < HPOS_MAX {
+                        if copper_reached(v_low, next_h, c.cop_wait_v, c.cop_wait_h, c.cop_wait_vmask, c.cop_wait_hmask) {
+                            beam_h = next_h
+                            found = true
+                            break
+                        }
+                        next_h = next_h + 1u32
+                    }
                 }
                 if !found {
                     c.copper_finish_line()
@@ -265,12 +283,18 @@ pub fn Custom.run_copper_line(mut c: Custom, mut chip: Vec<u8>, chip_mask: u32) 
                 c.copper_finish_line()
                 return
             }
-            if !snapped {
+            // Defer the 1.6 KB palette/display snapshot until the beam actually reaches
+            // the sprite DMA window (h >= 0x18 -> x >= -170). Earlier HBlank MOVEs apply
+            // before both sprite DMA (x=-170) and playfield rendering (x=0), so pure
+            // HBlank Copper bars never pay for an unused 256-entry aga_rgb snapshot.
+            if !snapped && beam_h >= 0x18u32 {
                 c.copper_snapshot()
                 snapped = true
             }
             c.write16(reg, ir2)
-            c.copper_record(beam_h, reg, ir2)
+            if snapped {
+                c.copper_record(beam_h, reg, ir2)
+            }
             if c.blt_pending {
                 c.run_blitter(mut chip, chip_mask)
             }
@@ -428,10 +452,6 @@ fn Custom.finish_copper_replay(mut c: Custom) {
     if !c.cop_midline {
         return
     }
-    // Replay colours and mode registers, but leave BPLxPT where bitplane DMA
-    // and any late Copper pointer writes placed them. Replaying BPLPT from the
-    // start of the line would undo the scanline advance and stripe the picture.
-    let _ = c.copper_apply_upto_ex(639i32, 0u32, false)
     c.copper_restore_end()
     c.cop_midline = false
 }
