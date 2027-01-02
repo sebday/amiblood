@@ -71,6 +71,18 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert os.vfs.find("Games:", "Skidmarks") is .Some(_)
     assert os.vfs.find("Games:", "Worms") is .Some(_)
     assert os.vfs.find("Games:", "The Settlers") is .Some(_)
+    assert os.vfs.find("Games:", "Deluxe Pacman") is .Some(_)
+    assert os.vfs.find("Games:", "Xmas Lemmings") is .Some(_)
+    assert os.vfs.find("Games:", "Lemmings 2") is .Some(_)
+    assert os.vfs.find("Games:", "Pinball Fantasies") is .Some(_)
+    assert os.vfs.find("Games:", "Pinball Dreams") is .Some(_)
+    assert os.vfs.find("Games:", "Blitz Bombers") is .Some(_)
+    assert os.vfs.find("Games:", "Banshee AGA") is .Some(_)
+    assert os.vfs.find("Games:", "Sensible Soccer") is .Some(_)
+    assert os.vfs.find("Games:", "Ruff 'n' Tumble") is .Some(_)
+    assert os.vfs.find("Games:", "Zool") is .Some(_)
+    assert os.vfs.find("Games:", "Exile") is .Some(_)
+    assert os.vfs.find("Games:", "Lotus III") is .Some(_)
     let found_sota = false
     let found_jesus = false
     let found_nexus = false
@@ -178,6 +190,18 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert disk_count_for(19u8) == 1u8
     assert disk_file(20u8) == "242.adf"
     assert disk_count_for(20u8) == 1u8
+    assert disk_file(21u8) == "deluxe-pacman.adf"
+    assert disk_file(22u8) == "xmas-lemmings-demo.adf"
+    assert disk_file(23u8) == "lemmings2-demo.adf"
+    assert disk_file(24u8) == "pinball-fantasies-demo.adf"
+    assert disk_file(25u8) == "pinball-dreams-demo.adf"
+    assert disk_file(26u8) == "blitz-bombers-demo.adf"
+    assert disk_file(27u8) == "banshee-aga-demo.adf"
+    assert disk_file(28u8) == "sensible-soccer-demo.adf"
+    assert disk_file(29u8) == "ruff-n-tumble-demo.adf"
+    assert disk_file(30u8) == "zool-demo.adf"
+    assert disk_file(31u8) == "exile-demo.adf"
+    assert disk_file(32u8) == "lotus3-demo.adf"
     assert disk_url("deluxe-galaga.adf") == "/disks/deluxe-galaga.adf"
     assert amiga_raw_from_key("F1") == 0x50u8
     assert amiga_raw_from_key("F2") == 0x51u8
@@ -316,6 +340,18 @@ test "Monitor chrome renders swatches and theme/shader/faq handlers update state
     assert html.contains("/images/demos/enigma.png")
     assert html.contains("/images/demos/woc.png")
     assert html.contains("/images/demos/242.png")
+    assert html.contains("/images/demos/deluxepacman.png")
+    assert html.contains("/images/demos/xmaslemmings.png")
+    assert html.contains("/images/demos/lemmings2.png")
+    assert html.contains("/images/demos/pinballfantasies.png")
+    assert html.contains("/images/demos/pinballdreams.png")
+    assert html.contains("/images/demos/blitzbombers.png")
+    assert html.contains("/images/demos/banshee.png")
+    assert html.contains("/images/demos/sensiblesoccer.png")
+    assert html.contains("/images/demos/ruffntumble.png")
+    assert html.contains("/images/demos/zool.png")
+    assert html.contains("/images/demos/exile.png")
+    assert html.contains("/images/demos/lotus3.png")
 
     let cmds = web.Cmds.new<Msg>()
     // Auto-detected system dark theme updates state until manually overridden

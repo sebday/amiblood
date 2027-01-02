@@ -672,6 +672,19 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     push_catalog_disk(mut games, "Enigma", "enigma.adf", "")?
     push_catalog_disk(mut games, "World of Commodore", "world-of-commodore.adf", "")?
     push_catalog_disk(mut games, "242", "242.adf", "")?
+    let demos_end = games.len()
+    push_catalog_disk(mut games, "Deluxe Pacman", "deluxe-pacman.adf", "")?
+    push_catalog_disk(mut games, "Xmas Lemmings", "xmas-lemmings-demo.adf", "")?
+    push_catalog_disk(mut games, "Lemmings 2", "lemmings2-demo.adf", "")?
+    push_catalog_disk(mut games, "Pinball Fantasies", "pinball-fantasies-demo.adf", "")?
+    push_catalog_disk(mut games, "Pinball Dreams", "pinball-dreams-demo.adf", "")?
+    push_catalog_disk(mut games, "Blitz Bombers", "blitz-bombers-demo.adf", "")?
+    push_catalog_disk(mut games, "Banshee AGA", "banshee-aga-demo.adf", "")?
+    push_catalog_disk(mut games, "Sensible Soccer", "sensible-soccer-demo.adf", "")?
+    push_catalog_disk(mut games, "Ruff 'n' Tumble", "ruff-n-tumble-demo.adf", "")?
+    push_catalog_disk(mut games, "Zool", "zool-demo.adf", "")?
+    push_catalog_disk(mut games, "Exile", "exile-demo.adf", "")?
+    push_catalog_disk(mut games, "Lotus III", "lotus3-demo.adf", "")?
 
     for i in 0u64..desktop_count {
         if i < 2u64 {
@@ -680,7 +693,10 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
             os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
         }
     }
-    for i in desktop_count..games.len() {
+    for i in demos_end..games.len() {
+        os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
+    }
+    for i in desktop_count..demos_end {
         os.vfs.entries.push(amigabos.VfsEntry {
             volume: "Demos:",
             name: games[i].title.clone(),

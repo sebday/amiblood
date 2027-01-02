@@ -1272,3 +1272,50 @@ test "242 boots and renders with audio on Bloodstart" {
     }
 }
 
+fn assert_game_disk_boots(path: str, frames: u64, min_nb: f64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path.clone())? { return }
+    let m = amiga_core.Amiga.new_bloodstart()
+    let bytes = std.sys.Fs.read(path)?
+    assert m.insert_adf(0u64, move bytes, false)
+    m.reset()
+    m.run_frames(frames)
+    assert m.cpu.linef_count == 0u64
+    assert m.bus.bk.unimpl_seen == 0u32
+    assert harness_non_black_pct(m.bus.custom.fb.view_of()) > min_nb
+}
+
+test "Added playable game and coverdisk demos boot cleanly on Bloodstart" {
+    provide { std.sys.Host } {
+        assert_game_disk_boots("disks/deluxe-pacman.adf", 450u64, 20.0)?
+        assert_game_disk_boots("disks/xmas-lemmings-demo.adf", 450u64, 40.0)?
+        assert_game_disk_boots("disks/lemmings2-demo.adf", 450u64, 50.0)?
+        assert_game_disk_boots("disks/pinball-fantasies-demo.adf", 450u64, 70.0)?
+        assert_game_disk_boots("disks/pinball-dreams-demo.adf", 450u64, 8.0)?
+        assert_game_disk_boots("disks/blitz-bombers-demo.adf", 450u64, 70.0)?
+        assert_game_disk_boots("disks/banshee-aga-demo.adf", 450u64, 70.0)?
+        assert_game_disk_boots("disks/sensible-soccer-demo.adf", 450u64, 60.0)?
+        assert_game_disk_boots("disks/ruff-n-tumble-demo.adf", 450u64, 20.0)?
+        assert_game_disk_boots("disks/zool-demo.adf", 450u64, 10.0)?
+        assert_game_disk_boots("disks/lotus3-demo.adf", 900u64, 40.0)?
+
+        if std.sys.Fs.exists("disks/exile-demo.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/exile-demo.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(250u64)
+            m.set_joy1(0u16, true)
+            m.run_frames(10u64)
+            m.set_joy1(0u16, false)
+            m.run_frames(250u64)
+            m.set_mouse(0i32, 0i32, true, false)
+            m.run_frames(4u64)
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(250u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 30.0
+        }
+    }
+}
+

@@ -157,6 +157,18 @@ fn populate_web_os(mut os: amigabos.AmigaBos, _posts: Vec<PostDoc>, _about: str)
     os.vfs.add_adf_game("Worms", 4u8)
     os.vfs.add_adf_game("The Settlers", 5u8)
     os.vfs.add_adf_game("Zeewolf 2", 6u8)
+    os.vfs.add_adf_game("Deluxe Pacman", 21u8)
+    os.vfs.add_adf_game("Xmas Lemmings", 22u8)
+    os.vfs.add_adf_game("Lemmings 2", 23u8)
+    os.vfs.add_adf_game("Pinball Fantasies", 24u8)
+    os.vfs.add_adf_game("Pinball Dreams", 25u8)
+    os.vfs.add_adf_game("Blitz Bombers", 26u8)
+    os.vfs.add_adf_game("Banshee AGA", 27u8)
+    os.vfs.add_adf_game("Sensible Soccer", 28u8)
+    os.vfs.add_adf_game("Ruff 'n' Tumble", 29u8)
+    os.vfs.add_adf_game("Zool", 30u8)
+    os.vfs.add_adf_game("Exile", 31u8)
+    os.vfs.add_adf_game("Lotus III", 32u8)
     add_demo_entry(mut os, "State of the Art", 7u8)
     add_demo_entry(mut os, "Jesus on E's", 8u8)
     add_demo_entry(mut os, "Nexus 7", 9u8)
@@ -209,6 +221,18 @@ fn disk_title(idx: u8) -> str {
     if idx == 18u8 { return "Enigma" }
     if idx == 19u8 { return "World of Commodore" }
     if idx == 20u8 { return "242" }
+    if idx == 21u8 { return "Deluxe Pacman" }
+    if idx == 22u8 { return "Xmas Lemmings" }
+    if idx == 23u8 { return "Lemmings 2" }
+    if idx == 24u8 { return "Pinball Fantasies" }
+    if idx == 25u8 { return "Pinball Dreams" }
+    if idx == 26u8 { return "Blitz Bombers" }
+    if idx == 27u8 { return "Banshee AGA" }
+    if idx == 28u8 { return "Sensible Soccer" }
+    if idx == 29u8 { return "Ruff 'n' Tumble" }
+    if idx == 30u8 { return "Zool" }
+    if idx == 31u8 { return "Exile" }
+    if idx == 32u8 { return "Lotus III" }
     if idx == DISK_DROP { return "dropped ADF" }
     "Amiga disk"
 }
@@ -235,6 +259,18 @@ fn disk_file(idx: u8) -> str {
     if idx == 18u8 { return "enigma.adf" }
     if idx == 19u8 { return "world-of-commodore.adf" }
     if idx == 20u8 { return "242.adf" }
+    if idx == 21u8 { return "deluxe-pacman.adf" }
+    if idx == 22u8 { return "xmas-lemmings-demo.adf" }
+    if idx == 23u8 { return "lemmings2-demo.adf" }
+    if idx == 24u8 { return "pinball-fantasies-demo.adf" }
+    if idx == 25u8 { return "pinball-dreams-demo.adf" }
+    if idx == 26u8 { return "blitz-bombers-demo.adf" }
+    if idx == 27u8 { return "banshee-aga-demo.adf" }
+    if idx == 28u8 { return "sensible-soccer-demo.adf" }
+    if idx == 29u8 { return "ruff-n-tumble-demo.adf" }
+    if idx == 30u8 { return "zool-demo.adf" }
+    if idx == 31u8 { return "exile-demo.adf" }
+    if idx == 32u8 { return "lotus3-demo.adf" }
     ""
 }
 
@@ -2313,6 +2349,18 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                         draw_swatch(s, "sw-skidmarks", 3u8, "Skidmarks", "/images/demos/skidmarks.png", mut v)
                         draw_swatch(s, "sw-worms", 4u8, "Worms", "/images/demos/worms.png", mut v)
                         draw_swatch(s, "sw-settlers", 5u8, "The Settlers", "/images/demos/settlers.png", mut v)
+                        draw_swatch(s, "sw-pacman", 21u8, "Deluxe Pacman", "/images/demos/deluxepacman.png", mut v)
+                        draw_swatch(s, "sw-xmaslem", 22u8, "Xmas Lemmings", "/images/demos/xmaslemmings.png", mut v)
+                        draw_swatch(s, "sw-lem2", 23u8, "Lemmings 2", "/images/demos/lemmings2.png", mut v)
+                        draw_swatch(s, "sw-pfant", 24u8, "Pinball Fantasies", "/images/demos/pinballfantasies.png", mut v)
+                        draw_swatch(s, "sw-pdreams", 25u8, "Pinball Dreams", "/images/demos/pinballdreams.png", mut v)
+                        draw_swatch(s, "sw-blitz", 26u8, "Blitz Bombers", "/images/demos/blitzbombers.png", mut v)
+                        draw_swatch(s, "sw-banshee", 27u8, "Banshee AGA", "/images/demos/banshee.png", mut v)
+                        draw_swatch(s, "sw-sensi", 28u8, "Sensible Soccer", "/images/demos/sensiblesoccer.png", mut v)
+                        draw_swatch(s, "sw-ruff", 29u8, "Ruff 'n' Tumble", "/images/demos/ruffntumble.png", mut v)
+                        draw_swatch(s, "sw-zool", 30u8, "Zool", "/images/demos/zool.png", mut v)
+                        draw_swatch(s, "sw-exile", 31u8, "Exile", "/images/demos/exile.png", mut v)
+                        draw_swatch(s, "sw-lotus3", 32u8, "Lotus III", "/images/demos/lotus3.png", mut v)
                         draw_swatch(s, "sw-dpaint", 1u8, "DeluxePaint V", "/images/demos/dpaint.png", mut v)
                         draw_swatch(s, "sw-octamed", 0u8, "OctaMED", "/images/demos/octamed.png", mut v)
                         draw_swatch(s, "sw-sota", 7u8, "State of the Art", "/images/demos/sota.png", mut v)
