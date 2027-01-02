@@ -2603,6 +2603,7 @@ pub fn AmigaBos.on_pointer_down(mut os: AmigaBos, x: i32, y: i32, button: u8) {
         let win = clone_window(os.windows[wi])
         if os.mx >= win.x && os.mx < win.x + win.w && os.my >= win.y && os.my < win.y + win.h {
             let wid = win.id
+            let was_active = os.active_win == wid
             os.bring_to_front(wid)
 
             // Titlebar hit (close gadget / zoom gadget / depth gadget / double-click maximize / drag)
@@ -2647,9 +2648,11 @@ pub fn AmigaBos.on_pointer_down(mut os: AmigaBos, x: i32, y: i32, button: u8) {
             }
 
             // WIN_A1200 is fixed at native 1:1 640x256 (no scrollbars, no resize corner).
+            // Only forward LMB clicks when the window was already active so a focus
+            // click does not accidentally quit click-to-exit AmigaDOS demos.
             if win.kind == WIN_A1200 {
                 let (vx, vy, vw, vh) = a1200_viewport(win)
-                if vw > 0i32 && vh > 0i32 && os.mx >= vx && os.mx < vx + vw && os.my >= vy && os.my < vy + vh {
+                if was_active && vw > 0i32 && vh > 0i32 && os.mx >= vx && os.mx < vx + vw && os.my >= vy && os.my < vy + vh {
                     os.a1200_capture = true
                     os.update_a1200_hover()
                 }
