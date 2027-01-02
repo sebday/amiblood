@@ -16,7 +16,7 @@ Zero Kickstart ROM bytes are read or disassembled. Instead, Kickstart 3.1 acts a
 ## Running the Suite
 
 ```bash
-./tools/run_kick_diff.sh
+./tools/test_rom.sh
 ```
 
 ## Current Suites

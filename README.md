@@ -46,8 +46,8 @@ blood test --release
 # Fast (~11s) regression gate for OctaMED, DeluxePaint V, Deluxe Galaga, and all 3 demos
 ./tools/test_apps.sh
 
-# Side-by-side Kickstart 3.1 vs Bloodstart differential API probes
-./tools/run_kick_diff.sh
+# Bloodstart ROM unit tests + Kickstart 3.1 differential probes
+./tools/test_rom.sh
 
 # Build the release native binary
 blood build amiblood.main --release -o amiblood
