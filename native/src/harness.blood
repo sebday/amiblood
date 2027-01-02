@@ -556,6 +556,8 @@ pub fn harness_inspect_json(machine: amiga_core.Amiga, audio: [i16]) -> str {
     out.push(harness_hex16(machine.bus.custom.ddfstop))
     out.push("\",\"non_black_pct\":")
     out.push(fmt_fixed(pct, 1u64))
+    out.push(",\"fb_h\":")
+    std.text.push_u64(mut out, machine.bus.custom.fb_h)
     out.push(",\"fb_hash\":\"")
     out.push(harness_hex64(hash))
     out.push("\"},\"drives\":{\"df0_inserted\":")
@@ -690,6 +692,7 @@ pub fn harness_encode_mp4(rgb: Vec<u8>, pcm: Vec<u8>, w: u64, h: u64, path: str)
     std.sys.Fs.write(rgb_path, rgb)?
     std.sys.Fs.write(pcm_path, pcm)?
     let size = "${w}x${h}"
+    let scale = "scale=${w}:${h * 2u64}:flags=neighbor"
     let packed = [
         "-y",
         "-f", "rawvideo",
@@ -701,7 +704,7 @@ pub fn harness_encode_mp4(rgb: Vec<u8>, pcm: Vec<u8>, w: u64, h: u64, path: str)
         "-ar", "44100",
         "-ac", "2",
         "-i", pcm_path.clone(),
-        "-vf", "scale=640:512:flags=neighbor",
+        "-vf", scale,
         "-c:v", "libx264",
         "-pix_fmt", "yuv420p",
         "-crf", "20",
@@ -794,19 +797,70 @@ priv fn apply_disk(mut machine: amiga_core.Amiga, mut io: HarnessIo, spec: str) 
     load_disk(mut machine, io.disks[io.disk_index].clone())?
 }
 
+priv fn harness_rgb_pad_frames(old_rgb: Vec<u8>, frame_count: u64, w: u64, old_h: u64, new_h: u64) -> Vec<u8> {
+    let old_stride = w * old_h * 3u64
+    let new_stride = w * new_h * 3u64
+    let pad_bytes = new_stride - old_stride
+    let out = Vec.with_capacity<u8>(frame_count * new_stride)
+    let f = 0u64
+    while f < frame_count {
+        let base = f * old_stride
+        let k = 0u64
+        while k < old_stride {
+            out.push(old_rgb[base + k])
+            k = k + 1u64
+        }
+        let p = 0u64
+        while p < pad_bytes {
+            out.push(0u8)
+            p = p + 1u64
+        }
+        f = f + 1u64
+    }
+    out
+}
+
+priv fn harness_append_rgb_frame(mut rgb: Vec<u8>, fb: [u32], w: u64, cur_h: u64, rec_h: u64) {
+    let copy_h = if cur_h < rec_h { cur_h } else { rec_h }
+    let copy_px = w * copy_h
+    let limit = if copy_px < fb.len() { copy_px } else { fb.len() }
+    let i = 0u64
+    while i < limit {
+        let px = fb[i]
+        rgb.push((px >> 16u32).to_u8())
+        rgb.push((px >> 8u32).to_u8())
+        rgb.push(px.to_u8())
+        i = i + 1u64
+    }
+    let total_px = w * rec_h
+    while i < total_px {
+        rgb.push(0u8)
+        rgb.push(0u8)
+        rgb.push(0u8)
+        i = i + 1u64
+    }
+}
+
 pub fn harness_record_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, frames: u64, path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let rgb = Vec.new<u8>()
     let pcm = Vec.new<u8>()
+    let rec_h = machine.bus.custom.fb_h
     let i = 0u64
     while i < frames {
         step_machine(mut machine, mut io, 0i32, 0i32)
-        let chunk = harness_rgb_bytes(machine.bus.custom.fb.view_of())
-        for b in chunk { rgb.push(b) }
+        let cur_h = machine.bus.custom.fb_h
+        if i == 0u64 {
+            rec_h = cur_h
+        } else if cur_h > rec_h {
+            rgb = harness_rgb_pad_frames(rgb, i, amiga_core.FB_W, rec_h, cur_h)
+            rec_h = cur_h
+        }
+        harness_append_rgb_frame(mut rgb, machine.bus.custom.fb.view_of(), amiga_core.FB_W, cur_h, rec_h)
         let audio = harness_pcm_bytes(io.last_audio.view_of())
         for b in audio { pcm.push(b) }
         i = i + 1u64
     }
-    harness_encode_mp4(rgb, pcm, amiga_core.FB_W, amiga_core.FB_H, path)?
+    harness_encode_mp4(rgb, pcm, amiga_core.FB_W, rec_h, path)?
 }
 
 pub fn harness_run_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, cmds: [ScriptCmd]) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
@@ -856,7 +910,7 @@ pub fn harness_run_machine(mut machine: amiga_core.Amiga, mut io: HarnessIo, cmd
                 let _ = apply_disk(mut machine, mut io, cmd.text)?
             },
             .Shot => {
-                if !harness_write_shot(machine.bus.custom.fb.view_of(), amiga_core.FB_W, amiga_core.FB_H, cmd.path)? {
+                if !harness_write_shot(machine.bus.custom.fb.view_of(), amiga_core.FB_W, machine.bus.custom.fb_h, cmd.path)? {
                     return 1u8
                 }
             },
@@ -1043,7 +1097,7 @@ pub fn harness_inspect_bloodbench_json(live: BloodbenchLive) -> str {
 
 priv fn bloodbench_present_fb(live: BloodbenchLive) -> (Vec<u32>, u64, u64) {
     if live.screen_mode == 1u8 {
-        (live.emu.bus.custom.fb.clone(), amiga_core.FB_W, amiga_core.FB_H)
+        (live.emu.bus.custom.fb.clone(), amiga_core.FB_W, live.emu.bus.custom.fb_h)
     } else {
         (live.os.fb.clone(), live.os.fb_w, live.os.fb_h)
     }
@@ -1203,18 +1257,41 @@ pub fn harness_run_bloodbench(mut live: BloodbenchLive, cmds: [ScriptCmd]) -> u8
             .Record(n) => {
                 let rgb = Vec.new<u8>()
                 let pcm = Vec.new<u8>()
+                let init_shot = bloodbench_present_fb(live)
+                let rec_w = init_shot.1
+                let rec_h = init_shot.2
                 let i = 0u64
                 while i < n {
                     step_bloodbench(mut live, mut frame)?
                     let shot = bloodbench_present_fb(live)
-                    let chunk = harness_rgb_bytes(shot.0.view_of())
-                    for b in chunk { rgb.push(b) }
+                    if i == 0u64 {
+                        rec_w = shot.1
+                        rec_h = shot.2
+                    } else if shot.1 == rec_w && shot.2 > rec_h {
+                        rgb = harness_rgb_pad_frames(rgb, i, rec_w, rec_h, shot.2)
+                        rec_h = shot.2
+                    }
+                    if shot.1 == rec_w {
+                        harness_append_rgb_frame(mut rgb, shot.0.view_of(), rec_w, shot.2, rec_h)
+                    } else {
+                        let y = 0u64
+                        while y < rec_h {
+                            let x = 0u64
+                            while x < rec_w {
+                                let px = if y < shot.2 && x < shot.1 { shot.0[y * shot.1 + x] } else { 0xFF000000u32 }
+                                rgb.push((px >> 16u32).to_u8())
+                                rgb.push((px >> 8u32).to_u8())
+                                rgb.push(px.to_u8())
+                                x = x + 1u64
+                            }
+                            y = y + 1u64
+                        }
+                    }
                     let audio = harness_pcm_bytes(live.last_audio.view_of())
                     for b in audio { pcm.push(b) }
                     i = i + 1u64
                 }
-                let shot = bloodbench_present_fb(live)
-                if !harness_encode_mp4(rgb, pcm, shot.1, shot.2, cmd.path)? {
+                if !harness_encode_mp4(rgb, pcm, rec_w, rec_h, cmd.path)? {
                     return 1u8
                 }
             },
@@ -1392,7 +1469,8 @@ fn dump_host_bitmap(machine: amiga_core.Amiga, planes: [u32; 8], depth: u32, bpr
     let w = if bpr == 0u32 { 320u32 } else { bpr * 8u32 }
     let h = if rows == 0u32 { 256u32 } else { rows }
     let width = if w > 640u32 { 640u32 } else { w }
-    let height = if h > 256u32 { 256u32 } else { h }
+    let max_h = amiga_core.FB_MAX_H.to_u32()
+    let height = if h > max_h { max_h } else { h }
     let fb = Vec.filled<u32>((width * height).to_u64(), 0xFF000000u32)
     let y = 0u32
     while y < height {
@@ -1504,7 +1582,7 @@ pub fn harness_dump_display(machine: amiga_core.Amiga, path: str) -> bool needs 
         let px = (bpr * 8u32).to_u64()
         if px > 640u64 { 640u64 } else { px }
     }
-    let h = if rows > 256u32 { 256u64 } else { rows.to_u64() }
+    let h = if rows > amiga_core.FB_MAX_H.to_u32() { amiga_core.FB_MAX_H } else { rows.to_u64() }
     let png = if path.ends_with(".png") || path.ends_with(".ppm") { path.clone() } else { "${path}.png" }
     if !harness_write_shot(fb.view_of(), w, h, png)? {
         return false

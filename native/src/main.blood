@@ -66,7 +66,7 @@ priv fn run_machine_harness(mut machine: amiga_core.Amiga, move disks: Vec<str>,
             io.last_audio = machine.mix_audio()
             i = i + 1u64
         }
-        let ppm = amiga_core.ppm_bytes(machine.bus.custom.fb.view_of(), amiga_core.FB_W, amiga_core.FB_H)
+        let ppm = amiga_core.ppm_bytes(machine.bus.custom.fb.view_of(), amiga_core.FB_W, machine.bus.custom.fb_h)
         std.sys.Fs.write(ppm_path, ppm)?
         std.sys.Stdio.eprintln("wrote $ppm_path after $n frames (bplcon0=${machine.bus.custom.bplcon0} dmacon=${machine.bus.custom.dmacon})")
     }
@@ -175,7 +175,7 @@ priv fn run_bloodbench_harness(script_path: str, script_inline: str, frames: u64
     for _ in 0u64..n { bloodbench_tick_desktop(mut live) }
     let fb = if live.screen_mode == 1u8 { live.emu.bus.custom.fb.view_of() } else { live.os.fb.view_of() }
     let w = if live.screen_mode == 1u8 { amiga_core.FB_W } else { live.os.fb_w }
-    let h = if live.screen_mode == 1u8 { amiga_core.FB_H } else { live.os.fb_h }
+    let h = if live.screen_mode == 1u8 { live.emu.bus.custom.fb_h } else { live.os.fb_h }
     let ppm = amiga_core.ppm_bytes(fb, w, h)
     std.sys.Fs.write(ppm_path, ppm)?
     std.sys.Stdio.eprintln("wrote bloodbench $ppm_path after $n frames")
@@ -494,7 +494,7 @@ fn run_window(mut machine: amiga_core.Amiga, games: Vec<GameDisk>, save_dir: str
         if ctl_active {
             host_ctl_set_inspect_json(harness_inspect_json(machine, samples.view_of()))
         }
-        host_present_fb(machine.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
+        host_present_fb(machine.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), machine.bus.custom.fb_h.to_u32())
         if Host.fast_forward() == 0i32 {
             Host.pace_50hz()
         }
@@ -1305,7 +1305,7 @@ fn bloodbench_sync_view(mut live: BloodbenchLive) {
     let audio = live.emu_live && harness_audio_rms(live.last_audio.view_of()) > 0.0001
     live.os.set_a1200_view(live.emu_live, live.screen_mode == 1u8, live.active_title.clone(), audio)
     if live.emu_live && live.os.has_a1200_window() {
-        live.os.set_a1200_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W, amiga_core.FB_H)
+        live.os.set_a1200_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W, live.emu.bus.custom.fb_h)
         live.os.set_a1200_has_pointer(live.emu.bus.bk.intui_screen != 0u32)
     }
 }
@@ -1327,7 +1327,7 @@ fn bloodbench_a1200_mouse_delta(mut live: BloodbenchLive, raw_dx: i32, raw_dy: i
         let sw0 = live.emu.bus.read16(scr + amiga_core.SC_WIDTH).to_i32()
         let sh0 = live.emu.bus.read16(scr + amiga_core.SC_HEIGHT).to_i32()
         let sw = if sw0 > 0i32 { sw0 } else { 640i32 }
-        let sh = if sh0 > 0i32 { sh0 } else { 256i32 }
+        let sh = if sh0 > 0i32 { sh0 } else { live.emu.bus.custom.fb_h.to_i32() }
         let tx = (live.os.a1200_rel_x * sw) / live.os.a1200_vp_w
         let ty = (live.os.a1200_rel_y * sh) / live.os.a1200_vp_h
         return (tx - live.emu.bus.bk.intui_mouse_x, ty - live.emu.bus.bk.intui_mouse_y)
@@ -2178,7 +2178,7 @@ fn run_amigabos_window(disks_dir: str) -> u8 needs { Host, std.sys.Stdio, std.sy
                     host_ctl_publish_pointer(0i32, 0i32, 1i32)
                     host_ctl_set_inspect_json(harness_inspect_json(live.emu, live.last_audio.view_of()))
                 }
-                host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), amiga_core.FB_H.to_u32())
+                host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_core.FB_W.to_u32(), live.emu.bus.custom.fb_h.to_u32())
                 if Host.fast_forward() == 0i32 {
                     Host.pace_50hz()
                 }

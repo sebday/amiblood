@@ -453,6 +453,7 @@ typedef struct Ctl {
     uint64_t wait_change_hash;
     int rec_left;
     int rec_frames;
+    int rec_w, rec_h;
     char rec_path[256];
     unsigned char *rec_rgb;
     size_t rec_rgb_n;
@@ -643,9 +644,16 @@ static void make_font_texture(void)
 
 static void letterbox(int ww, int wh, int iw, int ih, int *vx, int *vy, int *vw, int *vh)
 {
-    /* Classic 640x256 PAL screens use 4:3; widescreen Bloodbench (960x270) uses 16:9 (1:2 pixels). */
-    int aw = (iw == 640 && ih == 256) ? 4 : iw;
-    int ah = (iw == 640 && ih == 256) ? 3 : (ih * 2);
+    /* Classic 640x256 PAL screens use exact 4:3; PAL overscan (640x257..288) preserves
+     * the same PAL pixel aspect ratio with zero cropping; widescreen Bloodbench uses 1:2 pixels. */
+    int aw, ah;
+    if (iw == 640 && ih >= 256 && ih <= 288) {
+        aw = 4 * 256;
+        ah = 3 * ih;
+    } else {
+        aw = iw;
+        ah = ih * 2;
+    }
     int w = ww, h = wh;
     if (aw <= 0 || ah <= 0) {
         aw = 4;
@@ -1723,8 +1731,9 @@ static int ctl_run_ffmpeg(const char *rgb, const char *pcm, const char *out, int
 {
     pid_t pid;
     int status;
-    char size[32];
+    char size[32], vf[64];
     snprintf(size, sizeof size, "%dx%d", w, h);
+    snprintf(vf, sizeof vf, "scale=%d:%d:flags=neighbor", w, h * 2);
     pid = fork();
     if (pid < 0)
         return -1;
@@ -1732,7 +1741,7 @@ static int ctl_run_ffmpeg(const char *rgb, const char *pcm, const char *out, int
         execlp("ffmpeg", "ffmpeg", "-y",
                "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size, "-r", "50", "-i", rgb,
                "-f", "s16le", "-ar", "44100", "-ac", "2", "-i", pcm,
-               "-vf", "scale=640:512:flags=neighbor",
+               "-vf", vf,
                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
                "-c:a", "aac", "-b:a", "128k", out,
                (char *)NULL);
@@ -1748,7 +1757,7 @@ static int ctl_finish_record(void)
     char rgb_path[] = "/tmp/amiblood-live-rec.rgb";
     char pcm_path[] = "/tmp/amiblood-live-rec.pcm";
     size_t need_pcm, pad;
-    int rc;
+    int rc, rw, rh;
 
     /* Keep A/V aligned: 882 stereo S16 frames per presented PAL frame. */
     need_pcm = (size_t)C.rec_frames * 882u * 2u * 2u;
@@ -1765,7 +1774,9 @@ static int ctl_finish_record(void)
         unlink(rgb_path);
         return -1;
     }
-    rc = ctl_run_ffmpeg(rgb_path, pcm_path, C.rec_path, C.last_w > 0 ? C.last_w : 640, C.last_h > 0 ? C.last_h : 256);
+    rw = C.rec_w > 0 ? C.rec_w : (C.last_w > 0 ? C.last_w : 640);
+    rh = C.rec_h > 0 ? C.rec_h : (C.last_h > 0 ? C.last_h : 256);
+    rc = ctl_run_ffmpeg(rgb_path, pcm_path, C.rec_path, rw, rh);
     unlink(rgb_path);
     unlink(pcm_path);
     return rc;
@@ -1774,17 +1785,35 @@ static int ctl_finish_record(void)
 static int ctl_append_record_frame(void)
 {
     size_t npix, i, nbytes;
+    int y, x;
     if (!C.last_fb || C.last_w <= 0 || C.last_h <= 0)
         return -1;
-    npix = (size_t)C.last_w * (size_t)C.last_h;
+    if (C.rec_w <= 0 || C.rec_h <= 0) {
+        C.rec_w = C.last_w;
+        C.rec_h = C.last_h;
+    }
+    npix = (size_t)C.rec_w * (size_t)C.rec_h;
     nbytes = npix * 3u;
     if (ctl_ensure_bytes(&C.rec_rgb, &C.rec_rgb_cap, C.rec_rgb_n + nbytes) != 0)
         return -1;
-    for (i = 0; i < npix; i++) {
-        uint32_t px = C.last_fb[i];
-        C.rec_rgb[C.rec_rgb_n++] = (unsigned char)((px >> 16) & 0xFF);
-        C.rec_rgb[C.rec_rgb_n++] = (unsigned char)((px >> 8) & 0xFF);
-        C.rec_rgb[C.rec_rgb_n++] = (unsigned char)(px & 0xFF);
+    if (C.last_w == C.rec_w && C.last_h == C.rec_h) {
+        for (i = 0; i < npix; i++) {
+            uint32_t px = C.last_fb[i];
+            C.rec_rgb[C.rec_rgb_n++] = (unsigned char)((px >> 16) & 0xFF);
+            C.rec_rgb[C.rec_rgb_n++] = (unsigned char)((px >> 8) & 0xFF);
+            C.rec_rgb[C.rec_rgb_n++] = (unsigned char)(px & 0xFF);
+        }
+    } else {
+        for (y = 0; y < C.rec_h; y++) {
+            for (x = 0; x < C.rec_w; x++) {
+                uint32_t px = (y < C.last_h && x < C.last_w)
+                                  ? C.last_fb[(size_t)y * (size_t)C.last_w + (size_t)x]
+                                  : 0xFF000000u;
+                C.rec_rgb[C.rec_rgb_n++] = (unsigned char)((px >> 16) & 0xFF);
+                C.rec_rgb[C.rec_rgb_n++] = (unsigned char)((px >> 8) & 0xFF);
+                C.rec_rgb[C.rec_rgb_n++] = (unsigned char)(px & 0xFF);
+            }
+        }
     }
     return 0;
 }
@@ -2099,6 +2128,8 @@ static void ctl_handle_line(char *line)
         C.rec_path[sizeof C.rec_path - 1] = 0;
         C.rec_frames = frames;
         C.rec_left = frames;
+        C.rec_w = 0;
+        C.rec_h = 0;
         C.rec_rgb_n = 0;
         C.rec_pcm_n = 0;
         return;
