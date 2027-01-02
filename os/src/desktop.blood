@@ -1838,8 +1838,8 @@ fn menu_drop_w() -> i32 { 184i32 }
 
 fn menu_item_count(col: i32, os: AmigaBos) -> i32 {
     match col {
-        0i32 => 6i32,
-        1i32 => 10i32,
+        0i32 => if os.ui_mode == MODE_CLASSIC { 6i32 } else { 4i32 },
+        1i32 => if os.ui_mode == MODE_CLASSIC { 10i32 } else { 9i32 },
         2i32 => 8i32,
         3i32 => if vfs_has_volume(os.vfs, "DH1:") { 6i32 } else { 5i32 },
         _ => 5i32,
@@ -1848,7 +1848,8 @@ fn menu_item_count(col: i32, os: AmigaBos) -> i32 {
 
 fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
     if col == 0i32 {
-        match row {
+        let eff = if os.ui_mode != MODE_CLASSIC && row >= 2i32 { row + 2i32 } else { row }
+        match eff {
             0i32 => if os.backdrop { "* Backdrop" } else { "  Backdrop" },
             1i32 => "Execute Command...",
             2i32 => "Redraw All",
@@ -1860,7 +1861,8 @@ fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
         let di = os.active_drawer_index()
         let view_name = if di >= 0i32 { os.windows[di.to_u64()].view_by_name } else { false }
         let show_all = os.show_all
-        match row {
+        let eff = if os.ui_mode != MODE_CLASSIC && row >= 3i32 { row + 1i32 } else { row }
+        match eff {
             0i32 => "New Drawer",
             1i32 => "Open Parent",
             2i32 => "Close",
@@ -2305,19 +2307,20 @@ fn AmigaBos.menu_reset_wb(mut os: AmigaBos) {
 
 fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
     if col == 0i32 {
-        if row == 0i32 {
+        let eff = if os.ui_mode != MODE_CLASSIC && row >= 2i32 { row + 2i32 } else { row }
+        if eff == 0i32 {
             os.backdrop = !os.backdrop
             os.set_status(if os.backdrop { "Backdrop on" } else { "Backdrop off" })
         }
-        else if row == 1i32 { os.open_shell(86i32, 84i32) }
-        else if row == 2i32 { os.set_status("Workbench redrawn") }
-        else if row == 3i32 {
+        else if eff == 1i32 { os.open_shell(86i32, 84i32) }
+        else if eff == 2i32 { os.set_status("Workbench redrawn") }
+        else if eff == 3i32 {
             for i in 0u64..os.windows.len() {
                 if os.windows[i].kind == WIN_DRAWER { os.clamp_scroll(i) }
             }
             os.set_status("All windows updated")
         }
-        else if row == 4i32 {
+        else if eff == 4i32 {
             if os.last_msg.len() > 0u64 {
                 os.status_msg = os.last_msg.clone()
                 os.status_ttl = 120i32
@@ -2325,26 +2328,27 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
                 os.set_status("No last message")
             }
         }
-        else if row == 5i32 { os.open_about_req() }
+        else if eff == 5i32 { os.open_about_req() }
     } else if col == 1i32 {
-        if row == 0i32 { os.menu_new_drawer() }
-        else if row == 1i32 { os.menu_open_parent() }
-        else if row == 2i32 { if os.active_win != 0u32 { os.close_window(os.active_win) } }
-        else if row == 3i32 {
+        let eff = if os.ui_mode != MODE_CLASSIC && row >= 3i32 { row + 1i32 } else { row }
+        if eff == 0i32 { os.menu_new_drawer() }
+        else if eff == 1i32 { os.menu_open_parent() }
+        else if eff == 2i32 { if os.active_win != 0u32 { os.close_window(os.active_win) } }
+        else if eff == 3i32 {
             let di = os.active_drawer_index()
             if di >= 0i32 { os.clamp_scroll(di.to_u64()) }
             os.set_status("Window updated")
         }
-        else if row == 4i32 { os.menu_select_contents() }
-        else if row == 5i32 { os.menu_clean_up() }
-        else if row == 6i32 { os.show_all = true; os.set_status("Show: All Files") }
-        else if row == 7i32 { os.show_all = false; os.set_status("Show: Only Icons") }
-        else if row == 8i32 {
+        else if eff == 4i32 { os.menu_select_contents() }
+        else if eff == 5i32 { os.menu_clean_up() }
+        else if eff == 6i32 { os.show_all = true; os.set_status("Show: All Files") }
+        else if eff == 7i32 { os.show_all = false; os.set_status("Show: Only Icons") }
+        else if eff == 8i32 {
             let di = os.active_drawer_index()
             if di >= 0i32 { os.windows[di.to_u64()].view_by_name = false }
             os.set_status("View By: Icon")
         }
-        else if row == 9i32 {
+        else if eff == 9i32 {
             let di = os.active_drawer_index()
             if di >= 0i32 { os.windows[di.to_u64()].view_by_name = true }
             os.set_status("View By: Name")
@@ -3868,19 +3872,22 @@ test "amigabos Window menu Select Contents, Clean Up, View By Name, and New Draw
     let os = AmigaBos.new()
     os.skip_boot()
 
-    os.exec_menu_item(1i32, 4i32)
+    assert menu_item_count(1i32, os) == 9i32
+    assert menu_item_label(1i32, 3i32, os) == "Select Contents"
+
+    os.exec_menu_item(1i32, 3i32)
     assert os.icons[0u64].selected
     assert os.icons[1u64].selected
 
     os.icons[0u64].x = 80i32
     os.icons[0u64].y = 90i32
-    os.exec_menu_item(1i32, 5i32)
+    os.exec_menu_item(1i32, 4i32)
     assert os.icons[0u64].x == 26i32
     assert os.icons[0u64].y == 28i32
     assert os.status_msg == "Cleaned up desktop"
 
     os.open_drawer("SYS:", 80i32, 34i32, 440i32, 174i32)
-    os.exec_menu_item(1i32, 9i32)
+    os.exec_menu_item(1i32, 8i32)
     let di = os.windows.len() - 1u64
     assert os.windows[di].kind == WIN_DRAWER
     assert os.windows[di].view_by_name
@@ -3891,6 +3898,10 @@ test "amigabos Window menu Select Contents, Clean Up, View By Name, and New Draw
     assert os.vfs.find("RAM:", "Unnamed") is .Some(_)
     os.exec_menu_item(1i32, 0i32)
     assert os.vfs.find("RAM:", "Unnamed_2") is .Some(_)
+
+    os.set_ui_mode(MODE_CLASSIC)
+    assert menu_item_count(1i32, os) == 10i32
+    assert menu_item_label(1i32, 3i32, os) == "Update"
 }
 
 test "amigabos Icons Information opens WIN_INFO_REQ and Copy duplicates into RAM" {
@@ -3915,9 +3926,23 @@ test "amigabos Icons Information opens WIN_INFO_REQ and Copy duplicates into RAM
 test "amigabos Workbench Last Message recalls the last status text" {
     let os = AmigaBos.new()
     os.skip_boot()
+    assert menu_item_count(0i32, os) == 4i32
+    assert menu_item_label(0i32, 2i32, os) == "Last Message"
+    os.exec_menu_item(0i32, 0i32)
+    assert os.status_msg == "Backdrop off"
+    assert os.last_msg == "Backdrop off"
+    for _ in 0u64..130u64 { os.step() }
+    assert os.status_ttl == 0i32
+    os.exec_menu_item(0i32, 2i32)
+    assert os.status_ttl > 0i32
+    assert os.status_msg == "Backdrop off"
+
+    os.set_ui_mode(MODE_CLASSIC)
+    assert menu_item_count(0i32, os) == 6i32
+    assert menu_item_label(0i32, 2i32, os) == "Redraw All"
+    assert menu_item_label(0i32, 3i32, os) == "Update All"
     os.exec_menu_item(0i32, 2i32)
     assert os.status_msg == "Workbench redrawn"
-    assert os.last_msg == "Workbench redrawn"
     for _ in 0u64..130u64 { os.step() }
     assert os.status_ttl == 0i32
     os.exec_menu_item(0i32, 4i32)
