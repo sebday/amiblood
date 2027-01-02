@@ -1904,7 +1904,7 @@ fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
             0i32 => "AmigaShell",
             1i32 => "Preferences",
             2i32 => if os.muted { "* Mute Sound" } else { "  Mute Sound" },
-            3i32 => "Stop App / Game",
+            3i32 => if os.ui_mode == MODE_CLASSIC { "* Mode: Classic 3.1" } else { "* Mode: Enhanced" },
             _ => "Restart All",
         }
     } else {
@@ -2372,7 +2372,11 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
             os.actions.push(.SetMuted(os.muted))
             os.set_status(if os.muted { "Audio muted" } else { "Audio on" })
         }
-        else if row == 3i32 { os.actions.push(.StopA1200); os.set_status("App stopped") }
+        else if row == 3i32 {
+            let next_mode = if os.ui_mode == MODE_CLASSIC { MODE_ENHANCED } else { MODE_CLASSIC }
+            os.set_ui_mode(next_mode)
+            os.set_status(if next_mode == MODE_CLASSIC { "Mode: Classic 3.1" } else { "Mode: Enhanced" })
+        }
         else if row == 4i32 { os.cold_boot() }
     } else if col == 4i32 {
         if row == 0i32 { os.shader_id = SHADER_SHARP; os.actions.push(.SetShader(SHADER_SHARP)) }
@@ -4038,10 +4042,12 @@ test "amigabos screen depth gadget flips a live A1200 and Stop A1200 halts it" {
     assert os.muted
     os.exec_menu_item(3i32, 2i32)
     assert !os.muted
-    let _ = os.take_actions()
+    // Tools row 3 toggles Classic 3.1 / Enhanced mode.
+    assert os.ui_mode == MODE_ENHANCED
     os.exec_menu_item(3i32, 3i32)
-    let stopped = os.take_actions()
-    assert actions_have_stop(stopped.view_of())
+    assert os.ui_mode == MODE_CLASSIC
+    os.exec_menu_item(3i32, 3i32)
+    assert os.ui_mode == MODE_ENHANCED
     os.set_a1200_view(false, false, "", false)
     os.render()
 }
