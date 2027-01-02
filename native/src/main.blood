@@ -667,7 +667,11 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     push_catalog_disk(mut games, "Origin", "origin.adf", "origin-2.adf")?
 
     for i in 0u64..desktop_count {
-        os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
+        if i < 2u64 {
+            os.vfs.add_adf_app(games[i].title.clone(), i.to_u8())
+        } else {
+            os.vfs.add_adf_game(games[i].title.clone(), i.to_u8())
+        }
     }
     for i in desktop_count..games.len() {
         os.vfs.entries.push(amigabos.VfsEntry {

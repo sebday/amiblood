@@ -216,6 +216,18 @@ pub fn Vfs.add_df0_dir(mut vfs: Vfs, name: str) {
     })
 }
 
+pub fn Vfs.add_adf_app(mut vfs: Vfs, title: str, adf_index: u8) {
+    vfs.entries.push(VfsEntry {
+        volume: "Apps:",
+        name: title.clone(),
+        kind: ENTRY_APP,
+        icon: ICON_DISK,
+        app_id: APP_ADF_BASE + adf_index,
+        slug: "",
+        content: "",
+    })
+}
+
 pub fn Vfs.add_adf_game(mut vfs: Vfs, title: str, adf_index: u8) {
     vfs.entries.push(VfsEntry {
         volume: "Games:",

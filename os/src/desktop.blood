@@ -460,13 +460,6 @@ fn format_commas(n: u64) -> str {
     try { b.to_str()? } catch { std.Malformed => s }
 }
 
-fn vfs_named_app(vfs: Vfs, volume: str, name: str) -> u8 {
-    match vfs.find(volume, name) {
-        .Some(idx) => vfs.entries[idx].app_id,
-        .None => APP_NONE,
-    }
-}
-
 fn vfs_has_volume(vfs: Vfs, volume: str) -> bool {
     for i in 0u64..vfs.entries.len() {
         if vfs.entries[i].volume == volume { return true }
@@ -474,68 +467,42 @@ fn vfs_has_volume(vfs: Vfs, volume: str) -> bool {
     false
 }
 
-fn push_game_icon(mut icons: Vec<DeskIcon>, vfs: Vfs, x: i32, y: i32, label: str, kind: u8) {
-    let app = vfs_named_app(vfs, "Games:", label)
-    if app == APP_NONE { return }
-    icons.push(DeskIcon {
-        x, y, kind, label: label.clone(),
-        volume: "", app_id: app, selected: false,
-    })
-}
-
 // Authentic Bloodbench 0.1 desktop icon arrangement inside the backdrop window.
-// Layout stays stable when DF0: is mounted so launch clicks keep hitting the same icons.
-fn default_desktop_icons(vfs: Vfs, fb_w: u64, _ui_mode: u8) -> Vec<DeskIcon> {
+// Clean drawer layout: Drop ADF, Ram Disk, Bloodbench, Apps, Games, Demoscene (+ DF0/DH1).
+fn default_desktop_icons(vfs: Vfs, _fb_w: u64, _ui_mode: u8) -> Vec<DeskIcon> {
     let icons: Vec<DeskIcon> = []
     icons.push(DeskIcon { x: 26i32, y: 28i32,  kind: ICON_DROP_ADF, label: "Drop ADF",   volume: "",     app_id: APP_DROP_ADF, selected: false })
     icons.push(DeskIcon { x: 26i32, y: 70i32,  kind: ICON_RAM,      label: "Ram Disk",   volume: "RAM:", app_id: APP_NONE,     selected: false })
     icons.push(DeskIcon { x: 26i32, y: 112i32, kind: ICON_DISK,     label: "Bloodbench", volume: "SYS:", app_id: APP_NONE,     selected: false })
-    if vfs_has_volume(vfs, "Demos:") {
+    let ly = 154i32
+    if vfs_has_volume(vfs, "Apps:") {
         icons.push(DeskIcon {
-            x: 26i32, y: 154i32, kind: ICON_DRAWER, label: "Demoscene",
-            volume: "Demos:", app_id: APP_NONE, selected: false,
+            x: 26i32, y: ly, kind: ICON_DRAWER, label: "Apps",
+            volume: "Apps:", app_id: APP_NONE, selected: false,
+        })
+        ly += 42i32
+    }
+    if vfs_has_volume(vfs, "Games:") {
+        icons.push(DeskIcon {
+            x: 26i32, y: ly, kind: ICON_DRAWER, label: "Games",
+            volume: "Games:", app_id: APP_NONE, selected: false,
         })
     }
-
-    push_game_icon(mut icons, vfs, 152i32, 28i32, "Deluxe Galaga", ICON_GAME)
-    push_game_icon(mut icons, vfs, 152i32, 70i32, "Zeewolf 2", ICON_GAME)
-    push_game_icon(mut icons, vfs, 152i32, 112i32, "Skidmarks", ICON_GAME)
-    push_game_icon(mut icons, vfs, 152i32, 154i32, "Worms", ICON_GAME)
-    push_game_icon(mut icons, vfs, 152i32, 196i32, "The Settlers", ICON_GAME)
-
-    let app_y = if fb_w > OS_W { 246i32 } else { 28i32 }
-    if fb_w > OS_W {
-        push_game_icon(mut icons, vfs, 26i32, app_y, "DeluxePaint", ICON_DISK)
-        push_game_icon(mut icons, vfs, 152i32, app_y, "OctaMED", ICON_DISK)
-    } else {
-        push_game_icon(mut icons, vfs, 278i32, 28i32, "DeluxePaint", ICON_DISK)
-        push_game_icon(mut icons, vfs, 278i32, 70i32, "OctaMED", ICON_DISK)
+    let rx = 152i32
+    let ry = 28i32
+    if vfs_has_volume(vfs, "Demos:") {
+        icons.push(DeskIcon {
+            x: rx, y: ry, kind: ICON_DRAWER, label: "Demoscene",
+            volume: "Demos:", app_id: APP_NONE, selected: false,
+        })
+        ry += 42i32
     }
     if vfs_has_volume(vfs, "DF0:") {
-        icons.push(DeskIcon { x: 278i32, y: 112i32, kind: ICON_DISK, label: "DF0", volume: "DF0:", app_id: APP_NONE, selected: false })
+        icons.push(DeskIcon { x: rx, y: ry, kind: ICON_DISK, label: "DF0", volume: "DF0:", app_id: APP_NONE, selected: false })
+        ry += 42i32
     }
     if vfs_has_volume(vfs, "DH1:") {
-        icons.push(DeskIcon { x: 278i32, y: 154i32, kind: ICON_DISK, label: "DH1", volume: "DH1:", app_id: APP_NONE, selected: false })
-    }
-
-    // Extra Games: titles that are not in the freeware grid still appear.
-    let slot: i32 = 0i32
-    let extra_x = if fb_w > OS_W { 404i32 } else { 404i32 }
-    for i in 0u64..vfs.entries.len() {
-        let e = vfs.entries[i]
-        if e.volume != "Games:" || e.kind != ENTRY_APP { continue }
-        let known = e.name == "The Settlers" || e.name == "Zeewolf 2" || e.name == "Deluxe Galaga"
-            || e.name == "Skidmarks" || e.name == "Worms" || e.name == "DeluxePaint" || e.name == "OctaMED"
-        if known { continue }
-        let ix = extra_x
-        let iy = 28i32 + slot * 42i32
-        if iy < 220i32 {
-            icons.push(DeskIcon {
-                x: ix, y: iy, kind: e.icon, label: ascii_truncate(e.name.clone(), 14u64),
-                volume: "", app_id: e.app_id, selected: false,
-            })
-            slot += 1i32
-        }
+        icons.push(DeskIcon { x: rx, y: ry, kind: ICON_DISK, label: "DH1", volume: "DH1:", app_id: APP_NONE, selected: false })
     }
     icons
 }
@@ -1549,8 +1516,10 @@ fn split_vol_name(arg: str, default_vol: str) -> (str, str) {
             let norm = if low == "ram:" { "RAM:" }
                 else if low == "sys:" { "SYS:" }
                 else if low == "posts:" { "Posts:" }
+                else if low == "apps:" { "Apps:" }
                 else if low == "games:" { "Games:" }
                 else if low == "df0:" { "DF0:" }
+                else if low == "dh1:" { "DH1:" }
                 else if low == "demos:" { "Demos:" }
                 else { vol }
             return (norm, rest)
@@ -1810,7 +1779,7 @@ pub fn AmigaBos.exec_shell_cmd(mut os: AmigaBos, raw: str) {
             if !launched {
                 for i in 0u64..os.vfs.entries.len() {
                     let e = os.vfs.entries[i]
-                    let game_vol = e.volume == "Games:" || e.volume == "Demos:"
+                    let game_vol = e.volume == "Apps:" || e.volume == "Games:" || e.volume == "Demos:" || e.volume == "DH1:"
                     if game_vol && e.app_id >= APP_ADF_BASE && lower_str(e.name).contains(q) {
                         os.shell_println("Booting ${e.name}...")
                         os.launch_app(e.app_id)
@@ -1958,13 +1927,22 @@ pub fn AmigaBos.open_named(mut os: AmigaBos, name: str) -> bool {
         }
         i += 1u64
     }
+    let j = 0u64
+    while j < os.vfs.entries.len() {
+        let e = os.vfs.entries[j]
+        if e.kind == ENTRY_APP && e.app_id != APP_NONE && label_eq_ci(e.name, name) {
+            os.launch_app(e.app_id)
+            return true
+        }
+        j += 1u64
+    }
     false
 }
 
 fn AmigaBos.open_icon_target(mut os: AmigaBos, ic: DeskIcon) {
     if ic.volume.len() > 0u64 {
-        let dw = if ic.volume == "Games:" || ic.volume == "Demos:" { 464i32 } else if ic.volume == "Posts:" { 440i32 } else { 390i32 }
-        let dh = if ic.volume == "Games:" || ic.volume == "Demos:" { 174i32 } else if ic.volume == "Posts:" { 174i32 } else { 146i32 }
+        let dw = if ic.volume == "Apps:" || ic.volume == "Games:" || ic.volume == "Demos:" || ic.volume == "DH1:" { 464i32 } else if ic.volume == "Posts:" { 440i32 } else { 390i32 }
+        let dh = if ic.volume == "Apps:" || ic.volume == "Games:" || ic.volume == "Demos:" || ic.volume == "DH1:" { 174i32 } else if ic.volume == "Posts:" { 174i32 } else { 146i32 }
         os.open_drawer(ic.volume.clone(), 84i32, 34i32, dw, dh)
     } else if ic.app_id != APP_NONE {
         os.launch_app(ic.app_id)
@@ -3949,8 +3927,8 @@ test "amigabos Workbench Last Message recalls the last status text" {
 }
 
 fn seed_freeware_desktop(mut os: AmigaBos) {
-    os.vfs.add_adf_game("OctaMED", 0u8)
-    os.vfs.add_adf_game("DeluxePaint", 1u8)
+    os.vfs.add_adf_app("OctaMED", 0u8)
+    os.vfs.add_adf_app("DeluxePaint", 1u8)
     os.vfs.add_adf_game("Deluxe Galaga", 2u8)
     os.vfs.add_adf_game("Skidmarks", 3u8)
     os.vfs.add_adf_game("Worms", 4u8)

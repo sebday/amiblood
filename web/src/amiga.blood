@@ -150,8 +150,8 @@ fn refresh_web_icons(mut os: amigabos.AmigaBos) {
 
 fn populate_web_os(mut os: amigabos.AmigaBos, _posts: Vec<PostDoc>, _about: str) {
     os.shader_id = amigabos.SHADER_CRT
-    os.vfs.add_adf_game("OctaMED", 0u8)
-    os.vfs.add_adf_game("DeluxePaint", 1u8)
+    os.vfs.add_adf_app("OctaMED", 0u8)
+    os.vfs.add_adf_app("DeluxePaint", 1u8)
     os.vfs.add_adf_game("Deluxe Galaga", 2u8)
     os.vfs.add_adf_game("Skidmarks", 3u8)
     os.vfs.add_adf_game("Worms", 4u8)

@@ -32,57 +32,45 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     let found_about = false
     let found_shed = false
     let found_posts = false
+    let found_readme = false
+    let found_ram = false
+    let found_apps = false
+    let found_games = false
     let found_demos = false
-    let found_octamed = false
-    let found_dpaint = false
-    let found_galaga = false
-    let found_skidmarks = false
-    let found_worms = false
-    let found_settlers = false
-    let found_zeewolf = false
     for i in 0u64..os.icons.len() {
         if os.icons[i].label == "About Seb" { found_about = true }
         if os.icons[i].label == "3D Shed" { found_shed = true }
         if os.icons[i].label == "Posts" { found_posts = true }
+        if os.icons[i].label == "ReadMe" { found_readme = true }
+        if os.icons[i].label == "Ram Disk" { found_ram = true }
+        if os.icons[i].label == "Apps" {
+            found_apps = true
+            assert os.icons[i].volume == "Apps:"
+        }
+        if os.icons[i].label == "Games" {
+            found_games = true
+            assert os.icons[i].volume == "Games:"
+        }
         if os.icons[i].label == "Demoscene" {
             found_demos = true
             assert os.icons[i].volume == "Demos:"
-            assert os.icons[i].x == 26i32 && os.icons[i].y == 154i32
         }
-        if os.icons[i].label == "OctaMED" {
-            found_octamed = true
-            assert os.icons[i].x == 152i32 && os.icons[i].y == 246i32
-        }
-        if os.icons[i].label == "DeluxePaint" {
-            found_dpaint = true
-            assert os.icons[i].x == 26i32 && os.icons[i].y == 246i32
-        }
-        if os.icons[i].label == "Deluxe Galaga" {
-            found_galaga = true
-            assert os.icons[i].x == 152i32 && os.icons[i].y == 28i32
-        }
-        if os.icons[i].label == "Zeewolf 2" {
-            found_zeewolf = true
-            assert os.icons[i].x == 152i32 && os.icons[i].y == 70i32
-        }
-        if os.icons[i].label == "Skidmarks" {
-            found_skidmarks = true
-            assert os.icons[i].x == 152i32 && os.icons[i].y == 112i32
-        }
-        if os.icons[i].label == "Worms" { found_worms = true }
-        if os.icons[i].label == "The Settlers" { found_settlers = true }
     }
     assert !found_about
     assert !found_shed
     assert !found_posts
+    assert !found_readme
+    assert found_ram
+    assert found_apps
+    assert found_games
     assert found_demos
-    assert found_octamed
-    assert found_dpaint
-    assert found_galaga
-    assert found_skidmarks
-    assert found_worms
-    assert found_settlers
-    assert found_zeewolf
+    assert os.vfs.find("Apps:", "OctaMED") is .Some(_)
+    assert os.vfs.find("Apps:", "DeluxePaint") is .Some(_)
+    assert os.vfs.find("Games:", "Deluxe Galaga") is .Some(_)
+    assert os.vfs.find("Games:", "Zeewolf 2") is .Some(_)
+    assert os.vfs.find("Games:", "Skidmarks") is .Some(_)
+    assert os.vfs.find("Games:", "Worms") is .Some(_)
+    assert os.vfs.find("Games:", "The Settlers") is .Some(_)
     let found_sota = false
     let found_jesus = false
     let found_nexus = false
