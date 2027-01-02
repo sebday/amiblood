@@ -202,7 +202,7 @@ pub fn Amiga.loading_warp_eligible(m: Amiga) -> bool {
 }
 
 @overflow(wrap)
-fn Amiga.step_cpu(mut m: Amiga, budget: u32, clock_div: u32) {
+fn Amiga.step_cpu(mut m: Amiga, budget: u32, clock_shift: u32, clock_mask: u32) {
     if m.cpu_cyc_debt >= budget {
         m.cpu_cyc_debt = m.cpu_cyc_debt - budget
         return
@@ -215,11 +215,17 @@ fn Amiga.step_cpu(mut m: Amiga, budget: u32, clock_div: u32) {
             m.cpu.break_hit = true
             return
         }
-        let ipl = m.bus.custom.pending_ipl()
-        let _ = m.cpu.check_interrupt(mut m.bus, ipl)
-        if m.cpu.break_armed && !m.cpu.break_skip && m.cpu.pc == m.cpu.break_pc {
-            m.cpu.break_hit = true
-            return
+        let ie = m.bus.custom.intena
+        if (ie & bloodhard.INT_MASTER) != 0u16
+            && (ie & m.bus.custom.intreq & 0x3FFFu16) != 0u16
+            && (m.cpu.sr & 0x0700u16) != 0x0700u16 {
+            let ipl = m.bus.custom.pending_ipl()
+            if m.cpu.check_interrupt(mut m.bus, ipl) {
+                if m.cpu.break_armed && !m.cpu.break_skip && m.cpu.pc == m.cpu.break_pc {
+                    m.cpu.break_hit = true
+                    return
+                }
+            }
         }
         let cyc = m.cpu.step(mut m.bus)
         if m.cpu.rom_trap_hit {
@@ -232,13 +238,13 @@ fn Amiga.step_cpu(mut m: Amiga, budget: u32, clock_div: u32) {
         }
         if m.cpu.break_hit { return }
         let chip_total = m.chip_clk_rem + cyc
-        let chip_cyc = chip_total / clock_div
-        m.chip_clk_rem = chip_total % clock_div
+        let chip_cyc = chip_total >> clock_shift
+        m.chip_clk_rem = chip_total & clock_mask
         if chip_cyc > 0u32 {
             m.bus.tick_cycles(chip_cyc)
             line_chip_cyc = line_chip_cyc + chip_cyc
             // VHPOSR bits 7..0 are H8..H1, one count per two 7.09 MHz chipset cycles.
-            let hp = line_chip_cyc / 2u32
+            let hp = line_chip_cyc >> 1u32
             m.bus.custom.hpos = if hp > 226u32 { 226u32 } else { hp }
         }
         if cyc >= left {
@@ -271,6 +277,7 @@ pub fn Amiga.run_line(mut m: Amiga) {
         }
         m.bus.custom.intreq = m.bus.custom.intreq | bloodhard.INT_VERTB
         m.bus.cia_a.tick_tod()
+        m.bus.sync_cia_irqs()
         if (m.bus.custom.dmacon & (bloodhard.DMA_MASTER | bloodhard.DMA_COPPER)) == (bloodhard.DMA_MASTER | bloodhard.DMA_COPPER) {
             m.bus.custom.cop_pc = m.bus.custom.cop1lc
             m.bus.custom.cop_waiting = false
@@ -283,8 +290,11 @@ pub fn Amiga.run_line(mut m: Amiga) {
     m.bus.custom.render_scanline(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
     // Sprite DMA runs on every line, including the vertical blank.
     m.bus.custom.draw_sprites(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
-    let clock_div = if m.cpu.cpu020 { CPU020_SPEED_MULT } else { 1u32 }
-    m.step_cpu(CPU_CYCLES_PER_LINE * clock_div, clock_div)
+    if m.cpu.cpu020 {
+        m.step_cpu(CPU_CYCLES_PER_LINE * CPU020_SPEED_MULT, 2u32, 3u32)
+    } else {
+        m.step_cpu(CPU_CYCLES_PER_LINE, 0u32, 0u32)
+    }
     if m.cpu.break_hit { return }
     m.bus.custom.mix_scanline(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
     let prb = bloodhard.cia_b_prb_levels(m.bus.cia_b)

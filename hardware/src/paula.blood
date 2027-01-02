@@ -18,12 +18,16 @@ fn Custom.write_audper(mut c: Custom, ch: u64, val: u16) {
 // Advance DMA-stop completion timers so channels finishing their final word assert INT_AUDx.
 @overflow(wrap)
 pub fn Custom.tick_audio_stop(mut c: Custom, cpu_cycles: u32) {
+    if (c.timers_active_mask & 0x3Cu8) == 0u8 {
+        return
+    }
     let ch = 0u64
     while ch < 4u64 {
         let rem = c.aud_stop_cycles[ch]
         if rem > 0u32 {
             if cpu_cycles >= rem {
                 c.aud_stop_cycles[ch] = 0u32
+                c.timers_active_mask = c.timers_active_mask & (0xFFu8 ^ (4u8 << ch.to_u8()))
                 c.intreq = c.intreq | (INT_AUD0 << ch.to_u16())
             } else {
                 c.aud_stop_cycles[ch] = rem - cpu_cycles
@@ -41,6 +45,7 @@ fn Custom.audio_dat(mut c: Custom, ch: u64, val: u16) {
     let dma_bit = 1u16 << ch.to_u16()
     if (c.dmacon & (DMA_MASTER | dma_bit)) != (DMA_MASTER | dma_bit) {
         c.aud_manual[ch] = true
+        c.aud_manual_mask = c.aud_manual_mask | (1u8 << ch.to_u8())
         c.aud_manual_cnt[ch] = 0u32
         c.intreq = c.intreq | (INT_AUD0 << ch.to_u16())
     }
@@ -49,12 +54,16 @@ fn Custom.audio_dat(mut c: Custom, ch: u64, val: u16) {
 // Interrupt-mode audio keeps requesting AUDx once per sample period.
 @overflow(wrap)
 pub fn Custom.tick_audio_manual(mut c: Custom) {
+    if c.aud_manual_mask == 0u8 {
+        return
+    }
     let ch = 0u64
     while ch < 4u64 {
         let dma_bit = 1u16 << ch.to_u16()
         let dma = (c.dmacon & (DMA_MASTER | dma_bit)) == (DMA_MASTER | dma_bit)
         if dma {
             c.aud_manual[ch] = false
+            c.aud_manual_mask = c.aud_manual_mask & (0xFFu8 ^ (1u8 << ch.to_u8()))
         } else if c.aud_manual[ch] {
             let per = if c.audper[ch] == 0u16 { 1u32 } else { c.audper[ch].to_u32() }
             // One PAL scanline is about 227 colour clocks.

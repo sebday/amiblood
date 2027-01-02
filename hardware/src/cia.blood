@@ -343,65 +343,73 @@ fn Cia.compact_key_queue(mut c: Cia) {
 }
 
 // Advance CIA timers by `e_clocks` (709.379 kHz = CPU_CLK / 10).
+// Returns true iff an interrupt bit was latched during this tick.
 @overflow(wrap)
-pub fn Cia.tick(mut c: Cia, e_clocks: u32) {
-    let ta_phi2 = (c.cra & 0x01u8) != 0u8 && (c.cra & 0x20u8) == 0u8
+pub fn Cia.tick(mut c: Cia, e_clocks: u32) -> bool {
+    let kbd_work = c.is_a && c.key_queue.len() > c.key_head && (c.cra & 0x40u8) == 0u8
+    if ((c.cra | c.crb) & 0x01u8) == 0u8 && !kbd_work {
+        return false
+    }
+    let ta_phi2 = (c.cra & 0x21u8) == 0x01u8
     let tb_start = (c.crb & 0x01u8) != 0u8
     let tb_in = (c.crb >> 5u8) & 0x03u8
     // TB counts E-clocks, or Timer A underflows. CNT / unused INMODE do not advance here.
     let tb_counts = tb_start && (tb_in == 0u8 || (tb_in == 2u8 && ta_phi2))
-    let keys_pending = c.key_queue.len() > c.key_head
-    let kbd_work = c.is_a && keys_pending && (c.cra & 0x40u8) == 0u8
     if !ta_phi2 && !tb_counts && !kbd_work {
-        return
+        return false
     }
 
+    let fired = false
     let ta_underflows: u32 = 0u32
     if ta_phi2 {
-        let rem = e_clocks
-        // A latch of 0 means a 65536-count period. The counter reads as 0 while that period is running.
-        let cur = if c.ta == 0u16 && c.ta_latch == 0u16 { 65536u32 } else { c.ta.to_u32() }
-        if rem >= cur {
-            let latch = if c.ta_latch == 0u16 { 65536u32 } else { c.ta_latch.to_u32() }
-            let left = rem - cur
-            ta_underflows = 1u32 + (left / latch)
-            c.set_irq(0x01u8)
-            if (c.cra & 0x08u8) != 0u8 {
-                // One-shot mode stops timer
-                c.cra = c.cra & 0xFEu8
-                c.ta = c.ta_latch
-            } else {
-                let rem_after = left % latch
-                c.ta = (latch - rem_after).to_u16()
-            }
+        let cur_u16 = c.ta
+        if cur_u16.to_u32() > e_clocks {
+            c.ta = (cur_u16.to_u32() - e_clocks).to_u16()
         } else {
-            c.ta = (cur - rem).to_u16()
+            let cur = if cur_u16 == 0u16 && c.ta_latch == 0u16 { 65536u32 } else { cur_u16.to_u32() }
+            if e_clocks >= cur {
+                let latch = if c.ta_latch == 0u16 { 65536u32 } else { c.ta_latch.to_u32() }
+                let left = e_clocks - cur
+                ta_underflows = 1u32 + (left / latch)
+                c.set_irq(0x01u8)
+                fired = true
+                if (c.cra & 0x08u8) != 0u8 {
+                    // One-shot mode stops timer
+                    c.cra = c.cra & 0xFEu8
+                    c.ta = c.ta_latch
+                } else {
+                    let rem_after = left % latch
+                    c.ta = (latch - rem_after).to_u16()
+                }
+            } else {
+                c.ta = (cur - e_clocks).to_u16()
+            }
         }
     }
 
-    if tb_start {
-        let ticks = if tb_in == 0u8 {
-            e_clocks
-        } else if tb_in == 2u8 {
-            ta_underflows
-        } else {
-            0u32
-        }
+    if tb_counts {
+        let ticks = if tb_in == 0u8 { e_clocks } else { ta_underflows }
         if ticks > 0u32 {
-            let cur = if c.tb == 0u16 && c.tb_latch == 0u16 { 65536u32 } else { c.tb.to_u32() }
-            if ticks >= cur {
-                let latch = if c.tb_latch == 0u16 { 65536u32 } else { c.tb_latch.to_u32() }
-                let left = ticks - cur
-                c.set_irq(0x02u8)
-                if (c.crb & 0x08u8) != 0u8 {
-                    c.crb = c.crb & 0xFEu8
-                    c.tb = c.tb_latch
-                } else {
-                    let rem_after = left % latch
-                    c.tb = (latch - rem_after).to_u16()
-                }
+            let cur_u16 = c.tb
+            if cur_u16.to_u32() > ticks {
+                c.tb = (cur_u16.to_u32() - ticks).to_u16()
             } else {
-                c.tb = (cur - ticks).to_u16()
+                let cur = if cur_u16 == 0u16 && c.tb_latch == 0u16 { 65536u32 } else { cur_u16.to_u32() }
+                if ticks >= cur {
+                    let latch = if c.tb_latch == 0u16 { 65536u32 } else { c.tb_latch.to_u32() }
+                    let left = ticks - cur
+                    c.set_irq(0x02u8)
+                    fired = true
+                    if (c.crb & 0x08u8) != 0u8 {
+                        c.crb = c.crb & 0xFEu8
+                        c.tb = c.tb_latch
+                    } else {
+                        let rem_after = left % latch
+                        c.tb = (latch - rem_after).to_u16()
+                    }
+                } else {
+                    c.tb = (cur - ticks).to_u16()
+                }
             }
         }
     }
@@ -427,12 +435,14 @@ pub fn Cia.tick(mut c: Cia, e_clocks: u32) {
             let rot = ((code << 1u8) | (code >> 7u8)) ^ 0xFFu8
             c.sdr = rot
             c.set_irq(0x08u8)
+            fired = true
             c.key_wait_handshake = true
             c.key_handshake_seen = false
             // ~20 ms at the CIA E-clock if the handshake never arrives.
             c.sdr_delay = 14000u32
         }
     }
+    fired
 }
 
 @overflow(wrap)

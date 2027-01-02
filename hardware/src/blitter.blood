@@ -58,6 +58,7 @@ pub fn Custom.tick_blitter(mut c: Custom, chip_cycles: u32) {
     if chip_cycles >= c.blt_cycles_left {
         c.blt_cycles_left = 0u32
         c.blt_busy = false
+        c.timers_active_mask = c.timers_active_mask & 0xFEu8
         c.intreq = c.intreq | INT_BLIT
     } else {
         c.blt_cycles_left = c.blt_cycles_left - chip_cycles
@@ -70,6 +71,7 @@ fn Custom.finish_blitter_start(mut c: Custom, chip_cycles: u32) {
     }
     c.blt_busy = true
     c.blt_cycles_left = if chip_cycles == 0u32 { 2u32 } else { chip_cycles }
+    c.timers_active_mask = c.timers_active_mask | 0x01u8
 }
 
 // Execute a triggered Blitter operation against Chip RAM.

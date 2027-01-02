@@ -160,6 +160,11 @@ pub struct Custom {
     pub serper: u16
     pub serdat: u16
     pub ser_tx_cycles: u32
+    // Bitmask of active per-instruction custom timers:
+    // bit 0 = blitter, bit 1 = serial, bits 2..5 = aud_stop_cycles[0..3].
+    pub timers_active_mask: u8
+    // 4-bit mask of Paula channels in CPU-driven AUDxDAT manual mode.
+    pub aud_manual_mask: u8
 
     // Mouse / Joystick counters
     pub mouse_x: u8
@@ -384,6 +389,8 @@ pub fn Custom.new() -> Custom {
         serper: 0u16,
         serdat: 0u16,
         ser_tx_cycles: 0u32,
+        timers_active_mask: 0u8,
+        aud_manual_mask: 0u8,
         mouse_x: 0u8,
         mouse_y: 0u8,
         joy1_state: 0u16,
@@ -657,6 +664,7 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
                 let bits = if (c.serper & 0x8000u16) != 0u16 { 11u32 } else { 10u32 }
                 let cyc = rate * 2u32 * bits
                 c.ser_tx_cycles = if cyc < 64u32 { 64u32 } else if cyc > 32000u32 { 32000u32 } else { cyc }
+                c.timers_active_mask = c.timers_active_mask | 0x02u8
             }
         },
         0x032u16 => { c.serper = val },
@@ -744,7 +752,9 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
                 let now_on = (c.dmacon & (DMA_MASTER | bit)) == (DMA_MASTER | bit)
                 if !was_on && now_on {
                     c.aud_manual[ch] = false
+                    c.aud_manual_mask = c.aud_manual_mask & (0xFFu8 ^ (1u8 << ch.to_u8()))
                     c.aud_stop_cycles[ch] = 0u32
+                    c.timers_active_mask = c.timers_active_mask & (0xFFu8 ^ (4u8 << ch.to_u8()))
                     c.audptr[ch] = c.audlc[ch]
                     let len = if c.audlen[ch] == 0u16 { 65536u32 } else { c.audlen[ch].to_u32() }
                     c.audleft[ch] = len * 2u32
@@ -756,6 +766,7 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
                     // and raises INT_AUDx upon returning to idle.
                     let per = if c.audper[ch] == 0u16 { 65536u32 } else { c.audper[ch].to_u32() }
                     c.aud_stop_cycles[ch] = per * 4u32
+                    c.timers_active_mask = c.timers_active_mask | (4u8 << ch.to_u8())
                 }
                 ch = ch + 1u64
             }
@@ -830,6 +841,7 @@ pub fn Custom.tick_serial(mut c: Custom, cpu_cycles: u32) {
     }
     if cpu_cycles >= c.ser_tx_cycles {
         c.ser_tx_cycles = 0u32
+        c.timers_active_mask = c.timers_active_mask & 0xFDu8
         c.intreq = c.intreq | INT_TBE
     } else {
         c.ser_tx_cycles = c.ser_tx_cycles - cpu_cycles
@@ -841,12 +853,14 @@ pub fn Custom.tick_serial(mut c: Custom, cpu_cycles: u32) {
 @overflow(wrap)
 fn chip_r16(chip: [u8], mask: u32, addr: u32) -> u16 {
     let a = (addr & mask & 0xFFFFFFFEu32).to_u64()
-    ((chip[a].to_u16()) << 8u16) | chip[a + 1u64].to_u16()
+    let lo = chip[a + 1u64].to_u16()
+    ((chip[a].to_u16()) << 8u16) | lo
 }
 
+@inline
 @overflow(wrap)
 fn chip_w16(mut chip: Vec<u8>, mask: u32, addr: u32, val: u16) {
     let a = (addr & mask & 0xFFFFFFFEu32).to_u64()
-    chip[a] = ((val >> 8u16) & 0xFFu16).to_u8()
     chip[a + 1u64] = (val & 0xFFu16).to_u8()
+    chip[a] = ((val >> 8u16) & 0xFFu16).to_u8()
 }
