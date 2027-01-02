@@ -442,6 +442,55 @@ pub fn whd_zip_extract_all(zip: [u8], skip_info: bool) -> Vec<ZipEntry> {
     entries
 }
 
+// Extract the primary game `.info` file from a WHDLoad `.zip` without inflating game data.
+pub fn zip_extract_primary_info(zip: [u8]) -> Option<Vec<u8>> {
+    let best: Option<Vec<u8>> = .None
+    let best_score = 0i32
+    let eocd = whd_find_eocd(zip)
+    if eocd is .Some(e) {
+        let count = whd_le16(zip, e + 10u64).to_u64()
+        let cd_off = whd_le32(zip, e + 16u64).to_u64()
+        let pos = cd_off
+        let idx = 0u64
+        while idx < count && pos + 46u64 <= zip.len() {
+            if zip[pos] != 0x50u8 || zip[pos + 1u64] != 0x4Bu8 || zip[pos + 2u64] != 0x01u8 || zip[pos + 3u64] != 0x02u8 {
+                break
+            }
+            let method = whd_le16(zip, pos + 10u64)
+            let comp = whd_le32(zip, pos + 20u64).to_u64()
+            let uncomp = whd_le32(zip, pos + 24u64).to_u64()
+            let namelen = whd_le16(zip, pos + 28u64).to_u64()
+            let extralen = whd_le16(zip, pos + 30u64).to_u64()
+            let commentlen = whd_le16(zip, pos + 32u64).to_u64()
+            let lhof = whd_le32(zip, pos + 42u64).to_u64()
+            let name = whd_bytes_str(zip, pos + 46u64, namelen)
+            pos = pos + 46u64 + namelen + extralen + commentlen
+            idx += 1u64
+
+            let low = whd_lower_ascii(name.clone())
+            if !low.ends_with(".info") || uncomp < 78u64 || uncomp > 131072u64 { continue }
+            let score = 10i32
+            if low.ends_with("readme.info") || low.ends_with("manual.info") || low.ends_with("hints.info") || low.ends_with("install.info") || low.ends_with("disk.info") {
+                score = 1i32
+            } else if uncomp > 2048u64 {
+                score = 30i32
+            }
+            if score <= best_score { continue }
+            if lhof + 30u64 > zip.len() { continue }
+            if zip[lhof] != 0x50u8 || zip[lhof + 1u64] != 0x4Bu8 || zip[lhof + 2u64] != 0x03u8 || zip[lhof + 3u64] != 0x04u8 { continue }
+            let lh_nlen = whd_le16(zip, lhof + 26u64).to_u64()
+            let lh_elen = whd_le16(zip, lhof + 28u64).to_u64()
+            let data_at = lhof + 30u64 + lh_nlen + lh_elen
+            let data_opt = whd_inflate_member(zip, data_at, comp, uncomp, method)
+            if data_opt is .Some(d) {
+                best = .Some(move d)
+                best_score = score
+            }
+        }
+    }
+    best
+}
+
 // Extract all .adf images (stored or deflate) from a plain zipped ADF archive.
 pub fn zip_extract_adfs(zip: [u8]) -> Vec<Vec<u8>> {
     let entries = whd_zip_extract_all(zip, true)

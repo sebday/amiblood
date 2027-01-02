@@ -1217,7 +1217,34 @@ fn df0_is_hunk(bytes: [u8]) -> bool {
     bytes.len() >= 4u64 && bytes[0u64] == 0u8 && bytes[1u64] == 0u8 && bytes[2u64] == 3u8 && bytes[3u64] == 0xF3u8
 }
 
-fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, dir: u32, prefix: str, depth: u32) {
+struct PendingDf0Icon {
+    stem_lo: str
+    bm_idx: i32
+}
+
+fn df0_is_info_name(name: str) -> bool {
+    str_lower_ascii(name).ends_with(".info")
+}
+
+fn df0_apply_pending_icons(mut os: amigabos.AmigaBos, icons: [PendingDf0Icon]) {
+    for i in 0u64..os.vfs.entries.len() {
+        if os.vfs.entries[i].volume != "DF0:" { continue }
+        let low = str_lower_ascii(os.vfs.entries[i].name.clone())
+        if low.ends_with(".info") {
+            os.vfs.entries[i].has_info = false
+            continue
+        }
+        os.vfs.entries[i].has_info = false
+        for k in 0u64..icons.len() {
+            if icons[k].stem_lo == low {
+                os.vfs.set_entry_icon(i, icons[k].bm_idx)
+                break
+            }
+        }
+    }
+}
+
+fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
     let key = 0u32
     let guard = 0u32
     key = amiga_core.dos_dir_next(mut emu.bus, amiga_core.DOS_VOL_DF0, dir, 0u32)
@@ -1228,10 +1255,18 @@ fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga, dir: u32
             if amiga_core.dos_entry_is_dir(mut emu.bus, amiga_core.DOS_VOL_DF0, key) {
                 os.vfs.add_df0_dir(full.clone())
                 if depth < 2u32 {
-                    mount_df0_walk(mut os, mut emu, key, full, depth + 1u32)
+                    mount_df0_walk(mut os, mut emu, key, full, depth + 1u32, mut icons)
                 }
             } else {
                 let bytes = amiga_core.dos_read_entry(mut emu.bus, amiga_core.DOS_VOL_DF0, key)
+                if df0_is_info_name(full.clone()) {
+                    let parsed = amigabos.parse_amiga_info(bytes.view_of())
+                    if parsed is .Some(bm) {
+                        let bm_idx = os.vfs.add_bitmap(move bm)
+                        let low = str_lower_ascii(full.clone())
+                        icons.push(PendingDf0Icon { stem_lo: low[0u64..low.len() - 5u64].clone(), bm_idx })
+                    }
+                }
                 os.vfs.add_df0_file(full, df0_is_hunk(bytes.view_of()), df0_bytes_text(bytes.view_of()))
             }
         }
@@ -1357,7 +1392,7 @@ fn df0_adf_read_file(data: [u8], header: u32) -> Vec<u8> {
     out
 }
 
-fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, depth: u32) {
+fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
     let slot = 0u32
     while slot < 72u32 {
         let key = df0_adf_u32(data, dir.to_u64() * 512u64 + 24u64 + slot.to_u64() * 4u64)
@@ -1371,10 +1406,18 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
                 if sec == 2i32 {
                     os.vfs.add_df0_dir(full.clone())
                     if depth < 2u32 {
-                        mount_adf_walk(mut os, data, key, full, depth + 1u32)
+                        mount_adf_walk(mut os, data, key, full, depth + 1u32, mut icons)
                     }
                 } else {
                     let bytes = df0_adf_read_file(data, key)
+                    if df0_is_info_name(full.clone()) {
+                        let parsed = amigabos.parse_amiga_info(bytes.view_of())
+                        if parsed is .Some(bm) {
+                            let bm_idx = os.vfs.add_bitmap(move bm)
+                            let low = str_lower_ascii(full.clone())
+                            icons.push(PendingDf0Icon { stem_lo: low[0u64..low.len() - 5u64].clone(), bm_idx })
+                        }
+                    }
                     os.vfs.add_df0_file(full, df0_is_hunk(bytes.view_of()), df0_bytes_text(bytes.view_of()))
                 }
             }
@@ -1387,12 +1430,13 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
 
 fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
     os.vfs.clear_volume("DF0:")
+    let icons = Vec.new<PendingDf0Icon>()
     let before = os.vfs.entries.len()
     if emu.bus.bloodstart && amiga_core.dos_floppy_is_dos(emu.bus, 0u64) {
         amiga_core.dos_mount_boot(mut emu.bus)
         let root = amiga_core.dos_vol_root(mut emu.bus, amiga_core.DOS_VOL_DF0)
         if root != 0u32 {
-            mount_df0_walk(mut os, mut emu, root, "", 0u32)
+            mount_df0_walk(mut os, mut emu, root, "", 0u32, mut icons)
         }
     } else {
         let ents = amiga_core.dos_list_df0(mut emu.bus)
@@ -1408,8 +1452,11 @@ fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: amiga_core.Amiga) {
         let data = emu.bus.floppy.drive[0u64].data.view_of()
         let root = df0_adf_find_root(data)
         if root != 0u32 {
-            mount_adf_walk(mut os, data, root, "", 0u32)
+            mount_adf_walk(mut os, data, root, "", 0u32, mut icons)
         }
+    }
+    if icons.len() > 0u64 {
+        df0_apply_pending_icons(mut os, icons.view_of())
     }
     if os.vfs.entries.len() == before && emu.bus.floppy.drive[0u64].inserted {
         os.vfs.add_df0_file("(custom boot disk)", false, "This DF0: image has no AmigaDOS directory.\n")
@@ -1807,9 +1854,33 @@ pub fn bloodbench_mount_disk_dir(mut live: BloodbenchLive, dir: str) -> u64 need
         let idx = live.games.len()
         if idx.to_u32() + amigabos.APP_ADF_BASE.to_u32() > 254u32 { break }
         let title = g.title.clone()
+        let first_path = if g.disks.len() > 0u64 { g.disks[0u64].clone() } else { "" }
         let ds = Vec.new<str>()
         for d in g.disks { ds.push(d.clone()) }
         live.games.push(GameDisk { title: title.clone(), disks: move ds })
+
+        // Load real Amiga `.info` icon from WHDLoad `.zip` or sibling `.info` file!
+        let custom_bm = -1i32
+        if first_path.len() > 0u64 {
+            let info_opt: Option<Vec<u8>> = .None
+            let sib_info = "${first_path}.info"
+            if std.sys.Fs.exists(sib_info.clone())? {
+                let b = try { std.sys.Fs.read(sib_info)? } catch { _ => Vec.new<u8>() }
+                if b.len() >= 78u64 { info_opt = .Some(move b) }
+            } else if str_lower_ascii(first_path.clone()).ends_with(".zip") {
+                let zbytes = try { std.sys.Fs.read(first_path.clone())? } catch { _ => Vec.new<u8>() }
+                if zbytes.len() >= 22u64 {
+                    info_opt = amiga_core.zip_extract_primary_info(zbytes.view_of())
+                }
+            }
+            if info_opt is .Some(ibytes) {
+                let parsed = amigabos.parse_amiga_info(ibytes.view_of())
+                if parsed is .Some(bm) {
+                    custom_bm = live.os.vfs.add_bitmap(move bm)
+                }
+            }
+        }
+
         live.os.vfs.entries.push(amigabos.VfsEntry {
             volume: "DH1:",
             name: title,
@@ -1818,6 +1889,8 @@ pub fn bloodbench_mount_disk_dir(mut live: BloodbenchLive, dir: str) -> u64 need
             app_id: amigabos.APP_ADF_BASE + idx.to_u8(),
             slug: "",
             content: "",
+            custom_icon: custom_bm,
+            has_info: true,
         })
         added += 1u64
     }

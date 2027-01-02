@@ -1478,3 +1478,30 @@ test "WHDLoad KickEmu 3.1 WormsDirectorsCutAGA.zip decrunches CrM2 and boots to 
     }
 }
 
+test "WHDLoad zip .info icon extracts and decodes via parse_amiga_info" {
+    provide { std.sys.Host } {
+        let p = "/mnt/internal/Software/Amiga/games/Settlers.zip"
+        if std.sys.Fs.exists(p)? {
+            let zbytes = std.sys.Fs.read(p)?
+            let info_opt = amiga_core.zip_extract_primary_info(zbytes.view_of())
+            match info_opt {
+                .Some(ibytes) => {
+                    match amigabos.parse_amiga_info(ibytes.view_of()) {
+                        .Some(bm) => {
+                            assert bm.w > 0i32 && bm.w <= 42i32
+                            assert bm.h > 0i32 && bm.h <= 22i32
+                            let opaque = 0u64
+                            for px in bm.pixels {
+                                if (px & 0xFF000000u32) != 0u32 { opaque += 1u64 }
+                            }
+                            assert opaque > 50u64
+                        },
+                        .None => assert false,
+                    }
+                },
+                .None => assert false,
+            }
+        }
+    }
+}
+
