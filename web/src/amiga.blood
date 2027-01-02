@@ -359,8 +359,15 @@ fn web_lower_ascii(s: str) -> str {
 
 fn web_apply_df0_icons(mut os: amigabos.AmigaBos, icons: [PendingWebDf0Icon]) {
     for i in 0u64..os.vfs.entries.len() {
-        if os.vfs.entries[i].volume != "DF0:" { continue }
-        let low = web_lower_ascii(os.vfs.entries[i].name.clone())
+        let vol = os.vfs.entries[i].volume
+        if !vol.starts_with("DF0:") { continue }
+        let full = if vol == "DF0:" {
+            os.vfs.entries[i].name.clone()
+        } else {
+            let sub = vol[4u64..vol.len()].clone()
+            "${sub}/${os.vfs.entries[i].name}"
+        }
+        let low = web_lower_ascii(full)
         if low.ends_with(".info") {
             os.vfs.entries[i].has_info = false
             continue

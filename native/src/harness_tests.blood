@@ -1505,3 +1505,38 @@ test "WHDLoad zip .info icon extracts and decodes via parse_amiga_info" {
     }
 }
 
+test "df0_apply_pending_icons matches root and nested DF0 .info icons and hides .info entries" {
+    let os = amigabos.AmigaBos.new()
+    os.vfs.add_df0_file("OctaMED", true, "")
+    os.vfs.add_df0_file("OctaMED.info", false, "")
+    os.vfs.add_df0_dir("Fonts")
+    os.vfs.add_df0_file("Fonts.info", false, "")
+    os.vfs.add_df0_file("Fonts/octamed", false, "")
+    os.vfs.add_df0_file("Fonts/octamed.info", false, "")
+    os.vfs.add_df0_file("Fonts/plain", false, "")
+
+    let bm0 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFFFFFFFFu32], sel_pixels: [] })
+    let bm1 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFF00FF00u32], sel_pixels: [] })
+    let bm2 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFF0000FFu32], sel_pixels: [] })
+    let pending: Vec<PendingDf0Icon> = [
+        PendingDf0Icon { stem_lo: "octamed", bm_idx: bm0 },
+        PendingDf0Icon { stem_lo: "fonts", bm_idx: bm1 },
+        PendingDf0Icon { stem_lo: "fonts/octamed", bm_idx: bm2 },
+    ]
+    df0_apply_pending_icons(mut os, pending.view_of())
+
+    let .Some(i_app) = os.vfs.find("DF0:", "OctaMED") else { assert false; return }
+    let .Some(i_app_info) = os.vfs.find("DF0:", "OctaMED.info") else { assert false; return }
+    let .Some(i_fonts) = os.vfs.find("DF0:", "Fonts") else { assert false; return }
+    let .Some(i_sub) = os.vfs.find("DF0:Fonts", "octamed") else { assert false; return }
+    let .Some(i_sub_info) = os.vfs.find("DF0:Fonts", "octamed.info") else { assert false; return }
+    let .Some(i_plain) = os.vfs.find("DF0:Fonts", "plain") else { assert false; return }
+
+    assert os.vfs.entries[i_app].custom_icon == bm0 && os.vfs.entries[i_app].has_info
+    assert !os.vfs.entries[i_app_info].has_info
+    assert os.vfs.entries[i_fonts].custom_icon == bm1 && os.vfs.entries[i_fonts].has_info
+    assert os.vfs.entries[i_sub].custom_icon == bm2 && os.vfs.entries[i_sub].has_info
+    assert !os.vfs.entries[i_sub_info].has_info
+    assert os.vfs.entries[i_plain].custom_icon == -1i32 && !os.vfs.entries[i_plain].has_info
+}
+

@@ -283,7 +283,7 @@ test "Bloodstart ADF insert is writable and mounts DF0 into Bloodbench" {
     mount_df0_into_os(mut os, mut emu)
     let found_df0 = false
     for i in 0u64..os.vfs.entries.len() {
-        if os.vfs.entries[i].volume == "DF0:" {
+        if os.vfs.entries[i].volume.starts_with("DF0:") {
             found_df0 = true
         }
     }
@@ -323,7 +323,7 @@ test "StopA1200 ejects DF0 and returns to Bloodbench" {
     }
     let still_df0 = false
     for i in 0u64..os2.vfs.entries.len() {
-        if os2.vfs.entries[i].volume == "DF0:" { still_df0 = true }
+        if os2.vfs.entries[i].volume.starts_with("DF0:") { still_df0 = true }
     }
     assert !still_df0
     let .Some(emu2) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else {
@@ -407,4 +407,30 @@ test "Monitor chrome renders swatches and theme/shader/faq handlers update state
     assert s.fullscreen
     on(mut s, .ToggleFullscreen, mut cmds)
     assert !s.fullscreen
+}
+
+test "web_apply_df0_icons matches root and nested DF0 .info icons" {
+    let os = make_os([], "Sebastien Day")
+    os.vfs.add_df0_file("OctaMED", true, "")
+    os.vfs.add_df0_file("OctaMED.info", false, "")
+    os.vfs.add_df0_dir("Fonts")
+    os.vfs.add_df0_file("Fonts/octamed", false, "")
+    os.vfs.add_df0_file("Fonts/octamed.info", false, "")
+    let bm0 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFFFFFFFFu32], sel_pixels: [] })
+    let bm1 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFF0000FFu32], sel_pixels: [] })
+    let pending: Vec<PendingWebDf0Icon> = [
+        PendingWebDf0Icon { stem_lo: "octamed", bm_idx: bm0 },
+        PendingWebDf0Icon { stem_lo: "fonts/octamed", bm_idx: bm1 },
+    ]
+    web_apply_df0_icons(mut os, pending.view_of())
+
+    let .Some(i_root) = os.vfs.find("DF0:", "OctaMED") else { assert false; return }
+    let .Some(i_root_info) = os.vfs.find("DF0:", "OctaMED.info") else { assert false; return }
+    let .Some(i_sub) = os.vfs.find("DF0:Fonts", "octamed") else { assert false; return }
+    let .Some(i_sub_info) = os.vfs.find("DF0:Fonts", "octamed.info") else { assert false; return }
+
+    assert os.vfs.entries[i_root].custom_icon == bm0 && os.vfs.entries[i_root].has_info
+    assert !os.vfs.entries[i_root_info].has_info
+    assert os.vfs.entries[i_sub].custom_icon == bm1 && os.vfs.entries[i_sub].has_info
+    assert !os.vfs.entries[i_sub_info].has_info
 }
