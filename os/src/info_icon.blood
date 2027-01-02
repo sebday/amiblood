@@ -1,0 +1,406 @@
+namespace amigabos
+
+// Pure-Blood Amiga `.info` (DiskObject, magic 0xE310) icon parser.
+// Supports classic Workbench 3.1 (4-colour planar), MagicWB (8-colour planar),
+// and NewIcons (IM1=/IM2= 256-colour ToolTypes used by WHDLoad packs).
+
+pub struct IconBitmap {
+    pub w: i32
+    pub h: i32
+    pub pixels: Vec<u32>
+    pub sel_pixels: Vec<u32>
+}
+
+pub fn icon_bitmap_clone(bm: IconBitmap) -> IconBitmap {
+    let px: Vec<u32> = []
+    for i in 0u64..bm.pixels.len() { px.push(bm.pixels[i]) }
+    let spx: Vec<u32> = []
+    for i in 0u64..bm.sel_pixels.len() { spx.push(bm.sel_pixels[i]) }
+    IconBitmap { w: bm.w, h: bm.h, pixels: move px, sel_pixels: move spx }
+}
+
+priv fn be16(d: [u8], at: u64) -> u16 {
+    if at + 1u64 >= d.len() { return 0u16 }
+    (d[at].to_u16() << 8u16) | d[at + 1u64].to_u16()
+}
+
+priv fn be32(d: [u8], at: u64) -> u32 {
+    if at + 3u64 >= d.len() { return 0u32 }
+    (d[at].to_u32() << 24u32)
+        | (d[at + 1u64].to_u32() << 16u32)
+        | (d[at + 2u64].to_u32() << 8u32)
+        | d[at + 3u64].to_u32()
+}
+
+// Authentic MagicWB 8-colour palette (pens 0..7). Pen 0 is transparent background.
+pub fn magicwb_color(idx: u32) -> u32 {
+    match idx & 7u32 {
+        0u32 => 0x00000000u32, // transparent (grey backdrop)
+        1u32 => 0xFF000000u32, // black ink
+        2u32 => 0xFFFFFFFFu32, // crisp white shine
+        3u32 => 0xFF3B67A2u32, // Amiga WB 3.1 steel blue
+        4u32 => 0xFF7B7B7Bu32, // MagicWB dark slate grey
+        5u32 => 0xFFAFAFAFu32, // MagicWB light silver grey
+        6u32 => 0xFFAA907Cu32, // MagicWB warm tan
+        _ => 0xFFFFA997u32,    // MagicWB coral peach
+    }
+}
+
+priv fn scale_icon_rgba(src: [u32], sw: i32, sh: i32, square_src: bool) -> (i32, i32, Vec<u32>) {
+    let max_w = 42i32
+    let max_h = 22i32
+    if sw <= 0i32 || sh <= 0i32 {
+        return (0i32, 0i32, [])
+    }
+    // In 640x256 Amiga HiRes (2:1 pixel aspect), square NewIcons need half the vertical rows
+    // so they display square on a 4:3 screen, while classic planar icons are already 2:1.
+    let eff_h = if square_src {
+        let hh = (sh + 1i32) / 2i32
+        if hh < 1i32 { 1i32 } else { hh }
+    } else {
+        sh
+    }
+    let dw = sw
+    let dh = eff_h
+    if dw > max_w || dh > max_h {
+        if dw * max_h >= dh * max_w {
+            dw = max_w
+            dh = (eff_h * max_w + sw / 2i32) / sw
+        } else {
+            dh = max_h
+            dw = (sw * max_h + eff_h / 2i32) / eff_h
+        }
+    }
+    if dw < 1i32 { dw = 1i32 }
+    if dh < 1i32 { dh = 1i32 }
+    let out = Vec.filled<u32>((dw * dh).to_u64(), 0u32)
+    let dy = 0i32
+    while dy < dh {
+        let sy = (dy * sh) / dh
+        let dx = 0i32
+        while dx < dw {
+            let sx = (dx * sw) / dw
+            let si = (sy * sw + sx).to_u64()
+            if si < src.len() {
+                out[(dy * dw + dx).to_u64()] = src[si]
+            }
+            dx += 1i32
+        }
+        dy += 1i32
+    }
+    (dw, dh, move out)
+}
+
+priv fn decode_planar_image(d: [u8], off: u64) -> (Option<(i32, i32, Vec<u32>)>, u64) {
+    if off + 20u64 > d.len() {
+        return (.None, off)
+    }
+    let iw = be16(d, off + 4u64).to_i16().to_i32()
+    let ih = be16(d, off + 6u64).to_i16().to_i32()
+    let depth = be16(d, off + 8u64).to_i16().to_i32()
+    if iw <= 0i32 || ih <= 0i32 || iw > 256i32 || ih > 256i32 || depth <= 0i32 || depth > 8i32 {
+        return (.None, off + 20u64)
+    }
+    let row_bytes = (((iw + 15i32) / 16i32) * 2i32).to_u64()
+    let plane_sz = row_bytes * ih.to_u64()
+    let data_off = off + 20u64
+    let end_off = data_off + plane_sz * depth.to_u64()
+    if end_off > d.len() {
+        return (.None, d.len())
+    }
+    let raw = Vec.filled<u32>((iw * ih).to_u64(), 0u32)
+    let y = 0i32
+    while y < ih {
+        let x = 0i32
+        while x < iw {
+            let byte_col = (x / 8i32).to_u64()
+            let bit_shift = (7i32 - (x & 7i32)).to_u32()
+            let pen = 0u32
+            let p = 0i32
+            while p < depth {
+                let b = d[data_off + p.to_u64() * plane_sz + y.to_u64() * row_bytes + byte_col]
+                if ((b.to_u32() >> bit_shift) & 1u32) != 0u32 {
+                    pen = pen | (1u32 << p.to_u32())
+                }
+                p += 1i32
+            }
+            raw[(y * iw + x).to_u64()] = magicwb_color(pen)
+            x += 1i32
+        }
+        y += 1i32
+    }
+    let scaled = scale_icon_rgba(raw.view_of(), iw, ih, false)
+    (.Some(scaled), end_off)
+}
+
+priv fn newicon_append_chunks(mut out: Vec<u8>, line: [u8], start: u64) {
+    let i = start
+    while i < line.len() {
+        let b = line[i]
+        if b >= 0x20u8 && b <= 0x6Fu8 {
+            out.push(b - 0x20u8)
+        } else if b >= 0xA1u8 && b <= 0xD0u8 {
+            out.push(b - 0xA1u8 + 0x50u8)
+        } else if b >= 0xD1u8 {
+            let n = (b - 0xD0u8).to_u64()
+            let k = 0u64
+            while k < n {
+                out.push(0u8)
+                k += 1u64
+            }
+        }
+        i += 1u64
+    }
+}
+
+priv fn line_has_prefix(line: [u8], p0: u8, p1: u8, p2: u8, p3: u8) -> bool {
+    line.len() >= 4u64 && line[0u64] == p0 && line[1u64] == p1 && line[2u64] == p2 && line[3u64] == p3
+}
+
+priv fn decode_newicon_im(tts: Vec<Vec<u8>>, which: u8) -> Option<(i32, i32, Vec<u32>)> {
+    let lines: Vec<Vec<u8>> = []
+    for i in 0u64..tts.len() {
+        let t = tts[i].view_of()
+        if line_has_prefix(t, 73u8, 77u8, which, 61u8) { // "IM1=" or "IM2="
+            let body: Vec<u8> = []
+            for j in 4u64..t.len() { body.push(t[j]) }
+            lines.push(move body)
+        }
+    }
+    if lines.len() == 0u64 { return .None }
+    let hdr = lines[0u64].view_of()
+    if hdr.len() < 5u64 { return .None }
+    let trans = hdr[0u64] == 66u8 // 'B'
+    if hdr[1u64] <= 0x21u8 || hdr[2u64] <= 0x21u8 { return .None }
+    let w = (hdr[1u64] - 0x21u8).to_i32()
+    let h = (hdr[2u64] - 0x21u8).to_i32()
+    if hdr[3u64] < 0x21u8 || hdr[4u64] < 0x21u8 { return .None }
+    let ncols = (((hdr[3u64] - 0x21u8).to_u32() << 6u32) | (hdr[4u64] - 0x21u8).to_u32()).to_u64()
+    if w <= 0i32 || h <= 0i32 || w > 256i32 || h > 256i32 || ncols == 0u64 || ncols > 256u64 {
+        return .None
+    }
+    let bpp = 1u32
+    while (1u64 << bpp.to_u64()) < ncols { bpp += 1u32 }
+    let bpp_mask = (1u32 << bpp) - 1u32
+
+    let pal_bytes: Vec<u8> = []
+    let li = 0u64
+    let start_pos = 5u64
+    while pal_bytes.len() < ncols * 3u64 && li < lines.len() {
+        let chunks: Vec<u8> = []
+        newicon_append_chunks(mut chunks, lines[li].view_of(), start_pos)
+        let acc = 0u32
+        let nbits = 0u32
+        for ci in 0u64..chunks.len() {
+            acc = (acc << 7u32) | chunks[ci].to_u32()
+            nbits += 7u32
+            while nbits >= 8u32 && pal_bytes.len() < ncols * 3u64 {
+                nbits -= 8u32
+                pal_bytes.push(((acc >> nbits) & 0xFFu32).to_u8())
+            }
+        }
+        li += 1u64
+        start_pos = 0u64
+    }
+    if pal_bytes.len() < ncols * 3u64 { return .None }
+
+    let total = (w * h).to_u64()
+    let raw = Vec.with_capacity<u32>(total)
+    while raw.len() < total && li < lines.len() {
+        let chunks: Vec<u8> = []
+        newicon_append_chunks(mut chunks, lines[li].view_of(), 0u64)
+        let acc = 0u32
+        let nbits = 0u32
+        for ci in 0u64..chunks.len() {
+            acc = (acc << 7u32) | chunks[ci].to_u32()
+            nbits += 7u32
+            while nbits >= bpp && raw.len() < total {
+                nbits -= bpp
+                let pi = ((acc >> nbits) & bpp_mask).to_u64()
+                if (trans && pi == 0u64) || pi >= ncols {
+                    raw.push(0x00000000u32)
+                } else {
+                    let r = pal_bytes[pi * 3u64].to_u32()
+                    let g = pal_bytes[pi * 3u64 + 1u64].to_u32()
+                    let b = pal_bytes[pi * 3u64 + 2u64].to_u32()
+                    raw.push(0xFF000000u32 | (r << 16u32) | (g << 8u32) | b)
+                }
+            }
+        }
+        li += 1u64
+    }
+    while raw.len() < total { raw.push(0x00000000u32) }
+    .Some(scale_icon_rgba(raw.view_of(), w, h, true))
+}
+
+/// Parses an Amiga `.info` (DiskObject) binary into a Bloodbench `IconBitmap`.
+/// Prefers embedded NewIcons (`IM1=`/`IM2=`) when present, else decodes classic
+/// 4-colour Workbench / 8-colour MagicWB planar bitmaps.
+pub fn parse_amiga_info(d: [u8]) -> Option<IconBitmap> {
+    if d.len() < 78u64 { return .None }
+    if be16(d, 0u64) != 0xE310u16 { return .None }
+    let grender = be32(d, 22u64)
+    let srender = be32(d, 26u64)
+    let def_tool = be32(d, 50u64)
+    let tool_types = be32(d, 54u64)
+    let drawer_ptr = be32(d, 66u64)
+
+    let off = 78u64
+    if drawer_ptr != 0u32 { off += 56u64 }
+
+    let planar_norm: Option<(i32, i32, Vec<u32>)> = .None
+    let planar_sel: Option<(i32, i32, Vec<u32>)> = .None
+    let norm_raw_w = 0i32
+    let norm_raw_h = 0i32
+    if grender != 0u32 && off + 20u64 <= d.len() {
+        norm_raw_w = be16(d, off + 4u64).to_i16().to_i32()
+        norm_raw_h = be16(d, off + 6u64).to_i16().to_i32()
+        let res = decode_planar_image(d, off)
+        planar_norm = res.0
+        off = res.1
+    }
+    if srender != 0u32 && off + 20u64 <= d.len() {
+        let res = decode_planar_image(d, off)
+        planar_sel = res.0
+        off = res.1
+    }
+    if def_tool != 0u32 && off + 4u64 <= d.len() {
+        let slen = be32(d, off).to_u64()
+        off += 4u64 + slen
+    }
+
+    let tts: Vec<Vec<u8>> = []
+    if tool_types != 0u32 && off + 4u64 <= d.len() {
+        let cnt_raw = be32(d, off)
+        off += 4u64
+        let cnt = if cnt_raw >= 4u32 { (cnt_raw / 4u32 - 1u32).to_u64() } else { 0u64 }
+        let k = 0u64
+        while k < cnt && off + 4u64 <= d.len() {
+            let slen = be32(d, off).to_u64()
+            off += 4u64
+            if off + slen > d.len() { break }
+            let end = off + slen
+            while end > off && d[end - 1u64] == 0u8 { end -= 1u64 }
+            let item: Vec<u8> = []
+            let j = off
+            while j < end {
+                item.push(d[j])
+                j += 1u64
+            }
+            tts.push(move item)
+            off += slen
+            k += 1u64
+        }
+    }
+
+    if tts.len() > 0u64 {
+        let ni1 = decode_newicon_im(tts, 49u8) // '1'
+        if ni1 is .Some(n1) {
+            let sel_px: Vec<u32> = []
+            let ni2 = decode_newicon_im(tts, 50u8) // '2'
+            if ni2 is .Some(n2) {
+                if n2.0 == n1.0 && n2.1 == n1.1 {
+                    sel_px = move n2.2
+                }
+            }
+            return .Some(IconBitmap { w: n1.0, h: n1.1, pixels: move n1.2, sel_pixels: move sel_px })
+        }
+    }
+
+    // Fall back to planar classic/MagicWB bitmap (skip 3x3 NewIcon placeholder dots).
+    if norm_raw_w <= 3i32 && norm_raw_h <= 3i32 {
+        return .None
+    }
+    if planar_norm is .Some(pn) {
+        let sel_px: Vec<u32> = []
+        if planar_sel is .Some(ps) {
+            if ps.0 == pn.0 && ps.1 == pn.1 {
+                sel_px = move ps.2
+            }
+        }
+        return .Some(IconBitmap { w: pn.0, h: pn.1, pixels: move pn.2, sel_pixels: move sel_px })
+    }
+    .None
+}
+
+// =========================================================================
+// Unit tests for Amiga .info decoding (planar 4-colour, MagicWB, NewIcons)
+// =========================================================================
+
+priv fn push_be16(mut v: Vec<u8>, x: u16) {
+    v.push(((x >> 8u16) & 0xFFu16).to_u8())
+    v.push((x & 0xFFu16).to_u8())
+}
+
+priv fn push_be32(mut v: Vec<u8>, x: u32) {
+    v.push(((x >> 24u32) & 0xFFu32).to_u8())
+    v.push(((x >> 16u32) & 0xFFu32).to_u8())
+    v.push(((x >> 8u32) & 0xFFu32).to_u8())
+    v.push((x & 0xFFu32).to_u8())
+}
+
+test "parse_amiga_info decodes MagicWB 8-colour planar DiskObject" {
+    let d = Vec.filled<u8>(78u64, 0u8)
+    d[0u64] = 0xE3u8; d[1u64] = 0x10u8 // WB_DISKMAGIC
+    d[3u64] = 1u8                       // version 1
+    d[25u64] = 1u8                      // GadgetRender != 0
+    d[48u64] = 3u8                      // WBTOOL
+
+    // 16x4, depth 3 (MagicWB 8-colour): 2 bytes/row * 4 rows = 8 bytes per plane
+    push_be16(mut d, 0u16); push_be16(mut d, 0u16)
+    push_be16(mut d, 16u16); push_be16(mut d, 4u16); push_be16(mut d, 3u16)
+    push_be32(mut d, 1u32); d.push(7u8); d.push(0u8); push_be32(mut d, 0u32)
+    // Plane 0: bit 0 set on pixel 0 (0x8000) and pixel 1 (0x4000) -> pen 1/3/7
+    for _ in 0u64..4u64 { d.push(0xC0u8); d.push(0x00u8) }
+    // Plane 1: bit 1 set on pixel 1 (0x4000)
+    for _ in 0u64..4u64 { d.push(0x40u8); d.push(0x00u8) }
+    // Plane 2: bit 2 set on pixel 1 (0x4000) -> pixel 0 = pen 1 (black), pixel 1 = pen 7 (MagicWB peach)
+    for _ in 0u64..4u64 { d.push(0x40u8); d.push(0x00u8) }
+
+    match parse_amiga_info(d.view_of()) {
+        .Some(bm) => {
+            assert bm.w == 16i32 && bm.h == 4i32
+            assert bm.pixels[0u64] == 0xFF000000u32
+            assert bm.pixels[1u64] == 0xFFFFA997u32
+            assert bm.pixels[2u64] == 0x00000000u32
+        },
+        .None => assert false,
+    }
+}
+
+test "parse_amiga_info decodes embedded NewIcons IM1 ToolTypes" {
+    let d = Vec.filled<u8>(78u64, 0u8)
+    d[0u64] = 0xE3u8; d[1u64] = 0x10u8
+    d[3u64] = 1u8
+    d[25u64] = 1u8  // GadgetRender != 0 (3x3 placeholder)
+    d[57u64] = 1u8  // ToolTypes != 0
+
+    // 3x3 depth=1 placeholder image (20 + 6 bytes)
+    push_be16(mut d, 0u16); push_be16(mut d, 0u16)
+    push_be16(mut d, 3u16); push_be16(mut d, 3u16); push_be16(mut d, 1u16)
+    push_be32(mut d, 1u32); d.push(1u8); d.push(0u8); push_be32(mut d, 0u32)
+    for _ in 0u64..6u64 { d.push(0u8) }
+
+    // 2 tooltypes (IM1 header+palette, IM1 pixels): cnt_raw = (2 + 1) * 4 = 12
+    push_be32(mut d, 12u32)
+    // 2x2 opaque ('C'), 2 colors: col0=(0,0,0), col1=(255,0,0)
+    // 6 palette bytes = 48 bits -> 7 7-bit chunks:
+    // 0000000, 0000000, 0000000, 0001111 (0x0F), 1111000 (0x78), 0000000, 0000000
+    // In NewIcons encoding: 0 -> 0x20, 0x0F -> 0x2F, 0x78 -> 0xA1 + (0x78 - 0x50) = 0xC9
+    let l0: Vec<u8> = [73u8, 77u8, 49u8, 61u8, 67u8, 0x23u8, 0x23u8, 0x21u8, 0x23u8, 0x20u8, 0x20u8, 0x20u8, 0x2Fu8, 0xC9u8, 0x20u8, 0x20u8, 0u8]
+    push_be32(mut d, l0.len().to_u32())
+    for i in 0u64..l0.len() { d.push(l0[i]) }
+    // 4 pixels (1 bpp): 1,0,0,1 -> 1001000 = 0x48 -> 0x20 + 0x48 = 0x68
+    let l1: Vec<u8> = [73u8, 77u8, 49u8, 61u8, 0x68u8, 0u8]
+    push_be32(mut d, l1.len().to_u32())
+    for i in 0u64..l1.len() { d.push(l1[i]) }
+
+    match parse_amiga_info(d.view_of()) {
+        .Some(bm) => {
+            assert bm.w == 2i32 && bm.h == 1i32
+            assert bm.pixels[0u64] == 0xFFFF0000u32
+            assert bm.pixels[1u64] == 0xFF000000u32
+        },
+        .None => assert false,
+    }
+}

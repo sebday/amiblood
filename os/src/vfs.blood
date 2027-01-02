@@ -27,10 +27,13 @@ pub struct VfsEntry {
     pub app_id: u8,
     pub slug: str,       // Optional web reader URL (e.g. "/2026/12/26-ai/")
     pub content: str,    // Plain text content for MultiView / `type`
+    pub custom_icon: i32 = -1i32,
+    pub has_info: bool = true,
 }
 
 pub struct Vfs {
     pub entries: Vec<VfsEntry>,
+    pub bitmaps: Vec<IconBitmap> = [],
 }
 
 pub fn default_about_text() -> str {
@@ -158,7 +161,20 @@ pub fn Vfs.new() -> Vfs {
         app_id: APP_NONE, slug: "", content: default_readme_text(),
     })
 
-    Vfs { entries: move entries }
+    Vfs { entries: move entries, bitmaps: [] }
+}
+
+pub fn Vfs.add_bitmap(mut vfs: Vfs, move bm: IconBitmap) -> i32 {
+    let idx = vfs.bitmaps.len().to_i32()
+    vfs.bitmaps.push(move bm)
+    idx
+}
+
+pub fn Vfs.set_entry_icon(mut vfs: Vfs, idx: u64, bm_idx: i32) {
+    if idx < vfs.entries.len() {
+        vfs.entries[idx].custom_icon = bm_idx
+        vfs.entries[idx].has_info = true
+    }
 }
 
 pub fn Vfs.add_post(mut vfs: Vfs, title: str, slug: str, body: str) {
@@ -185,6 +201,8 @@ pub fn Vfs.clear_volume(mut vfs: Vfs, volume: str) {
                 app_id: vfs.entries[i].app_id,
                 slug: vfs.entries[i].slug.clone(),
                 content: vfs.entries[i].content.clone(),
+                custom_icon: vfs.entries[i].custom_icon,
+                has_info: vfs.entries[i].has_info,
             })
         }
     }
@@ -294,6 +312,8 @@ pub fn Vfs.delete_ram(mut vfs: Vfs, name: str) -> bool {
                 app_id: e.app_id,
                 slug: e.slug.clone(),
                 content: e.content.clone(),
+                custom_icon: e.custom_icon,
+                has_info: e.has_info,
             })
         }
     }

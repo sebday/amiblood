@@ -633,6 +633,53 @@ pub fn draw_wb_icon(mut fb: Vec<u32>, x: i32, y: i32, kind: u8, label: str, sele
     }
 }
 
+/// Draws a custom Amiga `.info` or MagicWB bitmap icon inside the standard 44x24 Workbench frame.
+pub fn draw_wb_icon_bitmap(mut fb: Vec<u32>, x: i32, y: i32, bm: IconBitmap, label: str, selected: bool, pal: Palette) {
+    let w = 44i32
+    let h = 24i32
+    if selected {
+        draw_bevel_sunken(mut fb, x, y, w, h, pal.blue, pal)
+    } else {
+        draw_bevel_raised(mut fb, x, y, w, h, pal.bg, pal)
+    }
+    let use_sel = selected && bm.sel_pixels.len() == (bm.w * bm.h).to_u64()
+    let ox = x + (w - bm.w) / 2i32
+    let oy = y + (h - bm.h) / 2i32
+    let py = 0i32
+    while py < bm.h {
+        let px = 0i32
+        while px < bm.w {
+            let idx = (py * bm.w + px).to_u64()
+            let col = if use_sel { bm.sel_pixels[idx] } else if idx < bm.pixels.len() { bm.pixels[idx] } else { 0u32 }
+            if (col & 0xFF000000u32) != 0u32 {
+                let draw_col = if selected && !use_sel {
+                    let r = ((col >> 16u32) & 0xFFu32) * 3u32 / 4u32 + 24u32
+                    let g = ((col >> 8u32) & 0xFFu32) * 3u32 / 4u32 + 32u32
+                    let b = (col & 0xFFu32) * 3u32 / 4u32 + 60u32
+                    let cr = if r > 255u32 { 255u32 } else { r }
+                    let cg = if g > 255u32 { 255u32 } else { g }
+                    let cb = if b > 255u32 { 255u32 } else { b }
+                    0xFF000000u32 | (cr << 16u32) | (cg << 8u32) | cb
+                } else {
+                    col
+                }
+                put_px(mut fb, ox + px, oy + py, draw_col)
+            }
+            px += 1i32
+        }
+        py += 1i32
+    }
+    let tw = label.len().to_i32() * 8i32
+    let lx = x + (w - tw) / 2i32
+    let ly = y + h + 2i32
+    if selected {
+        fill_rect(mut fb, lx - 2i32, ly - 1i32, tw + 4i32, 9i32, pal.blue)
+        draw_text(mut fb, lx, ly, label, pal.hi)
+    } else {
+        draw_text(mut fb, lx, ly, label, pal.ink)
+    }
+}
+
 /// Iconic Amiga Workbench 3.1 hardware sprite arrow mouse pointer (red-orange tip, peach body, black outline).
 pub fn draw_pointer(mut fb: Vec<u32>, mx: i32, my: i32, pal: Palette) {
     // 11 rows (stretches to 22px tall on 4:3 CRT): 1=black, 2=peach, 3=red-orange tip

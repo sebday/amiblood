@@ -986,16 +986,16 @@ fn AmigaBos.drawer_count(os: AmigaBos, volume: str) -> i32 {
     n
 }
 
-fn drawer_entry_visible(show_all: bool, kind: u8) -> bool {
+fn drawer_entry_visible(show_all: bool, e: VfsEntry) -> bool {
     if show_all { return true }
-    kind == ENTRY_DIR || kind == ENTRY_APP || kind == ENTRY_FILE
+    e.has_info
 }
 
 fn AmigaBos.drawer_visible_count(os: AmigaBos, win: Window) -> i32 {
     let n: i32 = 0i32
     let show_all = win.show_all && os.show_all
     for i in 0u64..os.vfs.entries.len() {
-        if os.vfs.entries[i].volume == win.volume && drawer_entry_visible(show_all, os.vfs.entries[i].kind) {
+        if os.vfs.entries[i].volume == win.volume && drawer_entry_visible(show_all, os.vfs.entries[i]) {
             n += 1i32
         }
     }
@@ -1071,7 +1071,7 @@ fn AmigaBos.apply_drawer_marquee(mut os: AmigaBos, wi: u64) {
         let slot: i32 = 0i32
         for i in 0u64..os.vfs.entries.len() {
             let e = os.vfs.entries[i]
-            if e.volume != win.volume || !drawer_entry_visible(show_all, e.kind) { continue }
+            if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
             let iy = cy + 12i32 + (slot - win.scroll) * 10i32
             if rects_overlap(xa, ya, xb + 1i32, yb + 1i32, cx, iy, win.x + win.w - 22i32, iy + 10i32) {
                 os.windows[wi].selected_items.push(i.to_i32())
@@ -1085,7 +1085,7 @@ fn AmigaBos.apply_drawer_marquee(mut os: AmigaBos, wi: u64) {
         let slot: i32 = 0i32
         for i in 0u64..os.vfs.entries.len() {
             let e = os.vfs.entries[i]
-            if e.volume != win.volume || !drawer_entry_visible(show_all, e.kind) { continue }
+            if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
             let row = slot / ncols
             let col = slot % ncols
             let ix = cx + col * 106i32 + 28i32
@@ -2784,7 +2784,7 @@ fn AmigaBos.click_drawer_item(mut os: AmigaBos, win: Window) {
         let slot: i32 = 0i32
         for i in 0u64..os.vfs.entries.len() {
             let e = os.vfs.entries[i]
-            if e.volume != win.volume || !drawer_entry_visible(show_all, e.kind) { continue }
+            if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
             let iy = cy + 12i32 + (slot - win.scroll) * 10i32
             if os.mx >= cx && os.mx < win.x + win.w - 22i32 && os.my >= iy && os.my < iy + 10i32 {
                 hit = i.to_i32()
@@ -2798,7 +2798,7 @@ fn AmigaBos.click_drawer_item(mut os: AmigaBos, win: Window) {
         let slot: i32 = 0i32
         for i in 0u64..os.vfs.entries.len() {
             let e = os.vfs.entries[i]
-            if e.volume != win.volume || !drawer_entry_visible(show_all, e.kind) { continue }
+            if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
             let row = slot / ncols
             let col = slot % ncols
             let ix = cx + col * 106i32 + 28i32
@@ -3307,7 +3307,7 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
             draw_text_clipped(mut os.fb, cx + 4i32, cy + 1i32, "Name            Size     Volume", pal.ink, x1, y1)
             for i in 0u64..os.vfs.entries.len() {
                 let e = os.vfs.entries[i]
-                if e.volume != win.volume || !drawer_entry_visible(show_all, e.kind) { continue }
+                if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
                 let iy = cy + 12i32 + (slot - win.scroll) * 10i32
                 if iy >= cy + 10i32 && iy + 8i32 <= y1 {
                     let size = if e.kind == ENTRY_DIR { "Drawer" }
@@ -3331,7 +3331,7 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
             let ncols = drawer_ncols(win.w)
             for i in 0u64..os.vfs.entries.len() {
                 let e = os.vfs.entries[i]
-                if e.volume != win.volume || !drawer_entry_visible(show_all, e.kind) { continue }
+                if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
                 let row = slot / ncols
                 let col = slot % ncols
                 let ix = cx + col * 106i32 + 28i32
@@ -3339,7 +3339,11 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
                 if iy >= cy - 4i32 && iy + 32i32 <= y1 {
                     let short_lbl = ascii_truncate(e.name.clone(), 13u64)
                     let sel = drawer_item_selected(win, i.to_i32())
-                    draw_wb_icon(mut os.fb, ix, iy, e.icon, short_lbl, sel, pal)
+                    if e.custom_icon >= 0i32 && e.custom_icon.to_u64() < os.vfs.bitmaps.len() {
+                        draw_wb_icon_bitmap(mut os.fb, ix, iy, os.vfs.bitmaps[e.custom_icon.to_u64()], short_lbl, sel, pal)
+                    } else {
+                        draw_wb_icon(mut os.fb, ix, iy, e.icon, short_lbl, sel, pal)
+                    }
                 }
                 slot += 1i32
             }
