@@ -429,10 +429,10 @@ test "Bloodstart SetChipRev reports AGA chip revision bits" {
     let m = gfx_boot()
     assert m.bus.read16(BK_GFX_BASE - 888u32) == 0x4EF9u16
     assert m.bus.read32(BK_GFX_BASE - 888u32 + 2u32) == trap_stub_addr(TRAP_GFX_SETCHIPREV)
-    assert m.bus.read8(BK_GFX_BASE + 236u32) == 0x0Fu8
+    assert m.bus.read8(BK_GFX_BASE + 236u32) == 0x1Fu8
     m.cpu.d[0u64] = 0xFFFFFFFFu32
     let _ = graphics_trap(TRAP_GFX_SETCHIPREV, mut m.cpu, mut m.bus)
-    assert m.cpu.d[0u64] == 0x0Fu32
+    assert m.cpu.d[0u64] == 0x1Fu32
     m.cpu.d[0u64] = 1u32
     let _ = graphics_trap(TRAP_GFX_SETCHIPREV, mut m.cpu, mut m.bus)
     assert m.cpu.d[0u64] == 1u32

@@ -1843,7 +1843,7 @@ fn setup_libraries(mut bus: Bus) {
     bus.write32(BK_GFX_BASE + 38u32, BK_SAFE_COPPER) // gb_copinit
     bus.write32(BK_GFX_BASE + 50u32, BK_SAFE_COPPER) // gb_LOFlist
     bus.write16(BK_GFX_BASE + 206u32, 4u16)          // DisplayFlags = PAL
-    bus.write8(BK_GFX_BASE + 236u32, 0x0Fu8)         // GFXF_AA_ALICE | GFXF_AA_LISA | HR_AGNUS | HR_DENISE
+    bus.write8(BK_GFX_BASE + 236u32, 0x1Fu8)         // GFXF_AA_MLISA | GFXF_AA_LISA | GFXF_AA_ALICE | HR_DENISE | HR_AGNUS
     bus.write16(BK_GFX_BASE + 216u32, 256u16)        // NormalDisplayRows
     bus.write16(BK_GFX_BASE + 218u32, 320u16)        // NormalDisplayColumns
 
