@@ -115,6 +115,61 @@ pub fn Amiga.mix_audio(mut m: Amiga) -> Vec<i16> {
     m.bus.custom.mix_frame(m.bus.chip.view_of(), CHIP_RAM_MASK)
 }
 
+// True when the last rendered frame produced audible Paula output (not silent DMA).
+pub fn Amiga.audio_audible(m: Amiga) -> bool {
+    let buf = m.bus.custom.mix_buf.view_of()
+    let i = 0u64
+    while i < buf.len() {
+        let s = buf[i].to_i32()
+        if s > 16i32 || s < -16i32 {
+            return true
+        }
+        i = i + 4u64
+    }
+    false
+}
+
+// True when burst-stepping is safe for loading/decrunching: a floppy drive motor
+// is spinning, Bloodstart is actively streaming DOS files or sitting on its own
+// idle/safe copperlist after booting a disk, OR bitplanes are off and the
+// framebuffer is uniformly blank.
+pub fn Amiga.loading_warp_eligible(m: Amiga) -> bool {
+    let u = 0u64
+    while u < m.bus.floppy.drive.len() {
+        if m.bus.floppy.drive[u].motor {
+            return true
+        }
+        u = u + 1u64
+    }
+    if m.bus.bloodstart && m.bus.bk.booted_disk {
+        if m.bus.bk.dos_io_frames > 0u32 {
+            return true
+        }
+        if m.bus.custom.cop1lc == BK_IDLE_COPPER || m.bus.custom.cop1lc == BK_SAFE_COPPER {
+            return true
+        }
+    }
+    let bpl_dma = (m.bus.custom.dmacon & (DMA_MASTER | DMA_BPL)) == (DMA_MASTER | DMA_BPL)
+    let bpu = ((m.bus.custom.bplcon0 >> 12u16) & 0x07u16) | (((m.bus.custom.bplcon0 >> 4u16) & 1u16) << 3u16)
+    if bpl_dma && bpu != 0u16 {
+        return false
+    }
+    let fb = m.bus.custom.fb.view_of()
+    if fb.len() == 0u64 {
+        return false
+    }
+    let first = fb[0u64] & 0x00FFFFFFu32
+    let i = 0u64
+    let step = 1024u64
+    while i < fb.len() {
+        if (fb[i] & 0x00FFFFFFu32) != first {
+            return false
+        }
+        i = i + step
+    }
+    true
+}
+
 @overflow(wrap)
 fn Amiga.step_cpu(mut m: Amiga, budget: u32, clock_div: u32) {
     if m.cpu_cyc_debt >= budget {
@@ -165,6 +220,9 @@ pub fn Amiga.run_line(mut m: Amiga) {
     m.bus.custom.hpos = 0u32
 
     if v == 0u32 {
+        if m.bus.bloodstart && m.bus.bk.dos_io_frames > 0u32 {
+            m.bus.bk.dos_io_frames = m.bus.bk.dos_io_frames - 1u32
+        }
         m.bus.custom.dma_border_lines = 0u32
         m.bus.custom.begin_audio_frame()
         let spr = 0u64
@@ -277,4 +335,33 @@ test "amiga_core set_mouse wraps negative and overflowing deltas" {
     m.set_mouse(10i32, 3i32, false, true)
     assert m.bus.custom.mouse_x == 5u8
     assert m.bus.custom.mouse_y == 2u8
+}
+
+test "loading_warp_eligible detects motor and blank screens without warping visible frames" {
+    let rom = Vec.filled<u8>(65536u64, 0u8)
+    let m = Amiga.new(move rom)
+    // Initially blank (DMA off, uniform black fb) -> eligible for decrunch warp.
+    assert m.loading_warp_eligible()
+    // Turning on bitplanes with non-uniform display disables warp.
+    m.bus.custom.dmacon = DMA_MASTER | DMA_BPL
+    m.bus.custom.bplcon0 = 0x4200u16
+    assert !m.loading_warp_eligible()
+    // Spinning DF1 motor enables warp even with visible display.
+    m.bus.floppy.drive[1u64].motor = true
+    assert m.loading_warp_eligible()
+    m.bus.floppy.drive[1u64].motor = false
+    assert !m.loading_warp_eligible()
+    // Copper-bar screen with BPU=0 but non-uniform framebuffer must NOT warp.
+    m.bus.custom.bplcon0 = 0x0200u16
+    m.bus.custom.fb[1024u64] = 0xFFFF0000u32
+    assert !m.loading_warp_eligible()
+}
+
+test "audio_audible ignores silent DMA and triggers on real audio samples" {
+    let rom = Vec.filled<u8>(65536u64, 0u8)
+    let m = Amiga.new(move rom)
+    m.bus.custom.begin_audio_frame()
+    assert !m.audio_audible()
+    m.bus.custom.mix_buf[16u64] = 400i16
+    assert m.audio_audible()
 }

@@ -264,3 +264,35 @@ test "floppy wordsync dma raises DSKSYN before the stored payload" {
     let w0 = (chip[0u64].to_u16() << 8u16) | chip[1u64].to_u16()
     assert w0 == 0x4489u16
 }
+
+test "tick_line accelerates read DMA after grace delay without synchronous completion" {
+    let floppy = Floppy.new()
+    assert floppy.insert_adf(0u64, pattern_adf())
+    let cia_a = Cia.new(true)
+    let cia_b = Cia.new(false)
+    let custom = Custom.new()
+    let chip = Vec.filled<u8>(16384u64, 0u8)
+    floppy.prb_write(0xFFu8)
+    floppy.prb_write(select_df0(0x7Fu8))
+    custom.dmacon = DMA_MASTER | DMA_DISK
+    custom.adkcon = ADK_WORDSYNC
+    custom.dsksync = 0x4489u16
+    custom.dskpt = 0u32
+    // Read a full 5632-word track via tick_line.
+    floppy.write_dsklen(0x8000u16 | 5632u16, mut custom)
+    floppy.write_dsklen(0x8000u16 | 5632u16, mut custom)
+    // Must NOT complete synchronously on write_dsklen or on the first grace scanline.
+    assert floppy.dma_on
+    assert (custom.intreq & INT_DSKBLK) == 0u16
+    floppy.tick_line(floppy.prb, mut cia_a, mut cia_b, mut custom, mut chip)
+    assert floppy.dma_on
+    let lines = 1u32
+    while floppy.dma_on && lines < 1000u32 {
+        floppy.tick_line(floppy.prb, mut cia_a, mut cia_b, mut custom, mut chip)
+        lines = lines + 1u32
+    }
+    // 1x real MFM takes ~3000 lines; 8x turbo completes well under 600 lines.
+    assert !floppy.dma_on
+    assert (custom.intreq & INT_DSKBLK) != 0u16
+    assert lines < 600u32
+}

@@ -1240,14 +1240,8 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
     ensure_emu(mut s)
     if s.emu_handle == 0u64 { return false }
     let .Some(emu) = std.hot.try_box_take<amiga_core.Amiga>(s.emu_handle) else { return false }
-    let audio_dma = (emu.bus.custom.dmacon & 0x0200u16) != 0u16 && (emu.bus.custom.dmacon & 0x000Fu16) != 0u16
-    if audio_dma {
-        s.audio_cooldown = 100u32
-    } else if s.audio_cooldown > 0u32 {
-        s.audio_cooldown = s.audio_cooldown - 1u32
-    }
-    let burst = if emu.bus.floppy.drive[0u64].motor && s.audio_cooldown == 0u32 { 8u32 } else { 1u32 }
-    let queued_audio = false
+    let burst = if emu.loading_warp_eligible() && s.audio_cooldown == 0u32 && !emu_lmb(s) && !emu_rmb(s) { 8u32 } else { 1u32 }
+    let saw_audio = false
     let step = 0u32
     while step < burst {
         let hires = (emu.bus.custom.bplcon0 & 0x8000u16) != 0u16
@@ -1287,16 +1281,20 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
         }
         emu.run_frame()
         emu.finish_audio_frame()
-        let frame_has_audio = (emu.bus.custom.dmacon & 0x0200u16) != 0u16 && (emu.bus.custom.dmacon & 0x000Fu16) != 0u16
-        if burst == 1u32 || frame_has_audio {
-            play_paula(mut s, emu.bus.custom.mix_buf.view_of(), mut cmds)
-            queued_audio = true
+        if emu.audio_audible() {
+            saw_audio = true
+            s.audio_cooldown = 60u32
+            break
+        }
+        if burst > 1u32 && !emu.loading_warp_eligible() {
+            break
         }
         step = step + 1u32
     }
-    if !queued_audio {
-        play_paula(mut s, emu.bus.custom.mix_buf.view_of(), mut cmds)
+    if !saw_audio && s.audio_cooldown > 0u32 {
+        s.audio_cooldown = s.audio_cooldown - 1u32
     }
+    play_paula(mut s, emu.bus.custom.mix_buf.view_of(), mut cmds)
     let audio_active = samples_active(emu.bus.custom.mix_buf.view_of())
     if present_kick {
         present_fb(mut s, emu.bus.custom.fb.view_of(), mut cmds)

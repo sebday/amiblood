@@ -196,13 +196,21 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
     let bg = c.color_argb[0u64]
 
     // Fill scanline with COLOR00 (border/background), or pure black when ECSENA+BRDRBLNK is active.
-    let ev = 0u32
-    for x in 0u64..FB_W {
-        if c.cop_midline {
-            ev = c.copper_apply_upto(x.to_i32(), ev)
-        }
+    if !c.cop_midline {
         let brdrblnk = ((c.bplcon0 & 0x0001u16) != 0u16) && ((c.bplcon3 & 0x0020u16) != 0u16)
-        c.fb[row_base + x] = if brdrblnk { 0xFF000000u32 } else { c.color_argb[0u64] }
+        let bg_col = if brdrblnk { 0xFF000000u32 } else { c.color_argb[0u64] }
+        let x = 0u64
+        while x < FB_W {
+            c.fb[row_base + x] = bg_col
+            x = x + 1u64
+        }
+    } else {
+        let ev = 0u32
+        for x in 0u64..FB_W {
+            ev = c.copper_apply_upto(x.to_i32(), ev)
+            let brdrblnk = ((c.bplcon0 & 0x0001u16) != 0u16) && ((c.bplcon3 & 0x0020u16) != 0u16)
+            c.fb[row_base + x] = if brdrblnk { 0xFF000000u32 } else { c.color_argb[0u64] }
+        }
     }
     let _ = bg
 

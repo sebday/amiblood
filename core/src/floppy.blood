@@ -113,6 +113,8 @@ pub struct Floppy {
     pub write_buf: Vec<u8>
     pub dma_starts: u32
     pub dma_done: u32
+    pub dma_delay: u32
+    pub dma_turbo: u32
 }
 
 fn Drive.empty() -> Drive {
@@ -158,6 +160,8 @@ pub fn Floppy.new() -> Floppy {
         write_buf: Vec.new<u8>(),
         dma_starts: 0u32,
         dma_done: 0u32,
+        dma_delay: 0u32,
+        dma_turbo: 8u32,
     }
 }
 
@@ -532,6 +536,7 @@ pub fn Floppy.write_dsklen(mut f: Floppy, val: u16, mut custom: Custom) {
     }
     if f.dsklen_armed {
         f.dma_on = true
+        f.dma_delay = 2u32
         f.dma_starts = f.dma_starts + 1u32
         f.dma_write = (val & 0x4000u16) != 0u16
         f.dma_left = (val & 0x3FFFu16).to_u32()
@@ -824,7 +829,22 @@ pub fn Floppy.turbo_read(mut f: Floppy, mut custom: Custom, mut chip: Vec<u8>) {
 }
 
 // One PAL scanline of disk time (454 CPU cycles), matching Amiga.run_line.
+// Read DMA accelerates after a 2-scanline grace period so trackloaders always
+// clear INTREQ and enter their wait loop before DSKBLK fires.
 @overflow(wrap)
 pub fn Floppy.tick_line(mut f: Floppy, cia_b_prb: u8, mut cia_a: Cia, mut cia_b: Cia, mut custom: Custom, mut chip: Vec<u8>) {
-    f.tick(454u32, cia_b_prb, mut cia_a, mut cia_b, mut custom, mut chip)
+    if !f.dma_on || f.dma_write || f.dma_turbo <= 1u32 {
+        f.tick(454u32, cia_b_prb, mut cia_a, mut cia_b, mut custom, mut chip)
+        return
+    }
+    if f.dma_delay > 0u32 {
+        f.dma_delay = f.dma_delay - 1u32
+        f.tick(454u32, cia_b_prb, mut cia_a, mut cia_b, mut custom, mut chip)
+        return
+    }
+    let step = 0u32
+    while step < f.dma_turbo && f.dma_on {
+        f.tick(454u32, cia_b_prb, mut cia_a, mut cia_b, mut custom, mut chip)
+        step = step + 1u32
+    }
 }

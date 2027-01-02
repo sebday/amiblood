@@ -63,6 +63,16 @@ pub fn Custom.mix_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
         c.mix_buf = Vec.filled<i16>(882u64 * 2u64, 0i16)
     }
     c.mix_acc = c.mix_acc + 882u32
+    let any_dma = (c.dmacon & DMA_MASTER) != 0u16 && (c.dmacon & 0x000Fu16) != 0u16
+    if !any_dma && c.lp_l == 0i32 && c.lp_r == 0i32 {
+        while c.mix_acc >= PAL_LINES && c.mix_sample < 882u64 {
+            c.mix_acc = c.mix_acc - PAL_LINES
+            c.mix_buf[c.mix_sample * 2u64] = 0i16
+            c.mix_buf[c.mix_sample * 2u64 + 1u64] = 0i16
+            c.mix_sample = c.mix_sample + 1u64
+        }
+        return
+    }
     while c.mix_acc >= PAL_LINES && c.mix_sample < 882u64 {
         c.mix_acc = c.mix_acc - PAL_LINES
         let left = 0i32

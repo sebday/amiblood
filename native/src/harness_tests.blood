@@ -572,7 +572,7 @@ test "State of the Art boots and renders on Bloodstart" {
             let bytes = std.sys.Fs.read("disks/state-of-the-art.adf")?
             assert m.insert_adf(0u64, move bytes, false)
             m.reset()
-            m.run_frames(1500u64)
+            m.run_frames(1550u64)
             assert m.cpu.linef_count == 0u64
             assert m.bus.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 10.0

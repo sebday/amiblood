@@ -618,6 +618,7 @@ pub fn dos_loadseg_path(mut bus: Bus, path: str) -> u32 {
     if !hit.0 || hit.3 { return 0u32 }
     let bytes = dos_read_object(mut bus, hit.1, hit.2)
     if bytes.len() < 4u64 { return 0u32 }
+    bus.bk.dos_io_frames = 8u32
     if bytes[0u64] != 0u8 || bytes[1u64] != 0u8 || bytes[2u64] != 3u8 || bytes[3u64] != 0xF3u8 { return 0u32 }
     dos_loadseg_bytes(mut bus, bytes.view_of())
 }
@@ -627,6 +628,7 @@ priv fn dos_try_load(mut bus: Bus, path: str) -> u32 {
     if !hit.0 || hit.3 { return 0u32 }
     let bytes = dos_read_object(mut bus, hit.1, hit.2)
     if bytes.len() < 4u64 { return 0u32 }
+    bus.bk.dos_io_frames = 8u32
     if bytes[0u64] != 0u8 || bytes[1u64] != 0u8 || bytes[2u64] != 3u8 || bytes[3u64] != 0xF3u8 { return 0u32 }
     let seg = dos_loadseg_bytes(mut bus, bytes.view_of())
     if seg != 0u32 {
@@ -1468,6 +1470,9 @@ pub fn dos_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
                 i += 1u32
             }
             dos_ws_w32(mut bus, base + 16u32, pos + n)
+            if n > 0u32 {
+                bus.bk.dos_io_frames = 8u32
+            }
             cpu.d[0u64] = n
             16u32
         },
@@ -1869,7 +1874,10 @@ pub fn dos_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             let name = dos_cstr(mut bus, cpu.d[1u64])
             let seg = dos_launch_name(mut bus, name)
             if seg == 0u32 { dos_set_ioerr(mut bus, ERROR_OBJECT_NOT_FOUND) }
-            else { dos_set_ioerr(mut bus, 0u32) }
+            else {
+                bus.bk.dos_io_frames = 8u32
+                dos_set_ioerr(mut bus, 0u32)
+            }
             cpu.d[0u64] = seg
             24u32
         },

@@ -786,6 +786,7 @@ pub struct BloodstartState {
     pub input_saved_a1: u32
     pub input_saved_a5: u32
     pub input_saved_a6: u32
+    pub dos_io_frames: u32
 }
 
 pub fn BloodstartState.new() -> BloodstartState {
@@ -908,6 +909,7 @@ pub fn BloodstartState.new() -> BloodstartState {
         input_saved_a1: 0u32,
         input_saved_a5: 0u32,
         input_saved_a6: 0u32,
+        dos_io_frames: 0u32,
     }
 }
 
