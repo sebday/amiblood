@@ -829,11 +829,18 @@ pub fn Floppy.turbo_read(mut f: Floppy, mut custom: Custom, mut chip: Vec<u8>) {
 }
 
 // One PAL scanline of disk time (454 CPU cycles), matching Amiga.run_line.
-// Read DMA accelerates after a 2-scanline grace period so trackloaders always
-// clear INTREQ and enter their wait loop before DSKBLK fires.
+// Read DMA accelerates during silent loading after a 2-scanline grace period
+// so trackloaders clear INTREQ before DSKBLK fires. Once Paula audio is active
+// (e.g. background-streaming trackdemos like Jesus on E's), DMA runs at 1x so
+// streaming loaders never overwrite live Chip RAM ahead of the soundtrack.
 @overflow(wrap)
 pub fn Floppy.tick_line(mut f: Floppy, cia_b_prb: u8, mut cia_a: Cia, mut cia_b: Cia, mut custom: Custom, mut chip: Vec<u8>) {
-    if !f.dma_on || f.dma_write || f.dma_turbo <= 1u32 {
+    let audio_playing = (custom.dmacon & DMA_MASTER) != 0u16
+        && (((custom.dmacon & 0x0001u16) != 0u16 && custom.audvol[0u64] > 0u16)
+            || ((custom.dmacon & 0x0002u16) != 0u16 && custom.audvol[1u64] > 0u16)
+            || ((custom.dmacon & 0x0004u16) != 0u16 && custom.audvol[2u64] > 0u16)
+            || ((custom.dmacon & 0x0008u16) != 0u16 && custom.audvol[3u64] > 0u16))
+    if !f.dma_on || f.dma_write || f.dma_turbo <= 1u32 || audio_playing {
         f.tick(454u32, cia_b_prb, mut cia_a, mut cia_b, mut custom, mut chip)
         return
     }

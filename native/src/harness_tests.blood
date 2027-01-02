@@ -585,9 +585,17 @@ test "Jesus on Es boots, accepts fire, and continues from disk 2" {
         if std.sys.Fs.exists("disks/jesus-on-es.adf")? && std.sys.Fs.exists("disks/jesus-on-es-2.adf")? {
             let m = amiga_core.Amiga.new_bloodstart()
             let bytes = std.sys.Fs.read("disks/jesus-on-es.adf")?
+            let disk2_pre = std.sys.Fs.read("disks/jesus-on-es-2.adf")?
             assert m.insert_adf(0u64, move bytes, false)
+            assert m.insert_adf(1u64, move disk2_pre, false)
             m.reset()
-            m.run_frames(1000u64)
+            m.run_frames(700u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            // "LSD PRE" intro letters on black background (no Part 2 static corrupting plane 5).
+            let intro_pct = harness_non_black_pct(m.bus.custom.fb.view_of())
+            assert intro_pct > 10.0 && intro_pct < 45.0
+            m.run_frames(300u64)
             assert m.cpu.linef_count == 0u64
             assert m.bus.bk.unimpl_seen == 0u32
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 10.0

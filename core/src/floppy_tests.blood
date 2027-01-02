@@ -296,3 +296,28 @@ test "tick_line accelerates read DMA after grace delay without synchronous compl
     assert (custom.intreq & INT_DSKBLK) != 0u16
     assert lines < 600u32
 }
+
+test "tick_line stays at 1x speed when Paula audio is actively playing" {
+    let floppy = Floppy.new()
+    assert floppy.insert_adf(0u64, pattern_adf())
+    let cia_a = Cia.new(true)
+    let cia_b = Cia.new(false)
+    let custom = Custom.new()
+    let chip = Vec.filled<u8>(16384u64, 0u8)
+    floppy.prb_write(0xFFu8)
+    floppy.prb_write(select_df0(0x7Fu8))
+    custom.dmacon = DMA_MASTER | DMA_DISK | 0x0001u16
+    custom.audvol[0u64] = 32u16
+    custom.adkcon = ADK_WORDSYNC
+    custom.dsksync = 0x4489u16
+    custom.dskpt = 0u32
+    floppy.write_dsklen(0x8000u16 | 5632u16, mut custom)
+    floppy.write_dsklen(0x8000u16 | 5632u16, mut custom)
+    let lines = 0u32
+    while floppy.dma_on && lines < 600u32 {
+        floppy.tick_line(floppy.prb, mut cia_a, mut cia_b, mut custom, mut chip)
+        lines = lines + 1u32
+    }
+    // With active audio, DMA must stay at 1x and NOT finish in < 600 scanlines.
+    assert floppy.dma_on
+}
