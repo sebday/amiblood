@@ -74,7 +74,7 @@ pub const PAL_ECLOCK_HZ: u32 = 709379u32
 pub const PAL_ECLOCK_PER_VBLANK: u32 = 14188u32
 pub const MICROS_PER_SEC: u32 = 1000000u32
 @overflow(wrap)
-pub fn devices_open(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn devices_open(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let name = read_cstr(mut bus, cpu.a[0u64])
     let ioreq = cpu.a[1u64]
     let unit = cpu.d[0u64]
@@ -139,12 +139,12 @@ pub fn devices_open(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-priv fn td_unit_index(mut bus: amiga_hw.Bus, req: u32) -> u64 {
+priv fn td_unit_index(mut bus: bloodhard.Bus, req: u32) -> u64 {
     bus.read32(req + IO_UNIT).to_u64() & 3u64
 }
 
 @overflow(wrap)
-pub fn td_changenum_of(mut bus: amiga_hw.Bus, mut bk: BloodstartState, unit: u64) -> u32 {
+pub fn td_changenum_of(mut bus: bloodhard.Bus, mut bk: BloodstartState, unit: u64) -> u32 {
     if unit < bk.td_changenum.len() {
         let n = bk.td_changenum[unit]
         if n != 0u32 { return n }
@@ -162,14 +162,14 @@ priv fn td_raw_track(off: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn td_fail(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, req: u32, err: u8) {
+priv fn td_fail(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, req: u32, err: u8) {
     bus.write8(req + IO_ERROR, err)
     cpu.d[0u64] = err.to_u32()
     bus.write32(req + IO_ACTUAL, 0u32)
 }
 
 @overflow(wrap)
-priv fn td_reply(mut bus: amiga_hw.Bus, req: u32) {
+priv fn td_reply(mut bus: bloodhard.Bus, req: u32) {
     if req == 0u32 { return }
     let reply = bus.read32(req + MN_REPLYPORT)
     if reply != 0u32 {
@@ -190,7 +190,7 @@ priv fn td_reply(mut bus: amiga_hw.Bus, req: u32) {
 }
 
 @overflow(wrap)
-priv fn td_finish(mut bus: amiga_hw.Bus, req: u32) {
+priv fn td_finish(mut bus: bloodhard.Bus, req: u32) {
     let flags = bus.read8(req + IO_FLAGS)
     if (flags & IOF_QUICK) != 0u8 {
         bus.write8(req + LN_TYPE, NT_REPLYMSG)
@@ -200,7 +200,7 @@ priv fn td_finish(mut bus: amiga_hw.Bus, req: u32) {
 }
 
 @overflow(wrap)
-priv fn td_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32) {
+priv fn td_execute(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32) {
     let unit = td_unit_index(mut bus, req)
     let cmd = bus.read16(req + IO_COMMAND)
     let ext = (cmd & TDF_EXTCOM) != 0u16
@@ -231,7 +231,7 @@ priv fn td_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
         let copied = td_copy_out(mut bus, src.view_of(), off, dst, len, true)
         bus.write32(req + IO_ACTUAL, copied)
         bus.floppy.drive[unit].motor = true
-        bus.custom.dmacon = bus.custom.dmacon | amiga_hw.DMA_MASTER | amiga_hw.DMA_DISK
+        bus.custom.dmacon = bus.custom.dmacon | bloodhard.DMA_MASTER | bloodhard.DMA_DISK
     } else if base == TD_RAWREAD {
         if !bus.floppy.drive[unit].inserted {
             td_fail(mut cpu, mut bus, req, TDERR_DiskChanged)
@@ -244,10 +244,10 @@ priv fn td_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
         let head = track & 1u32
         bus.floppy.drive[unit].cyl = if cyl > 79u32 { 79u32 } else { cyl }
         bus.floppy.drive[unit].motor = true
-        let mfm = amiga_hw.mfm_encode_track(bus.floppy.drive[unit].data.view_of(), bus.floppy.drive[unit].cyl, head)
+        let mfm = bloodhard.mfm_encode_track(bus.floppy.drive[unit].data.view_of(), bus.floppy.drive[unit].cyl, head)
         let copied = td_copy_out(mut bus, mfm.view_of(), 0u32, dst, len, true)
         bus.write32(req + IO_ACTUAL, copied)
-        bus.custom.dmacon = bus.custom.dmacon | amiga_hw.DMA_MASTER | amiga_hw.DMA_DISK
+        bus.custom.dmacon = bus.custom.dmacon | bloodhard.DMA_MASTER | bloodhard.DMA_DISK
     } else if base == CMD_WRITE || base == TD_FORMAT || base == TD_RAWWRITE {
         if !bus.floppy.drive[unit].inserted {
             td_fail(mut cpu, mut bus, req, TDERR_DiskChanged)
@@ -296,7 +296,7 @@ priv fn td_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
 }
 
 @overflow(wrap)
-priv fn stub_device_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, req: u32) {
+priv fn stub_device_execute(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, req: u32) {
     // console.device and serial.device complete immediately. Writes consume the
     // requested length; reads return no bytes so a caller does not block.
     let cmd = bus.read16(req + IO_COMMAND)
@@ -314,7 +314,7 @@ priv fn stub_device_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, req: u
 // A NULL keyMap selects the built-in US default map. The result is the number
 // of bytes written, or -1 when the next character would overflow the buffer.
 @overflow(wrap)
-priv fn console_rawkeyconvert(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+priv fn console_rawkeyconvert(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let buf = cpu.a[1u64]
     let len = cpu.d[1u64]
     let written = 0u32
@@ -343,7 +343,7 @@ priv fn console_rawkeyconvert(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u
 }
 
 @overflow(wrap)
-pub fn devices_doio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn devices_doio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let req = cpu.a[1u64]
     let device = bus.read32(req + IO_DEVICE)
     if device == 0u32 {
@@ -372,19 +372,19 @@ pub fn devices_doio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloods
 }
 
 @overflow(wrap)
-pub fn td_beginio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn td_beginio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     devices_doio(mut cpu, mut bus, mut bk)
     16u32
 }
 
 @overflow(wrap)
-pub fn td_abortio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn td_abortio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     cpu.d[0u64] = 0u32
     8u32
 }
 
 @overflow(wrap)
-priv fn td_copy_out(mut bus: amiga_hw.Bus, src: [u8], off: u32, dst: u32, len: u32, inserted: bool) -> u32 {
+priv fn td_copy_out(mut bus: bloodhard.Bus, src: [u8], off: u32, dst: u32, len: u32, inserted: bool) -> u32 {
     let copied = 0u32
     if !inserted || dst == 0u32 { return 0u32 }
     while copied < len && (off + copied).to_u64() < src.len() {
@@ -394,7 +394,7 @@ priv fn td_copy_out(mut bus: amiga_hw.Bus, src: [u8], off: u32, dst: u32, len: u
     copied
 }
 
-priv fn td_getgeometry(mut bus: amiga_hw.Bus, req: u32) {
+priv fn td_getgeometry(mut bus: bloodhard.Bus, req: u32) {
     let dst = bus.read32(req + IO_DATA)
     if dst == 0u32 { return }
     bus.write32(dst + 0u32, 512u32)
@@ -411,35 +411,35 @@ priv fn td_getgeometry(mut bus: amiga_hw.Bus, req: u32) {
 }
 
 @overflow(wrap)
-priv fn timer_unit_num(mut bus: amiga_hw.Bus, req: u32) -> u32 {
+priv fn timer_unit_num(mut bus: bloodhard.Bus, req: u32) -> u32 {
     // OpenDevice stores the unit number in the io_Unit pointer field.
     bus.read32(req + IO_UNIT) & 0xFFu32
 }
 
 @overflow(wrap)
-priv fn timer_write_timeval(mut bus: amiga_hw.Bus, dest: u32, secs: u32, micro: u32) {
+priv fn timer_write_timeval(mut bus: bloodhard.Bus, dest: u32, secs: u32, micro: u32) {
     if dest == 0u32 { return }
     bus.write32(dest + TV_SECS, secs)
     bus.write32(dest + TV_MICRO, micro)
 }
 
 @overflow(wrap)
-priv fn timer_sys_secs(bus: amiga_hw.Bus, bk: BloodstartState) -> u32 {
+priv fn timer_sys_secs(bus: bloodhard.Bus, bk: BloodstartState) -> u32 {
     bk.vblank_count / PAL_VBLANK_HZ
 }
 
 @overflow(wrap)
-priv fn timer_sys_micro(bus: amiga_hw.Bus, bk: BloodstartState) -> u32 {
+priv fn timer_sys_micro(bus: bloodhard.Bus, bk: BloodstartState) -> u32 {
     (bk.vblank_count % PAL_VBLANK_HZ) * PAL_FRAME_MICRO
 }
 
 @overflow(wrap)
-priv fn timer_get_systime(mut bus: amiga_hw.Bus, mut bk: BloodstartState, dest: u32) {
+priv fn timer_get_systime(mut bus: bloodhard.Bus, mut bk: BloodstartState, dest: u32) {
     timer_write_timeval(mut bus, dest, timer_sys_secs(bus, bk), timer_sys_micro(bus, bk))
 }
 
 @overflow(wrap)
-priv fn timer_add_time(mut bus: amiga_hw.Bus, dest: u32, src: u32) {
+priv fn timer_add_time(mut bus: bloodhard.Bus, dest: u32, src: u32) {
     if dest == 0u32 || src == 0u32 { return }
     let secs = bus.read32(dest + TV_SECS) + bus.read32(src + TV_SECS)
     let micro = bus.read32(dest + TV_MICRO) + bus.read32(src + TV_MICRO)
@@ -448,7 +448,7 @@ priv fn timer_add_time(mut bus: amiga_hw.Bus, dest: u32, src: u32) {
 }
 
 @overflow(wrap)
-priv fn timer_sub_time(mut bus: amiga_hw.Bus, dest: u32, src: u32) {
+priv fn timer_sub_time(mut bus: bloodhard.Bus, dest: u32, src: u32) {
     if dest == 0u32 || src == 0u32 { return }
     let src_secs = bus.read32(src + TV_SECS)
     let src_micro = bus.read32(src + TV_MICRO)
@@ -464,7 +464,7 @@ priv fn timer_sub_time(mut bus: amiga_hw.Bus, dest: u32, src: u32) {
 }
 
 @overflow(wrap)
-priv fn timer_cmp_time(mut bus: amiga_hw.Bus, dest: u32, src: u32) -> u32 {
+priv fn timer_cmp_time(mut bus: bloodhard.Bus, dest: u32, src: u32) -> u32 {
     // Public CmpTime: -1 if dest is later, 0 if equal, 1 if src is later.
     if dest == 0u32 || src == 0u32 { return 0u32 }
     let dest_secs = bus.read32(dest + TV_SECS)
@@ -479,7 +479,7 @@ priv fn timer_cmp_time(mut bus: amiga_hw.Bus, dest: u32, src: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn timer_read_eclock(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn timer_read_eclock(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     let dest = cpu.a[0u64]
     if dest != 0u32 {
         bus.write32(dest + TV_SECS, 0u32)
@@ -510,7 +510,7 @@ priv fn timer_frames_from_eclock(hi: u32, lo: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn timer_now_vblanks(bus: amiga_hw.Bus, bk: BloodstartState) -> u32 {
+priv fn timer_now_vblanks(bus: bloodhard.Bus, bk: BloodstartState) -> u32 {
     bk.vblank_count
 }
 
@@ -520,7 +520,7 @@ priv fn timer_target_vblanks(secs: u32, micro: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn timer_delay_frames(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32) -> u32 {
+priv fn timer_delay_frames(mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32) -> u32 {
     let unit = timer_unit_num(mut bus, req)
     let secs = bus.read32(req + TR_TIME + TV_SECS)
     let micro = bus.read32(req + TR_TIME + TV_MICRO)
@@ -549,7 +549,7 @@ priv fn timer_delay_frames(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: 
 }
 
 @overflow(wrap)
-priv fn timer_addtail(mut bus: amiga_hw.Bus, list: u32, node: u32) {
+priv fn timer_addtail(mut bus: bloodhard.Bus, list: u32, node: u32) {
     if list == 0u32 || node == 0u32 { return }
     let pred = bus.read32(list + LH_TAILPRED)
     if pred == 0u32 { return }
@@ -560,7 +560,7 @@ priv fn timer_addtail(mut bus: amiga_hw.Bus, list: u32, node: u32) {
 }
 
 @overflow(wrap)
-priv fn timer_reply(mut bus: amiga_hw.Bus, req: u32) {
+priv fn timer_reply(mut bus: bloodhard.Bus, req: u32) {
     if req == 0u32 { return }
     let reply = bus.read32(req + MN_REPLYPORT)
     if reply != 0u32 {
@@ -581,14 +581,14 @@ priv fn timer_reply(mut bus: amiga_hw.Bus, req: u32) {
 }
 
 @overflow(wrap)
-priv fn timer_clear_pending_flag(mut bus: amiga_hw.Bus, req: u32) {
+priv fn timer_clear_pending_flag(mut bus: bloodhard.Bus, req: u32) {
     if req == 0u32 { return }
     let flags = bus.read8(req + IO_FLAGS)
     bus.write8(req + IO_FLAGS, flags & (TIMER_PENDING ^ 0xFFu8))
 }
 
 @overflow(wrap)
-priv fn timer_drop_pending_at(mut bus: amiga_hw.Bus, mut bk: BloodstartState, idx: u64) {
+priv fn timer_drop_pending_at(mut bus: bloodhard.Bus, mut bk: BloodstartState, idx: u64) {
     if idx < bk.timer_pending.len() {
         try {
             let _gone = bk.timer_pending.remove(idx)?
@@ -599,7 +599,7 @@ priv fn timer_drop_pending_at(mut bus: amiga_hw.Bus, mut bk: BloodstartState, id
 }
 
 @overflow(wrap)
-priv fn timer_unqueue(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32) -> bool {
+priv fn timer_unqueue(mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32) -> bool {
     let i = 0u64
     while i + 1u64 < bk.timer_pending.len() {
         if bk.timer_pending[i] == req {
@@ -613,7 +613,7 @@ priv fn timer_unqueue(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32) 
 }
 
 @overflow(wrap)
-priv fn timer_complete(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32, reply: bool) {
+priv fn timer_complete(mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32, reply: bool) {
     if req == 0u32 { return }
     bus.write8(req + IO_ERROR, 0u8)
     timer_clear_pending_flag(mut bus, req)
@@ -624,7 +624,7 @@ priv fn timer_complete(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32,
 }
 
 @overflow(wrap)
-priv fn timer_queue(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32, frames: u32) {
+priv fn timer_queue(mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32, frames: u32) {
     let flags = bus.read8(req + IO_FLAGS)
     bus.write8(req + IO_FLAGS, (flags | TIMER_PENDING) & (IOF_QUICK ^ 0xFFu8))
     bus.write8(req + IO_ERROR, 0u8)
@@ -634,14 +634,14 @@ priv fn timer_queue(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32, fr
 }
 
 @overflow(wrap)
-priv fn timer_finish_now(mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32) {
+priv fn timer_finish_now(mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32) {
     let flags = bus.read8(req + IO_FLAGS)
     let quick = (flags & IOF_QUICK) != 0u8
     timer_complete(mut bus, mut bk, req, !quick)
 }
 
 @overflow(wrap)
-pub fn devices_timer_vblank(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn devices_timer_vblank(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     let i = 0u64
     while i + 1u64 < bk.timer_pending.len() {
         let req = bk.timer_pending[i]
@@ -660,7 +660,7 @@ pub fn devices_timer_vblank(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-priv fn timer_beginio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn timer_beginio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let req = cpu.a[1u64]
     if req == 0u32 {
         cpu.d[0u64] = 0u32
@@ -699,7 +699,7 @@ priv fn timer_beginio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 }
 
 @overflow(wrap)
-pub fn timer_abortio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn timer_abortio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let req = cpu.a[1u64]
     if req != 0u32 {
         let _ = timer_unqueue(mut bus, mut bk, req)
@@ -711,7 +711,7 @@ pub fn timer_abortio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blood
 }
 
 @overflow(wrap)
-pub fn devices_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn devices_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     match trap_id {
         TRAP_TD_BEGINIO => { td_beginio(mut cpu, mut bus, mut bk) },
         TRAP_TD_ABORTIO => { td_abortio(mut cpu, mut bus) },

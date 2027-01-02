@@ -1,4 +1,4 @@
-namespace amigabos
+namespace bloodos
 
 // Authentic Amiga Workbench 3.1 Intuition Desktop, Backdrop Window, Window Manager,
 // Strict RMB Menu Bar, MultiView Reader, AmigaShell, and Prefs (640x256 PAL HiRes).
@@ -25,7 +25,7 @@ pub const ROM_KICK31: u8 = 1u8
 pub const MODE_ENHANCED: u8 = 0u8 // Bloodbench+ (MagicWB/Dark, titlebar dblclick max, shell history)
 pub const MODE_CLASSIC: u8 = 1u8  // Purist 1993 Workbench 3.1 behavior & 4-color palette
 
-// Typed host actions emitted by amigabos
+// Typed host actions emitted by bloodos
 pub enum OsAction {
     None
     OpenShed
@@ -3516,7 +3516,7 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
     }
 }
 
-test "amigabos boots, renders 800x300 Enhanced WB, runs shell commands, and handles RMB menu" {
+test "bloodos boots, renders 800x300 Enhanced WB, runs shell commands, and handles RMB menu" {
     let os = AmigaBos.new()
     assert !os.booted
     os.render()
@@ -3559,7 +3559,7 @@ test "amigabos boots, renders 800x300 Enhanced WB, runs shell commands, and hand
     assert os.fb[0u64] == 0xFF1E2128u32
 }
 
-test "amigabos removes Boing icon and maximizes/restores on titlebar double-click" {
+test "bloodos removes Boing icon and maximizes/restores on titlebar double-click" {
     let os = AmigaBos.new()
     os.skip_boot()
     for i in 0u64..os.icons.len() {
@@ -3591,7 +3591,7 @@ test "amigabos removes Boing icon and maximizes/restores on titlebar double-clic
     assert os.windows[ti3].w == orig_w
 }
 
-test "amigabos safely renders UTF-8 post titles and bodies without char-boundary traps" {
+test "bloodos safely renders UTF-8 post titles and bodies without char-boundary traps" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.vfs.add_post("UniFi CCTV — potential wiring and system", "/cctv/", "Wiring — £50 → “done” 😉\n┌───┐\n")
@@ -3601,7 +3601,7 @@ test "amigabos safely renders UTF-8 post titles and bodies without char-boundary
     assert os.windows.len() == 2u64
 }
 
-test "amigabos Light MagicWB and Dark palettes keep paper, topbar, and title contrast" {
+test "bloodos Light MagicWB and Dark palettes keep paper, topbar, and title contrast" {
     let light = make_palette(PAL_LIGHT)
     assert light.bg == 0xFF959595u32
     assert light.ink == 0xFF000000u32
@@ -3665,7 +3665,7 @@ fn shell_lines_contain(os: AmigaBos, needle: str) -> bool {
     false
 }
 
-test "amigabos live resize drag reflows MultiView wrap and clamps minimum size" {
+test "bloodos live resize drag reflows MultiView wrap and clamps minimum size" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.open_text("ReadMe", "", default_readme_text())
@@ -3693,7 +3693,7 @@ test "amigabos live resize drag reflows MultiView wrap and clamps minimum size" 
     assert os.windows[ti3].h == WIN_MIN_H
 }
 
-test "amigabos scrollbar arrows and thumb drag move MultiView and drawer views" {
+test "bloodos scrollbar arrows and thumb drag move MultiView and drawer views" {
     let os = AmigaBos.new()
     os.skip_boot()
     let body = std.bytes.Bytes.new()
@@ -3738,7 +3738,7 @@ test "amigabos scrollbar arrows and thumb drag move MultiView and drawer views" 
     assert os.windows[os.windows.len() - 1u64].kind == WIN_TEXT
 }
 
-test "amigabos shell history, clear, info, list, avail, copy, and date" {
+test "bloodos shell history, clear, info, list, avail, copy, and date" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.open_shell(86i32, 84i32)
@@ -3791,7 +3791,7 @@ test "amigabos shell history, clear, info, list, avail, copy, and date" {
     assert os.windows[os.windows.len() - 1u64].lines.len() == 0u64
 }
 
-test "amigabos active titlebar stripes and drawer resize reflow columns" {
+test "bloodos active titlebar stripes and drawer resize reflow columns" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.open_prefs()
@@ -3823,7 +3823,7 @@ test "amigabos active titlebar stripes and drawer resize reflow columns" {
     os.render()
 }
 
-test "amigabos Classic 3.1 mode keeps palette independent and disables enhanced shortcuts" {
+test "bloodos Classic 3.1 mode keeps palette independent and disables enhanced shortcuts" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.palette_id = PAL_DARK
@@ -3870,7 +3870,7 @@ test "amigabos Classic 3.1 mode keeps palette independent and disables enhanced 
     assert os.fb[20u64 * os.fb_w + 4i32.to_u64()] == make_palette(PAL_LIGHT).bg
 }
 
-test "amigabos mouse wheel scrolls MultiView, hovered windows, and drawers in Enhanced mode" {
+test "bloodos mouse wheel scrolls MultiView, hovered windows, and drawers in Enhanced mode" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.open_prefs()
@@ -3933,7 +3933,7 @@ test "amigabos mouse wheel scrolls MultiView, hovered windows, and drawers in En
     assert os.windows[di].scroll == 0i32
 }
 
-test "amigabos desktop marquee selects multiple icons and drags them together" {
+test "bloodos desktop marquee selects multiple icons and drags them together" {
     let os = AmigaBos.new()
     os.skip_boot()
     assert os.icons.len() >= 2u64
@@ -3961,7 +3961,7 @@ test "amigabos desktop marquee selects multiple icons and drags them together" {
     assert os.icons[1u64].y == y1 + 10i32
 }
 
-test "amigabos clicking empty desktop clears icon selection" {
+test "bloodos clicking empty desktop clears icon selection" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.icons[0u64].selected = true
@@ -3972,7 +3972,7 @@ test "amigabos clicking empty desktop clears icon selection" {
     assert !os.icons[1u64].selected
 }
 
-test "amigabos Window menu Select Contents, Clean Up, View By Name, and New Drawer" {
+test "bloodos Window menu Select Contents, Clean Up, View By Name, and New Drawer" {
     let os = AmigaBos.new()
     os.skip_boot()
 
@@ -4008,7 +4008,7 @@ test "amigabos Window menu Select Contents, Clean Up, View By Name, and New Draw
     assert menu_item_label(1i32, 3i32, os) == "Update"
 }
 
-test "amigabos Icons Information opens WIN_INFO_REQ and Copy duplicates into RAM" {
+test "bloodos Icons Information opens WIN_INFO_REQ and Copy duplicates into RAM" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.icons[1u64].selected = true
@@ -4027,7 +4027,7 @@ test "amigabos Icons Information opens WIN_INFO_REQ and Copy duplicates into RAM
     assert os.vfs.find("RAM:", "Copy_of_ReadMe") is .Some(_)
 }
 
-test "amigabos Workbench Last Message recalls the last status text" {
+test "bloodos Workbench Last Message recalls the last status text" {
     let os = AmigaBos.new()
     os.skip_boot()
     assert menu_item_count(0i32, os) == 4i32
@@ -4120,7 +4120,7 @@ fn actions_have_load(acts: [OsAction], path: str) -> bool {
     false
 }
 
-test "amigabos desktop icons launch freeware ADFs including Deluxe Galaga" {
+test "bloodos desktop icons launch freeware ADFs including Deluxe Galaga" {
     let os = AmigaBos.new()
     os.skip_boot()
     seed_freeware_desktop(mut os)
@@ -4144,7 +4144,7 @@ test "amigabos desktop icons launch freeware ADFs including Deluxe Galaga" {
     assert actions_have_boot(acts.view_of(), 7u8)
 }
 
-test "amigabos screen depth gadget flips a live A1200 and Stop A1200 halts it" {
+test "bloodos screen depth gadget flips a live A1200 and Stop A1200 halts it" {
     let os = AmigaBos.new()
     os.skip_boot()
     let gx = os.fb_w.to_i32() - 12i32
@@ -4169,7 +4169,7 @@ test "amigabos screen depth gadget flips a live A1200 and Stop A1200 halts it" {
     os.render()
 }
 
-test "amigabos keeps background A1200 live with audio after flipping back" {
+test "bloodos keeps background A1200 live with audio after flipping back" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.set_a1200_view(true, true, "OctaMED", true)
@@ -4185,7 +4185,7 @@ test "amigabos keeps background A1200 live with audio after flipping back" {
     assert !os.a1200_audio
 }
 
-test "amigabos WIN_68K windows blit client pixels and route close plus mouse" {
+test "bloodos WIN_68K windows blit client pixels and route close plus mouse" {
     let os = AmigaBos.new()
     os.skip_boot()
     let px = Vec.filled<u32>(4u64, 0xFF112233u32)
@@ -4215,7 +4215,7 @@ test "amigabos WIN_68K windows blit client pixels and route close plus mouse" {
     assert os.windows.len() == 0u64
 }
 
-test "amigabos shell lists types and runs mounted DF0 files" {
+test "bloodos shell lists types and runs mounted DF0 files" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.vfs.add_df0_file("Startup-Sequence", false, "GALAGA\n")
@@ -4240,7 +4240,7 @@ test "amigabos shell lists types and runs mounted DF0 files" {
     assert shell_lines_contain(os, "DF0 [Mounted]")
 }
 
-test "amigabos Enhanced mode switches cleanly between 16:9 widescreen, 4:3 RTG, and Classic 640x256" {
+test "bloodos Enhanced mode switches cleanly between 16:9 widescreen, 4:3 RTG, and Classic 640x256" {
     let os = AmigaBos.new()
     os.skip_boot()
     assert os.fb_w == OS_ENH_W && os.fb_h == OS_ENH_H
@@ -4281,7 +4281,7 @@ test "amigabos Enhanced mode switches cleanly between 16:9 widescreen, 4:3 RTG, 
     os.render()
 }
 
-test "amigabos WIN_A1200 renders 1:1 native 640x256, routes RMB, flips on zoom, and stops on close" {
+test "bloodos WIN_A1200 renders 1:1 native 640x256, routes RMB, flips on zoom, and stops on close" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.open_a1200_window("DeluxePaint")
@@ -4343,7 +4343,7 @@ test "amigabos WIN_A1200 renders 1:1 native 640x256, routes RMB, flips on zoom, 
     assert saw_stop
 }
 
-test "amigabos DF0 nested folders open cleanly as sub-drawers, walk parents, work in shell, and clear recursively" {
+test "bloodos DF0 nested folders open cleanly as sub-drawers, walk parents, work in shell, and clear recursively" {
     let os = AmigaBos.new()
     os.skip_boot()
     os.vfs.add_df0_file("OctaMED", true, "")

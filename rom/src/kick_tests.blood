@@ -123,19 +123,19 @@ test "Bloodstart exec Disable Enable Forbid and Permit use the public LVO order"
     assert m.bus.read32(BK_EXEC_BASE - 126u32 + 2u32) == trap_stub_addr(TRAP_EXEC_ENABLE)
     assert m.bus.read32(BK_EXEC_BASE - 132u32 + 2u32) == trap_stub_addr(TRAP_EXEC_FORBID)
     assert m.bus.read32(BK_EXEC_BASE - 138u32 + 2u32) == trap_stub_addr(TRAP_EXEC_PERMIT)
-    let master = m.bus.custom.intena & amiga_hw.INT_MASTER
+    let master = m.bus.custom.intena & bloodhard.INT_MASTER
     assert master != 0u16
     let _ = exec_trap(TRAP_EXEC_FORBID, mut m.cpu, mut m.bus, mut m.bk)
     assert m.bk.disable_cnt == 0i32
-    assert (m.bus.custom.intena & amiga_hw.INT_MASTER) != 0u16
+    assert (m.bus.custom.intena & bloodhard.INT_MASTER) != 0u16
     let _ = exec_trap(TRAP_EXEC_PERMIT, mut m.cpu, mut m.bus, mut m.bk)
     assert m.bk.disable_cnt == 0i32
     let _ = exec_trap(TRAP_EXEC_DISABLE, mut m.cpu, mut m.bus, mut m.bk)
     assert m.bk.disable_cnt == 1i32
-    assert (m.bus.custom.intena & amiga_hw.INT_MASTER) == 0u16
+    assert (m.bus.custom.intena & bloodhard.INT_MASTER) == 0u16
     let _ = exec_trap(TRAP_EXEC_ENABLE, mut m.cpu, mut m.bus, mut m.bk)
     assert m.bk.disable_cnt == 0i32
-    assert (m.bus.custom.intena & amiga_hw.INT_MASTER) != 0u16
+    assert (m.bus.custom.intena & bloodhard.INT_MASTER) != 0u16
 }
 
 test "Bloodstart VBlank AddIntServer runs a 68020 callback" {
@@ -455,11 +455,11 @@ test "Bloodstart LoadSeg runs a tiny hunk" {
 
 test "Bloodstart DOS boot LoadSegs a Startup-Sequence command" {
     let seq = std.bytes.of_str("Hello\n")
-    let files: [amiga_hw.OfsFile; 2] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Hello", data: kick_hunk_hello() }
+    let files: [bloodhard.OfsFile; 2] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Hello", data: kick_hunk_hello() }
     ]
-    let adf = amiga_hw.ofs_adf("BootTest", files)
+    let adf = bloodhard.ofs_adf("BootTest", files)
     kick_put_boot(mut adf)
     let m = Amiga.new_bloodstart()
     assert m.insert_adf(0u64, move adf, true)
@@ -493,7 +493,7 @@ test "Bloodstart utility FindTagItem and UMult32" {
 }
 
 priv fn kick_blank_adf() -> Vec<u8> {
-    let adf = Vec.filled<u8>(amiga_hw.ADF_SIZE, 0u8)
+    let adf = Vec.filled<u8>(bloodhard.ADF_SIZE, 0u8)
     let i = 0u64
     while i < 512u64 {
         adf[i] = ((i * 5u64) + 9u64).to_u8()
@@ -619,7 +619,7 @@ test "Bloodstart SuperState UserState and console.device OpenDevice" {
     m.cpu.sr = 0x0000u16
     m.bus.write32(0x00005FFCu32, 0x12345678u32)
     let _ = exec_superstate(mut m.cpu, mut m.bus)
-    assert (m.cpu.sr & amiga_hw.SR_S) != 0u16
+    assert (m.cpu.sr & bloodhard.SR_S) != 0u16
     assert m.cpu.d[0u64] == 0x00007F00u32
     assert m.cpu.a[7u64] == 0x00007EFCu32
     assert m.bus.read32(0x00007EFCu32) == 0x12345678u32
@@ -627,7 +627,7 @@ test "Bloodstart SuperState UserState and console.device OpenDevice" {
     let saved = m.cpu.d[0u64]
     m.cpu.d[0u64] = saved
     let _ = exec_userstate(mut m.cpu, mut m.bus)
-    assert (m.cpu.sr & amiga_hw.SR_S) == 0u16
+    assert (m.cpu.sr & bloodhard.SR_S) == 0u16
     assert m.cpu.a[7u64] == 0x00005FFCu32
     assert m.bus.read32(0x00005FFCu32) == 0x12345678u32
     assert m.cpu.ssp == 0x00007F00u32
@@ -769,12 +769,12 @@ test "Bloodstart bootblock strap leaves disk and blitter DMA enabled" {
     m.reset()
     m.run_frames(2u64)
     assert m.bk.booted_disk
-    assert (m.bus.custom.dmacon & (amiga_hw.DMA_MASTER | amiga_hw.DMA_DISK | amiga_hw.DMA_BLITTER)) == (amiga_hw.DMA_MASTER | amiga_hw.DMA_DISK | amiga_hw.DMA_BLITTER)
+    assert (m.bus.custom.dmacon & (bloodhard.DMA_MASTER | bloodhard.DMA_DISK | bloodhard.DMA_BLITTER)) == (bloodhard.DMA_MASTER | bloodhard.DMA_DISK | bloodhard.DMA_BLITTER)
 }
 
 test "Bloodstart cold boot leaves blitter DMA enabled on idle screen" {
     let m = kick_boot()
-    assert (m.bus.custom.dmacon & (amiga_hw.DMA_MASTER | amiga_hw.DMA_BLITTER)) == (amiga_hw.DMA_MASTER | amiga_hw.DMA_BLITTER)
+    assert (m.bus.custom.dmacon & (bloodhard.DMA_MASTER | bloodhard.DMA_BLITTER)) == (bloodhard.DMA_MASTER | bloodhard.DMA_BLITTER)
 }
 
 test "Bloodstart Supervisor runs A5 and RTE returns to the caller" {
@@ -816,11 +816,11 @@ test "Bloodstart Supervisor from user mode returns on the user stack" {
     m.bus.write16(0x00023200u32, 0x60FEu16)
     m.cpu.sr = 0x0000u16
     let _ = exec_supervisor(mut m.cpu, mut m.bus)
-    assert (m.cpu.sr & amiga_hw.SR_S) != 0u16
+    assert (m.cpu.sr & bloodhard.SR_S) != 0u16
     assert m.cpu.pc == user
     m.run_frames(1u64)
     assert m.bus.read32(flag) == 0x00C0FFEEu32
-    assert (m.cpu.sr & amiga_hw.SR_S) == 0u16
+    assert (m.cpu.sr & bloodhard.SR_S) == 0u16
     assert m.cpu.pc == 0x00023200u32 || m.cpu.pc == 0x00023202u32
     assert m.cpu.a[7u64] == 0x00006004u32
 }
@@ -828,7 +828,7 @@ test "Bloodstart Supervisor from user mode returns on the user stack" {
 test "Bloodstart cold boot enables CIA-A SP keyboard IRQ for Level-2 ISRs" {
     let m = kick_boot()
     assert (m.bus.cia_a.icr_mask & 0x08u8) != 0u8
-    assert (m.bus.custom.intena & amiga_hw.INT_PORTS) != 0u16
+    assert (m.bus.custom.intena & bloodhard.INT_PORTS) != 0u16
 
     // Install a bare-metal Level-2 ($68) ISR that reads CIA-A ICR ($BFED01) and
     // SDR ($BFEC01), decodes the raw keycode, writes it to `out_key`, clears

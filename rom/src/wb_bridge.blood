@@ -22,7 +22,7 @@ priv fn wb_ocs_argb(rgb: u16) -> u32 {
 }
 
 @overflow(wrap)
-priv fn wb_window_palette(mut bus: amiga_hw.Bus, win: u32) -> [u32; 4] {
+priv fn wb_window_palette(mut bus: bloodhard.Bus, win: u32) -> [u32; 4] {
     let pal: [u32; 4] = [0xFF0055AAu32, 0xFFFFFFFFu32, 0xFF000000u32, 0xFFFF8800u32]
     let scr = bus.read32(win + WD_WSCREEN)
     if scr == 0u32 { return pal }
@@ -38,7 +38,7 @@ priv fn wb_window_palette(mut bus: amiga_hw.Bus, win: u32) -> [u32; 4] {
 }
 
 @overflow(wrap)
-priv fn wb_render_window(mut bus: amiga_hw.Bus, win: u32) -> Vec<u32> {
+priv fn wb_render_window(mut bus: bloodhard.Bus, win: u32) -> Vec<u32> {
     let w = bus.read16(win + WD_WIDTH).to_i32()
     let h = bus.read16(win + WD_HEIGHT).to_i32()
     let out = Vec.new<u32>()

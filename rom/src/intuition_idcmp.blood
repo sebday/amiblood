@@ -10,7 +10,7 @@ priv fn idcmp_delta(now: u8, prev: u8) -> i32 {
 }
 
 @overflow(wrap)
-pub fn intui_init_pointer_sprite(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn intui_init_pointer_sprite(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     // 16x16 Workbench-style arrow pointer (plane0=outline/highlight, plane1=fill).
     let p0: [u16; 16] = [
         0xC000u16, 0xE000u16, 0xF000u16, 0xF800u16,
@@ -37,7 +37,7 @@ pub fn intui_init_pointer_sprite(mut bus: amiga_hw.Bus, mut bk: BloodstartState)
 }
 
 @overflow(wrap)
-pub fn intui_update_pointer_pos(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn intui_update_pointer_pos(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     let scr = bk.intui_screen
     let hires = if scr != 0u32 { bus.read16(scr + SC_WIDTH) > 400u16 } else { true }
     let hx = if hires { 128i32 + (bk.intui_mouse_x >> 1i32) } else { 128i32 + bk.intui_mouse_x }
@@ -53,7 +53,7 @@ pub fn intui_update_pointer_pos(mut bus: amiga_hw.Bus, mut bk: BloodstartState) 
 }
 
 @overflow(wrap)
-pub fn idcmp_put(mut bus: amiga_hw.Bus, mut bk: BloodstartState, win: u32, class: u32, code: u16, addr: u32) {
+pub fn idcmp_put(mut bus: bloodhard.Bus, mut bk: BloodstartState, win: u32, class: u32, code: u16, addr: u32) {
     if win == 0u32 { return }
     let flags = bus.read32(win + WD_IDCMPFLAGS)
     if (flags & class) == 0u32 { return }
@@ -94,7 +94,7 @@ pub fn idcmp_put(mut bus: amiga_hw.Bus, mut bk: BloodstartState, win: u32, class
 }
 
 @overflow(wrap)
-priv fn idcmp_find_window_at(mut bus: amiga_hw.Bus, mut bk: BloodstartState, mx: i32, my: i32) -> u32 {
+priv fn idcmp_find_window_at(mut bus: bloodhard.Bus, mut bk: BloodstartState, mx: i32, my: i32) -> u32 {
     let scr = bk.intui_screen
     if scr == 0u32 { return bk.intui_window }
     let w = bus.read32(scr + SC_FIRSTWINDOW)
@@ -119,7 +119,7 @@ priv fn idcmp_upper(ch: u8) -> u8 {
 }
 
 @overflow(wrap)
-priv fn idcmp_match_menu_key(mut bus: amiga_hw.Bus, win: u32, ch: u8) -> (bool, u16) {
+priv fn idcmp_match_menu_key(mut bus: bloodhard.Bus, win: u32, ch: u8) -> (bool, u16) {
     let target = idcmp_upper(ch)
     if target == 0u8 { return (false, 0xFFFFu16) }
     let m = bus.read32(win + WD_MENUSTRIP)
@@ -156,7 +156,7 @@ priv fn idcmp_match_menu_key(mut bus: amiga_hw.Bus, win: u32, ch: u8) -> (bool, 
 }
 
 @overflow(wrap)
-priv fn idcmp_hit_gadget(mut bus: amiga_hw.Bus, win: u32, mx: i32, my: i32) -> u32 {
+priv fn idcmp_hit_gadget(mut bus: bloodhard.Bus, win: u32, mx: i32, my: i32) -> u32 {
     let g = bus.read32(win + WD_FIRSTGADGET)
     let steps = 0u32
     while g != 0u32 && steps < 256u32 {
@@ -190,7 +190,7 @@ priv fn idcmp_hit_gadget(mut bus: amiga_hw.Bus, win: u32, mx: i32, my: i32) -> u
 }
 
 @overflow(wrap)
-priv fn idcmp_handle_gadget_click(mut bus: amiga_hw.Bus, mut bk: BloodstartState, win: u32, gad: u32, wx: i32, wy: i32) {
+priv fn idcmp_handle_gadget_click(mut bus: bloodhard.Bus, mut bk: BloodstartState, win: u32, gad: u32, wx: i32, wy: i32) {
     let rect = intui_gadget_rect(mut bus, win, gad)
     let gx = rect.0
     let gy = rect.1
@@ -333,7 +333,7 @@ pub fn keymap_raw_to_ascii(code: u8, qual: u16) -> u8 {
 }
 
 @overflow(wrap)
-pub fn intui_idcmp_vblank(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn intui_idcmp_vblank(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     let win = bk.intui_window
     let mx_now = bus.custom.mouse_x
     let my_now = bus.custom.mouse_y

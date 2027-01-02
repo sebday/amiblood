@@ -4,22 +4,22 @@ namespace bloodstart
 // WaitIO follows the RKRM loop: Wait on the reply-port signal until the
 // request is complete, Remove it from the reply port, then return io_Error.
 
-priv fn io_pending(mut bus: amiga_hw.Bus, req: u32) -> bool {
+priv fn io_pending(mut bus: bloodhard.Bus, req: u32) -> bool {
     req != 0u32 && (bus.read8(req + IO_FLAGS) & TIMER_PENDING) != 0u8
 }
 
-priv fn io_error_d0(mut bus: amiga_hw.Bus, req: u32) -> u32 {
+priv fn io_error_d0(mut bus: bloodhard.Bus, req: u32) -> u32 {
     if req == 0u32 { return 0u32 }
     let err = bus.read8(req + IO_ERROR)
     if err >= 128u8 { 0xFFFFFF00u32 | err.to_u32() } else { err.to_u32() }
 }
 
-priv fn io_reply_port(mut bus: amiga_hw.Bus, req: u32) -> u32 {
+priv fn io_reply_port(mut bus: bloodhard.Bus, req: u32) -> u32 {
     if req == 0u32 { return 0u32 }
     bus.read32(req + MN_REPLYPORT)
 }
 
-priv fn io_port_mask(mut bus: amiga_hw.Bus, req: u32) -> u32 {
+priv fn io_port_mask(mut bus: bloodhard.Bus, req: u32) -> u32 {
     let port = io_reply_port(mut bus, req)
     if port == 0u32 { return 0u32 }
     let bit = bus.read8(port + MP_SIGBIT)
@@ -27,7 +27,7 @@ priv fn io_port_mask(mut bus: amiga_hw.Bus, req: u32) -> u32 {
     1u32 << bit.to_u32()
 }
 
-priv fn io_on_reply_port(mut bus: amiga_hw.Bus, req: u32) -> bool {
+priv fn io_on_reply_port(mut bus: bloodhard.Bus, req: u32) -> bool {
     let port = io_reply_port(mut bus, req)
     if port == 0u32 || req == 0u32 { return false }
     let list = port + MP_MSGLIST
@@ -43,7 +43,7 @@ priv fn io_on_reply_port(mut bus: amiga_hw.Bus, req: u32) -> bool {
     false
 }
 
-priv fn io_remove_reply(mut bus: amiga_hw.Bus, req: u32) {
+priv fn io_remove_reply(mut bus: bloodhard.Bus, req: u32) {
     if req == 0u32 { return }
     if !io_on_reply_port(mut bus, req) { return }
     let pred = bus.read32(req + LN_PRED)
@@ -56,14 +56,14 @@ priv fn io_remove_reply(mut bus: amiga_hw.Bus, req: u32) {
     }
 }
 
-priv fn io_enable_wait_irqs(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn io_enable_wait_irqs(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.disable_cnt == 0i32 {
-        bus.custom.intena = bus.custom.intena | amiga_hw.INT_MASTER
+        bus.custom.intena = bus.custom.intena | bloodhard.INT_MASTER
         cpu.sr = cpu.sr & 0xF8FFu16
     }
 }
 
-priv fn io_arm_port_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32) {
+priv fn io_arm_port_wait(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32) {
     let mask = io_port_mask(mut bus, req)
     if mask == 0u32 {
         cpu.pc = BK_WAITIO_LOOP
@@ -80,7 +80,7 @@ priv fn io_arm_port_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
     io_enable_wait_irqs(mut cpu, mut bus, mut bk)
 }
 
-priv fn io_begin_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, req: u32) {
+priv fn io_begin_wait(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, req: u32) {
     let ret = bus.read32(cpu.a[7u64])
     bk.io_waiting = true
     bk.io_wait_req = req
@@ -89,13 +89,13 @@ priv fn io_begin_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
     io_arm_port_wait(mut cpu, mut bus, mut bk, req)
 }
 
-priv fn io_finish_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, req: u32) {
+priv fn io_finish_wait(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, req: u32) {
     io_remove_reply(mut bus, req)
     cpu.d[0u64] = io_error_d0(mut bus, req)
     cpu.a[1u64] = req
 }
 
-pub fn exec_sendio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_sendio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let req = cpu.a[1u64]
     if req != 0u32 {
         let flags = bus.read8(req + IO_FLAGS)
@@ -105,7 +105,7 @@ pub fn exec_sendio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
     devices_doio(mut cpu, mut bus, mut bk)
 }
 
-pub fn exec_doio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_doio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let req = cpu.a[1u64]
     if req != 0u32 {
         let flags = bus.read8(req + IO_FLAGS)
@@ -126,7 +126,7 @@ pub fn exec_doio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodstar
     16u32
 }
 
-pub fn exec_waitio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_waitio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let req = if bk.io_waiting && bk.io_wait_req != 0u32 {
         bk.io_wait_req
     } else {
@@ -150,7 +150,7 @@ pub fn exec_waitio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
     12u32
 }
 
-pub fn exec_waitio_poll(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_waitio_poll(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if !bk.io_waiting {
         return 8u32
     }
@@ -167,7 +167,7 @@ pub fn exec_waitio_poll(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bl
     12u32
 }
 
-pub fn exec_checkio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_checkio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let req = cpu.a[1u64]
     if io_pending(mut bus, req) {
         cpu.d[0u64] = 0u32
@@ -177,7 +177,7 @@ pub fn exec_checkio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
     8u32
 }
 
-pub fn exec_abortio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_abortio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let req = cpu.a[1u64]
     if req != 0u32 && bus.read32(req + IO_DEVICE) == BK_TIMER_DEV {
         return timer_abortio(mut cpu, mut bus, mut bk)

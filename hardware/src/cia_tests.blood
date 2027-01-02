@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 fn cia_bus() -> Bus {
     let rom = Vec.filled<u8>(16u64, 0xA5u8)

@@ -76,13 +76,13 @@ pub fn bcpl_emit_rom(mut rom: Vec<u8>) {
 }
 
 @overflow(wrap)
-priv fn bcpl_gv_addr(bus: amiga_hw.Bus, bk: BloodstartState, off: i32) -> u32 {
+priv fn bcpl_gv_addr(bus: bloodhard.Bus, bk: BloodstartState, off: i32) -> u32 {
     let gv = bk.bcpl_gv
     if off >= 0i32 { gv + off.to_u32() } else { gv - ((-off).to_u32()) }
 }
 
 @overflow(wrap)
-pub fn bcpl_ensure(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn bcpl_ensure(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.bcpl_gv != 0u32 { return }
     let bytes = BCPL_GV_NEGSZ + BCPL_GV_SLOTS * 4u32
     let raw = mem_alloc(mut bus, bytes, MEMF_PUBLIC | MEMF_CLEAR)
@@ -157,7 +157,7 @@ pub fn bcpl_ensure(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-pub fn bcpl_cli_enter(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, stack_size: u32, ret: u32) {
+pub fn bcpl_cli_enter(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, stack_size: u32, ret: u32) {
     bcpl_ensure(mut bus, mut bk)
     cpu.a[7u64] = cpu.a[7u64] - 4u32
     bus.write32(cpu.a[7u64], stack_size)
@@ -174,7 +174,7 @@ pub fn bcpl_cli_enter(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 }
 
 @overflow(wrap)
-priv fn bcpl_bstr(mut bus: amiga_hw.Bus, bptr: u32) -> str {
+priv fn bcpl_bstr(mut bus: bloodhard.Bus, bptr: u32) -> str {
     if bptr == 0u32 { return "" }
     let addr = bptr << 2u32
     let n = bus.read8(addr).to_u32()
@@ -188,7 +188,7 @@ priv fn bcpl_bstr(mut bus: amiga_hw.Bus, bptr: u32) -> str {
 }
 
 @overflow(wrap)
-priv fn bcpl_put_bstr(mut bus: amiga_hw.Bus, addr: u32, s: str) {
+priv fn bcpl_put_bstr(mut bus: bloodhard.Bus, addr: u32, s: str) {
     let n = if s.len() > 255u64 { 255u64 } else { s.len() }
     bus.write8(addr, n.to_u8())
     let i = 0u64
@@ -199,7 +199,7 @@ priv fn bcpl_put_bstr(mut bus: amiga_hw.Bus, addr: u32, s: str) {
 }
 
 @overflow(wrap)
-priv fn bcpl_write_out(mut bus: amiga_hw.Bus, mut bk: BloodstartState, text: str) {
+priv fn bcpl_write_out(mut bus: bloodhard.Bus, mut bk: BloodstartState, text: str) {
     let out = dos_ws_r32(mut bus, DOS_W_OUTPUT)
     if out == 0u32 || text.len() == 0u64 { return }
     let buf = mem_alloc(mut bus, text.len().to_u32() + 1u32, MEMF_PUBLIC)
@@ -214,7 +214,7 @@ priv fn bcpl_write_out(mut bus: amiga_hw.Bus, mut bk: BloodstartState, text: str
 }
 
 @overflow(wrap)
-priv fn bcpl_getvec(mut bus: amiga_hw.Bus, mut bk: BloodstartState, lw: u32) -> u32 {
+priv fn bcpl_getvec(mut bus: bloodhard.Bus, mut bk: BloodstartState, lw: u32) -> u32 {
     let n = if lw == 0u32 { 1u32 } else { lw }
     let bytes = n * 4u32
     let addr = mem_alloc(mut bus, bytes, MEMF_PUBLIC | MEMF_CLEAR)
@@ -225,7 +225,7 @@ priv fn bcpl_getvec(mut bus: amiga_hw.Bus, mut bk: BloodstartState, lw: u32) -> 
 }
 
 @overflow(wrap)
-priv fn bcpl_freevec(mut bus: amiga_hw.Bus, mut bk: BloodstartState, bptr: u32) {
+priv fn bcpl_freevec(mut bus: bloodhard.Bus, mut bk: BloodstartState, bptr: u32) {
     let i = 0u64
     while i + 1u64 < bk.bcpl_vecs.len() {
         if bk.bcpl_vecs[i] == bptr {
@@ -238,7 +238,7 @@ priv fn bcpl_freevec(mut bus: amiga_hw.Bus, mut bk: BloodstartState, bptr: u32) 
 }
 
 @overflow(wrap)
-priv fn bcpl_install_seg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, segb: u32) -> u32 {
+priv fn bcpl_install_seg(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, segb: u32) -> u32 {
     if segb == 0u32 || cpu.a[2u64] == 0u32 { return 0u32 }
     let seg = segb << 2u32
     let module = seg + 4u32
@@ -264,7 +264,7 @@ priv fn bcpl_install_seg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, segb: u32
 }
 
 @overflow(wrap)
-priv fn bcpl_format(mut bus: amiga_hw.Bus, fmt_b: u32, a1: u32) -> str {
+priv fn bcpl_format(mut bus: bloodhard.Bus, fmt_b: u32, a1: u32) -> str {
     let fmt = bcpl_bstr(mut bus, fmt_b)
     let out = std.bytes.Bytes.new()
     let i = 0u64
@@ -312,7 +312,7 @@ priv fn bcpl_u32_dec(v: u32) -> str {
 }
 
 @overflow(wrap)
-priv fn bcpl_rdargs(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+priv fn bcpl_rdargs(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let src = dos_ws_r32(mut bus, DOS_W_ARGPTR)
     let text = dos_cstr(mut bus, src)
     let arr = mem_alloc(mut bus, 32u32, MEMF_PUBLIC | MEMF_CLEAR)
@@ -334,7 +334,7 @@ priv fn bcpl_rdargs(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-priv fn bcpl_strcmp(mut bus: amiga_hw.Bus, a: u32, b: u32) -> u32 {
+priv fn bcpl_strcmp(mut bus: bloodhard.Bus, a: u32, b: u32) -> u32 {
     let sa = bcpl_bstr(mut bus, a)
     let sb = bcpl_bstr(mut bus, b)
     let n = if sa.len() < sb.len() { sa.len() } else { sb.len() }
@@ -349,7 +349,7 @@ priv fn bcpl_strcmp(mut bus: amiga_hw.Bus, a: u32, b: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn bcpl_spawn_parked(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, name_b: u32, pri: u32, stack_lw: u32) -> u32 {
+priv fn bcpl_spawn_parked(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, name_b: u32, pri: u32, stack_lw: u32) -> u32 {
     let name_ptr = mem_alloc(mut bus, 32u32, MEMF_PUBLIC | MEMF_CLEAR)
     if name_ptr != 0u32 {
         let nm = bcpl_bstr(mut bus, name_b)
@@ -370,7 +370,7 @@ priv fn bcpl_spawn_parked(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-priv fn bcpl_start_child(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, port: u32, cmd: str) {
+priv fn bcpl_start_child(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, port: u32, cmd: str) {
     if port < PR_MSGPORT || cmd.len() == 0u64 {
         bus.write32(0x00000400u32, 1u32)
         return
@@ -423,7 +423,7 @@ priv fn bcpl_start_child(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-priv fn bcpl_packet_command(mut bus: amiga_hw.Bus, pkt_b: u32) -> str {
+priv fn bcpl_packet_command(mut bus: bloodhard.Bus, pkt_b: u32) -> str {
     if pkt_b == 0u32 { return "" }
     let pkt = pkt_b << 2u32
     let cmd_b = bus.read32(pkt + 12u32)
@@ -439,7 +439,7 @@ priv fn bcpl_packet_command(mut bus: amiga_hw.Bus, pkt_b: u32) -> str {
 }
 
 @overflow(wrap)
-pub fn bcpl_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn bcpl_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if trap_id == TRAP_BCPL_MUL {
         cpu.d[1u64] = cpu.d[1u64] * cpu.d[2u64]
         cpu.pc = bus.read32(cpu.a[7u64])

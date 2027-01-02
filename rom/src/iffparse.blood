@@ -54,7 +54,7 @@ priv fn iff_is_container(id: u32) -> bool {
 }
 
 @overflow(wrap)
-priv fn iff_dos_read(mut bus: amiga_hw.Bus, mut bk: BloodstartState, fh: u32, dst: u32, len: u32) -> u32 {
+priv fn iff_dos_read(mut bus: bloodhard.Bus, mut bk: BloodstartState, fh: u32, dst: u32, len: u32) -> u32 {
     if fh == 0u32 || len == 0u32 { return 0u32 }
     let slot = dos_fh_slot(mut bus, fh << 2u32)
     if slot == 0u32 || slot == 0xFFFFFFFEu32 { return 0u32 }
@@ -74,7 +74,7 @@ priv fn iff_dos_read(mut bus: amiga_hw.Bus, mut bk: BloodstartState, fh: u32, ds
 }
 
 @overflow(wrap)
-priv fn iff_dos_read32(mut bus: amiga_hw.Bus, mut bk: BloodstartState, fh: u32) -> (bool, u32) {
+priv fn iff_dos_read32(mut bus: bloodhard.Bus, mut bk: BloodstartState, fh: u32) -> (bool, u32) {
     let slot = dos_fh_slot(mut bus, fh << 2u32)
     if slot == 0u32 || slot == 0xFFFFFFFEu32 { return (false, 0u32) }
     let base = DOS_FH_BASE + (slot - 1u32) * DOS_FH_STRIDE
@@ -91,7 +91,7 @@ priv fn iff_dos_read32(mut bus: amiga_hw.Bus, mut bk: BloodstartState, fh: u32) 
 }
 
 @overflow(wrap)
-priv fn iff_dos_skip(mut bus: amiga_hw.Bus, fh: u32, n: u32) {
+priv fn iff_dos_skip(mut bus: bloodhard.Bus, fh: u32, n: u32) {
     if n == 0u32 { return }
     let slot = dos_fh_slot(mut bus, fh << 2u32)
     if slot == 0u32 || slot == 0xFFFFFFFEu32 { return }
@@ -103,7 +103,7 @@ priv fn iff_dos_skip(mut bus: amiga_hw.Bus, fh: u32, n: u32) {
 }
 
 @overflow(wrap)
-priv fn iff_list_add(mut bus: amiga_hw.Bus, iff: u32, list_off: u32, typ: u32, id: u32) -> u32 {
+priv fn iff_list_add(mut bus: bloodhard.Bus, iff: u32, list_off: u32, typ: u32, id: u32) -> u32 {
     if iff == 0u32 { return IFFERR_NOMEM }
     let node = bk_alloc(mut bus, 12u32, MEMF_PUBLIC | MEMF_CLEAR)
     if node == 0u32 { return IFFERR_NOMEM }
@@ -115,7 +115,7 @@ priv fn iff_list_add(mut bus: amiga_hw.Bus, iff: u32, list_off: u32, typ: u32, i
 }
 
 @overflow(wrap)
-priv fn iff_list_has(mut bus: amiga_hw.Bus, iff: u32, list_off: u32, typ: u32, id: u32) -> bool {
+priv fn iff_list_has(mut bus: bloodhard.Bus, iff: u32, list_off: u32, typ: u32, id: u32) -> bool {
     let cur = bus.read32(iff + list_off)
     let guard = 0u32
     while cur != 0u32 && guard < 256u32 {
@@ -129,7 +129,7 @@ priv fn iff_list_has(mut bus: amiga_hw.Bus, iff: u32, list_off: u32, typ: u32, i
 }
 
 @overflow(wrap)
-priv fn iff_push_ctx(mut bus: amiga_hw.Bus, iff: u32, id: u32, typ: u32, size: u32) -> u32 {
+priv fn iff_push_ctx(mut bus: bloodhard.Bus, iff: u32, id: u32, typ: u32, size: u32) -> u32 {
     let cn = bk_alloc(mut bus, CN_STRUCT_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     if cn == 0u32 { return 0u32 }
     let prev = bus.read32(iff + IFF_TOP_CTX)
@@ -144,7 +144,7 @@ priv fn iff_push_ctx(mut bus: amiga_hw.Bus, iff: u32, id: u32, typ: u32, size: u
 }
 
 @overflow(wrap)
-priv fn iff_pop_ctx(mut bus: amiga_hw.Bus, iff: u32) {
+priv fn iff_pop_ctx(mut bus: bloodhard.Bus, iff: u32) {
     let top = bus.read32(iff + IFF_TOP_CTX)
     if top == 0u32 { return }
     let parent = bus.read32(top + CN_PARENT)
@@ -154,7 +154,7 @@ priv fn iff_pop_ctx(mut bus: amiga_hw.Bus, iff: u32) {
 }
 
 @overflow(wrap)
-priv fn iff_resolve_fh(mut bus: amiga_hw.Bus, iff: u32) -> u32 {
+priv fn iff_resolve_fh(mut bus: bloodhard.Bus, iff: u32) -> u32 {
     if iff == 0u32 { return 0u32 }
     let s = bus.read32(iff + IFF_STREAM)
     if s == 0u32 { return 0u32 }
@@ -179,7 +179,7 @@ priv fn iff_resolve_fh(mut bus: amiga_hw.Bus, iff: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn iff_parse(mut bus: amiga_hw.Bus, mut bk: BloodstartState, iff: u32, control: u32) -> u32 {
+priv fn iff_parse(mut bus: bloodhard.Bus, mut bk: BloodstartState, iff: u32, control: u32) -> u32 {
     if iff == 0u32 { return IFFERR_EOF }
     let fh = iff_resolve_fh(mut bus, iff)
     if fh == 0u32 { return IFFERR_EOF }
@@ -283,7 +283,7 @@ priv fn iff_parse(mut bus: amiga_hw.Bus, mut bk: BloodstartState, iff: u32, cont
 }
 
 @overflow(wrap)
-priv fn iff_read_chunk_bytes(mut bus: amiga_hw.Bus, mut bk: BloodstartState, iff: u32, buf: u32, num: u32) -> u32 {
+priv fn iff_read_chunk_bytes(mut bus: bloodhard.Bus, mut bk: BloodstartState, iff: u32, buf: u32, num: u32) -> u32 {
     if iff == 0u32 || buf == 0u32 { return 0u32 }
     let top = bus.read32(iff + IFF_TOP_CTX)
     if top == 0u32 { return 0u32 }
@@ -310,7 +310,7 @@ priv fn iff_good_id(id: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn iffparse_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn iffparse_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     match trap_id {
         TRAP_IFF_ALLOC => {
             cpu.d[0u64] = bk_alloc(mut bus, IFF_HANDLE_SIZE, MEMF_PUBLIC | MEMF_CLEAR)

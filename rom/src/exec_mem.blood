@@ -26,7 +26,7 @@ priv fn mem_header_for_range(addr: u32, size: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn mem_clear_block(mut bus: amiga_hw.Bus, addr: u32, size: u32) {
+priv fn mem_clear_block(mut bus: bloodhard.Bus, addr: u32, size: u32) {
     let i = 0u32
     while i + 4u32 <= size {
         bus.write32(addr + i, 0u32)
@@ -39,7 +39,7 @@ priv fn mem_clear_block(mut bus: amiga_hw.Bus, addr: u32, size: u32) {
 }
 
 @overflow(wrap)
-priv fn mem_init_header(mut bus: amiga_hw.Bus, mh: u32, attrs: u16, lower: u32, upper: u32) {
+priv fn mem_init_header(mut bus: bloodhard.Bus, mh: u32, attrs: u16, lower: u32, upper: u32) {
     let i = 0u32
     while i < 32u32 {
         bus.write8(mh + i, 0u8)
@@ -57,7 +57,7 @@ priv fn mem_init_header(mut bus: amiga_hw.Bus, mh: u32, attrs: u16, lower: u32, 
 }
 
 @overflow(wrap)
-priv fn mem_alloc_from(mut bus: amiga_hw.Bus, mh: u32, size: u32) -> u32 {
+priv fn mem_alloc_from(mut bus: bloodhard.Bus, mh: u32, size: u32) -> u32 {
     if size < MEM_BLOCKSIZE { return 0u32 }
     let prev = 0u32
     let curr = bus.read32(mh + 16u32)
@@ -96,7 +96,7 @@ priv fn mem_alloc_from(mut bus: amiga_hw.Bus, mh: u32, size: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn mem_alloc(mut bus: amiga_hw.Bus, byte_size: u32, reqs: u32) -> u32 {
+pub fn mem_alloc(mut bus: bloodhard.Bus, byte_size: u32, reqs: u32) -> u32 {
     let prev_phys = bus.phys_chip
     if bus.bloodstart { bus.phys_chip = true }
     let size = mem_round(byte_size)
@@ -118,7 +118,7 @@ pub fn mem_alloc(mut bus: amiga_hw.Bus, byte_size: u32, reqs: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn mem_free_to(mut bus: amiga_hw.Bus, mh: u32, block: u32, size: u32) {
+priv fn mem_free_to(mut bus: bloodhard.Bus, mh: u32, block: u32, size: u32) {
     let lower = bus.read32(mh + 20u32)
     let upper = bus.read32(mh + 24u32)
     if block < lower || block + size > upper || (block & 7u32) != 0u32 { return }
@@ -163,7 +163,7 @@ priv fn mem_free_to(mut bus: amiga_hw.Bus, mh: u32, block: u32, size: u32) {
 }
 
 @overflow(wrap)
-priv fn mem_free(mut bus: amiga_hw.Bus, block: u32, byte_size: u32) {
+priv fn mem_free(mut bus: bloodhard.Bus, block: u32, byte_size: u32) {
     if block == 0u32 { return }
     let size = mem_round(byte_size)
     if size == 0u32 { return }
@@ -173,12 +173,12 @@ priv fn mem_free(mut bus: amiga_hw.Bus, block: u32, byte_size: u32) {
 }
 
 @overflow(wrap)
-pub fn mem_free_pub(mut bus: amiga_hw.Bus, block: u32, byte_size: u32) {
+pub fn mem_free_pub(mut bus: bloodhard.Bus, block: u32, byte_size: u32) {
     mem_free(mut bus, block, byte_size)
 }
 
 @overflow(wrap)
-priv fn mem_alloc_abs(mut bus: amiga_hw.Bus, byte_size: u32, location: u32) -> u32 {
+priv fn mem_alloc_abs(mut bus: bloodhard.Bus, byte_size: u32, location: u32) -> u32 {
     let size = mem_round(byte_size)
     if size == 0u32 { return 0u32 }
     if (location & 7u32) != 0u32 { return 0u32 }
@@ -236,7 +236,7 @@ priv fn mem_alloc_abs(mut bus: amiga_hw.Bus, byte_size: u32, location: u32) -> u
 }
 
 @overflow(wrap)
-priv fn mem_largest(mut bus: amiga_hw.Bus, mh: u32) -> u32 {
+priv fn mem_largest(mut bus: bloodhard.Bus, mh: u32) -> u32 {
     let best = 0u32
     let curr = bus.read32(mh + 16u32)
     let guard = 0u32
@@ -250,7 +250,7 @@ priv fn mem_largest(mut bus: amiga_hw.Bus, mh: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn mem_avail_one(mut bus: amiga_hw.Bus, mh: u32, reqs: u32) -> u32 {
+priv fn mem_avail_one(mut bus: bloodhard.Bus, mh: u32, reqs: u32) -> u32 {
     if (reqs & MEMF_TOTAL) != 0u32 {
         return bus.read32(mh + 24u32) - bus.read32(mh + 20u32)
     }
@@ -261,13 +261,13 @@ priv fn mem_avail_one(mut bus: amiga_hw.Bus, mh: u32, reqs: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_allocmem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_allocmem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     cpu.d[0u64] = mem_alloc(mut bus, cpu.d[0u64], cpu.d[1u64])
     24u32
 }
 
 @overflow(wrap)
-pub fn exec_allocvec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_allocvec(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let want = cpu.d[0u64]
     if want > 0xFFFFFFFBu32 {
         cpu.d[0u64] = 0u32
@@ -285,19 +285,19 @@ pub fn exec_allocvec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_allocabs(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_allocabs(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     cpu.d[0u64] = mem_alloc_abs(mut bus, cpu.d[0u64], cpu.a[1u64])
     12u32
 }
 
 @overflow(wrap)
-pub fn exec_freemem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_freemem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     mem_free(mut bus, cpu.a[1u64], cpu.d[0u64])
     8u32
 }
 
 @overflow(wrap)
-pub fn exec_freevec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_freevec(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let user = cpu.a[1u64]
     if user >= 4u32 {
         let block = user - 4u32
@@ -308,7 +308,7 @@ pub fn exec_freevec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_allocentry(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_allocentry(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     // AllocEntry(A0=MemList). Success returns the same list with me_Addr filled.
     // Failure returns the list pointer with bit 31 set, after freeing partial blocks.
     let list = cpu.a[0u64]
@@ -345,7 +345,7 @@ pub fn exec_allocentry(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_freeentry(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_freeentry(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let list = cpu.a[0u64]
     if list == 0u32 { return 12u32 }
     let count = bus.read16(list + 14u32).to_u32()
@@ -363,7 +363,7 @@ pub fn exec_freeentry(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_availmem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_availmem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let reqs = cpu.d[1u64]
     cpu.d[0u64] = if (reqs & MEMF_CHIP) != 0u32 {
         mem_avail_one(mut bus, BK_CHIP_MH, reqs)
@@ -380,7 +380,7 @@ pub fn exec_availmem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_typeofmem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_typeofmem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let addr = cpu.a[1u64] & 0x00FFFFFFu32
     cpu.d[0u64] = if addr < 0x00200000u32 {
         MEMF_PUBLIC | MEMF_CHIP
@@ -392,7 +392,7 @@ pub fn exec_typeofmem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
     8u32
 }
 
-pub fn exec_mem_init(mut bus: amiga_hw.Bus) {
+pub fn exec_mem_init(mut bus: bloodhard.Bus) {
     mem_init_header(mut bus, BK_CHIP_MH, (MEMF_PUBLIC | MEMF_CHIP).to_u16(), BK_CHIP_HEAP_START, BK_CHIP_HEAP_END)
     mem_init_header(mut bus, BK_FAST_MH, (MEMF_PUBLIC | MEMF_FAST).to_u16(), BK_FAST_HEAP_START, BK_FAST_HEAP_END)
 }

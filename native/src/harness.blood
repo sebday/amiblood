@@ -1,4 +1,4 @@
-namespace amiga
+namespace amiblood
 
 // Headless script runner, inspect JSON, and ffmpeg video+audio recording.
 // Used by `--script`, `--script-inline`, `--record`, and `--inspect`.
@@ -459,7 +459,7 @@ priv fn joy1_dat_of(joy: u32) -> u16 {
 }
 
 priv fn machine_ch_active(machine: bloodstart.Amiga, ch: u64) -> bool {
-    let mask = amiga_hw.DMA_MASTER | (1u16 << ch.to_u16())
+    let mask = bloodhard.DMA_MASTER | (1u16 << ch.to_u16())
     let dma = (machine.bus.custom.dmacon & mask) == mask
     dma || machine.bus.custom.aud_manual[ch]
 }
@@ -518,7 +518,7 @@ pub fn harness_inspect_json(machine: bloodstart.Amiga, audio: [i16]) -> str {
         i = i + 1u64
     }
     out.push("]},\"irq\":{\"master\":")
-    out.push(if (machine.bus.custom.intena & amiga_hw.INT_MASTER) != 0u16 { "true" } else { "false" })
+    out.push(if (machine.bus.custom.intena & bloodhard.INT_MASTER) != 0u16 { "true" } else { "false" })
     out.push(",\"pending_ipl\":")
     std.text.push_u64(mut out, machine.bus.custom.pending_ipl().to_u64())
     out.push("},\"video\":{\"bplcon0\":\"")
@@ -605,7 +605,7 @@ pub fn harness_inspect_json(machine: bloodstart.Amiga, audio: [i16]) -> str {
     out
 }
 
-pub fn harness_inspect_os_json(os: amigabos.AmigaBos, frame: u64) -> str {
+pub fn harness_inspect_os_json(os: bloodos.AmigaBos, frame: u64) -> str {
     let fb = os.fb.view_of()
     let hash = harness_fb_hash(fb)
     let pct = harness_non_black_pct(fb)
@@ -852,15 +852,15 @@ pub fn harness_record_machine(mut machine: bloodstart.Amiga, mut io: HarnessIo, 
         if i == 0u64 {
             rec_h = cur_h
         } else if cur_h > rec_h {
-            rgb = harness_rgb_pad_frames(rgb, i, amiga_hw.FB_W, rec_h, cur_h)
+            rgb = harness_rgb_pad_frames(rgb, i, bloodhard.FB_W, rec_h, cur_h)
             rec_h = cur_h
         }
-        harness_append_rgb_frame(mut rgb, machine.bus.custom.fb.view_of(), amiga_hw.FB_W, cur_h, rec_h)
+        harness_append_rgb_frame(mut rgb, machine.bus.custom.fb.view_of(), bloodhard.FB_W, cur_h, rec_h)
         let audio = harness_pcm_bytes(io.last_audio.view_of())
         for b in audio { pcm.push(b) }
         i = i + 1u64
     }
-    harness_encode_mp4(rgb, pcm, amiga_hw.FB_W, rec_h, path)?
+    harness_encode_mp4(rgb, pcm, bloodhard.FB_W, rec_h, path)?
 }
 
 pub fn harness_run_machine(mut machine: bloodstart.Amiga, mut io: HarnessIo, cmds: [ScriptCmd]) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
@@ -910,7 +910,7 @@ pub fn harness_run_machine(mut machine: bloodstart.Amiga, mut io: HarnessIo, cmd
                 let _ = apply_disk(mut machine, mut io, cmd.text)?
             },
             .Shot => {
-                if !harness_write_shot(machine.bus.custom.fb.view_of(), amiga_hw.FB_W, machine.bus.custom.fb_h, cmd.path)? {
+                if !harness_write_shot(machine.bus.custom.fb.view_of(), bloodhard.FB_W, machine.bus.custom.fb_h, cmd.path)? {
                     return 1u8
                 }
             },
@@ -953,13 +953,13 @@ pub fn harness_run_machine(mut machine: bloodstart.Amiga, mut io: HarnessIo, cmd
     0u8
 }
 
-priv fn step_os(mut os: amigabos.AmigaBos, mut frame: u64) {
+priv fn step_os(mut os: bloodos.AmigaBos, mut frame: u64) {
     os.step()
     os.render()
     frame = frame + 1u64
 }
 
-pub fn harness_run_os(mut os: amigabos.AmigaBos, cmds: [ScriptCmd]) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn harness_run_os(mut os: bloodos.AmigaBos, cmds: [ScriptCmd]) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let frame = 0u64
     let mx = os.mx
     let my = os.my
@@ -1097,7 +1097,7 @@ pub fn harness_inspect_bloodbench_json(live: BloodbenchLive) -> str {
 
 priv fn bloodbench_present_fb(live: BloodbenchLive) -> (Vec<u32>, u64, u64) {
     if live.screen_mode == 1u8 {
-        (live.emu.bus.custom.fb.clone(), amiga_hw.FB_W, live.emu.bus.custom.fb_h)
+        (live.emu.bus.custom.fb.clone(), bloodhard.FB_W, live.emu.bus.custom.fb_h)
     } else {
         (live.os.fb.clone(), live.os.fb_w, live.os.fb_h)
     }
@@ -1469,7 +1469,7 @@ fn dump_host_bitmap(machine: bloodstart.Amiga, planes: [u32; 8], depth: u32, bpr
     let w = if bpr == 0u32 { 320u32 } else { bpr * 8u32 }
     let h = if rows == 0u32 { 256u32 } else { rows }
     let width = if w > 640u32 { 640u32 } else { w }
-    let max_h = amiga_hw.FB_MAX_H.to_u32()
+    let max_h = bloodhard.FB_MAX_H.to_u32()
     let height = if h > max_h { max_h } else { h }
     let fb = Vec.filled<u32>((width * height).to_u64(), 0xFF000000u32)
     let y = 0u32
@@ -1504,10 +1504,10 @@ pub fn harness_dump_display(machine: bloodstart.Amiga, path: str) -> bool needs 
     std.sys.Stdio.write_out("ADKCON=${harness_hex16(c.adkcon)} audio_filter=${c.audio_filter}\n")?
     let ach = 0u64
     while ach < 4u64 {
-        let b0 = machine.bus.chip[(c.audlc[ach] & amiga_hw.CHIP_RAM_MASK).to_u64()]
-        let b1 = machine.bus.chip[((c.audlc[ach] + 1u32) & amiga_hw.CHIP_RAM_MASK).to_u64()]
-        let b2 = machine.bus.chip[((c.audlc[ach] + 2u32) & amiga_hw.CHIP_RAM_MASK).to_u64()]
-        let b3 = machine.bus.chip[((c.audlc[ach] + 3u32) & amiga_hw.CHIP_RAM_MASK).to_u64()]
+        let b0 = machine.bus.chip[(c.audlc[ach] & bloodhard.CHIP_RAM_MASK).to_u64()]
+        let b1 = machine.bus.chip[((c.audlc[ach] + 1u32) & bloodhard.CHIP_RAM_MASK).to_u64()]
+        let b2 = machine.bus.chip[((c.audlc[ach] + 2u32) & bloodhard.CHIP_RAM_MASK).to_u64()]
+        let b3 = machine.bus.chip[((c.audlc[ach] + 3u32) & bloodhard.CHIP_RAM_MASK).to_u64()]
         std.sys.Stdio.write_out("AUD$ach lc=${harness_hex32(c.audlc[ach])} ptr=${harness_hex32(c.audptr[ach])} len=${c.audlen[ach]} left=${c.audleft[ach]} per=${c.audper[ach]} vol=${c.audvol[ach]} bytes=${harness_hex8(b0)} ${harness_hex8(b1)} ${harness_hex8(b2)} ${harness_hex8(b3)}\n")?
         ach += 1u64
     }
@@ -1582,7 +1582,7 @@ pub fn harness_dump_display(machine: bloodstart.Amiga, path: str) -> bool needs 
         let px = (bpr * 8u32).to_u64()
         if px > 640u64 { 640u64 } else { px }
     }
-    let h = if rows > amiga_hw.FB_MAX_H.to_u32() { amiga_hw.FB_MAX_H } else { rows.to_u64() }
+    let h = if rows > bloodhard.FB_MAX_H.to_u32() { bloodhard.FB_MAX_H } else { rows.to_u64() }
     let png = if path.ends_with(".png") || path.ends_with(".ppm") { path.clone() } else { "${path}.png" }
     if !harness_write_shot(fb.view_of(), w, h, png)? {
         return false

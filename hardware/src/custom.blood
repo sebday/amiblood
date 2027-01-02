@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 // Amiga OCS Custom Chipset:
 // - Agnus: DMA control, Copper coprocessor, Blitter (full 256 minterms + barrel shifts + line mode)

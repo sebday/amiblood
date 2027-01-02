@@ -146,7 +146,7 @@ pub fn topaz8_row(ch: u8, row: u32) -> u8 {
 }
 
 @overflow(wrap)
-pub fn gfx_install_topaz(mut bus: amiga_hw.Bus) -> u32 {
+pub fn gfx_install_topaz(mut bus: bloodhard.Bus) -> u32 {
     let font = BK_TOPAZ_FONT
     if bus.read16(font + TF_YSIZE) == 8u16 && bus.read32(font + TF_CHARDATA) != 0u32 {
         return font
@@ -188,7 +188,7 @@ pub fn gfx_install_topaz(mut bus: amiga_hw.Bus) -> u32 {
     font
 }
 
-pub fn gfx_topaz_ready(mut bus: amiga_hw.Bus) -> u32 {
+pub fn gfx_topaz_ready(mut bus: bloodhard.Bus) -> u32 {
     gfx_install_topaz(mut bus)
 }
 
@@ -213,7 +213,7 @@ priv fn topaz9_row_bits(ch: u8, row: u32) -> u16 {
 }
 
 @overflow(wrap)
-pub fn gfx_install_topaz9(mut bus: amiga_hw.Bus) -> u32 {
+pub fn gfx_install_topaz9(mut bus: bloodhard.Bus) -> u32 {
     let font = BK_TOPAZ9_FONT
     if bus.read16(font + TF_YSIZE) == 9u16 && bus.read32(font + TF_CHARDATA) != 0u32 {
         return font

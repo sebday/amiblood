@@ -19,7 +19,7 @@ priv fn tag_is_control(ti_tag: u32) -> bool {
 }
 
 @overflow(wrap)
-pub fn find_tag_item(mut bus: amiga_hw.Bus, tag_value: u32, tag_list: u32) -> u32 {
+pub fn find_tag_item(mut bus: bloodhard.Bus, tag_value: u32, tag_list: u32) -> u32 {
     let cur = tag_list
     let steps = 0u32
     while cur != 0u32 && steps < 65536u32 {
@@ -48,7 +48,7 @@ pub fn find_tag_item(mut bus: amiga_hw.Bus, tag_value: u32, tag_list: u32) -> u3
 }
 
 @overflow(wrap)
-priv fn next_tag_item(mut bus: amiga_hw.Bus, tag_list_ptr: u32) -> u32 {
+priv fn next_tag_item(mut bus: bloodhard.Bus, tag_list_ptr: u32) -> u32 {
     if tag_list_ptr == 0u32 { return 0u32 }
     let cur = bus.read32(tag_list_ptr)
     let steps = 0u32
@@ -97,7 +97,7 @@ priv fn util_to_lower(ch: u8) -> u8 {
 }
 
 @overflow(wrap)
-priv fn util_strnicmp(mut bus: amiga_hw.Bus, s1: u32, s2: u32, max_len: u32) -> i32 {
+priv fn util_strnicmp(mut bus: bloodhard.Bus, s1: u32, s2: u32, max_len: u32) -> i32 {
     let i = 0u32
     while i < max_len {
         let c1 = util_to_lower(bus.read8(s1 + i))
@@ -114,7 +114,7 @@ priv fn util_strnicmp(mut bus: amiga_hw.Bus, s1: u32, s2: u32, max_len: u32) -> 
 }
 
 @overflow(wrap)
-pub fn utility_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn utility_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     match trap_id {
         TRAP_UTIL_FINDTAG => {
             cpu.d[0u64] = find_tag_item(mut bus, cpu.d[0u64], cpu.a[0u64])

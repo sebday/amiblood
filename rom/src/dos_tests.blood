@@ -113,10 +113,10 @@ priv fn dos_put_boot(mut adf: Vec<u8>) {
 
 test "Bloodstart dos.library Lock Examine Open Read Seek Close" {
     let payload = std.bytes.of_str("Bloodstart OS")
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "ReadMe", data: payload }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "ReadMe", data: payload }
     ]
-    let adf = amiga_hw.ofs_adf("DosTest", files)
+    let adf = bloodhard.ofs_adf("DosTest", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -234,11 +234,11 @@ test "Bloodstart LoadSeg relocates hunks and UnLoadSeg restores AvailMem" {
 
 test "Bloodstart Startup-Sequence boot handoff runs the disk executable" {
     let seq = std.bytes.of_str("; boot\nFailAt 21\nEcho hello\nHello\n")
-    let files: [amiga_hw.OfsFile; 2] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
+    let files: [bloodhard.OfsFile; 2] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
     ]
-    let adf = amiga_hw.ofs_adf("BootDos", files)
+    let adf = bloodhard.ofs_adf("BootDos", files)
     // Place the script where a real disk keeps it, and keep a root copy for lookup.
     let m = Amiga.new_bloodstart()
     dos_put_boot(mut adf)
@@ -258,11 +258,11 @@ test "Bloodstart Startup-Sequence boot handoff runs the disk executable" {
 
 test "Bloodstart DOS CLI starts the program in user mode" {
     let seq = std.bytes.of_str("Hello\n")
-    let files: [amiga_hw.OfsFile; 2] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
+    let files: [bloodhard.OfsFile; 2] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
     ]
-    let adf = amiga_hw.ofs_adf("UserCli", files)
+    let adf = bloodhard.ofs_adf("UserCli", files)
     let m = Amiga.new_bloodstart()
     dos_put_boot(mut adf)
     assert m.insert_adf(0u64, move adf, true)
@@ -273,7 +273,7 @@ test "Bloodstart DOS CLI starts the program in user mode" {
         m.run_frames(2u64)
     }
     assert m.bus.read32(0x00025004u32) == 0x00C0FFEEu32
-    assert (m.cpu.sr & amiga_hw.SR_S) == 0u16
+    assert (m.cpu.sr & bloodhard.SR_S) == 0u16
     assert m.cpu.a[7u64] != 0u32
     assert m.bus.read32(BK_THIS_TASK + TC_SPUPPER) != 0u32
 }
@@ -317,11 +317,11 @@ priv fn dos_build_cli_probe() -> Vec<u8> {
 
 test "Bloodstart CLI launch passes argument pointer and length" {
     let seq = std.bytes.of_str("Probe world\n")
-    let files: [amiga_hw.OfsFile; 2] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Probe", data: dos_build_cli_probe() }
+    let files: [bloodhard.OfsFile; 2] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Probe", data: dos_build_cli_probe() }
     ]
-    let adf = amiga_hw.ofs_adf("CliBoot", files)
+    let adf = bloodhard.ofs_adf("CliBoot", files)
     let m = Amiga.new_bloodstart()
     dos_put_boot(mut adf)
     assert m.insert_adf(0u64, move adf, true)
@@ -342,10 +342,10 @@ test "Bloodstart CLI launch passes argument pointer and length" {
 
 test "Bloodstart resolves a volume name and SplitName walks a path" {
     let payload = std.bytes.of_str("Bloodstart OS")
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "ReadMe", data: payload }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "ReadMe", data: payload }
     ]
-    let adf = amiga_hw.ofs_adf("DosTest", files)
+    let adf = bloodhard.ofs_adf("DosTest", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -445,11 +445,11 @@ priv fn dos_build_packed_bcpl_stub() -> Vec<u8> {
 
 test "Bloodstart packed BCPL stub still starts with BCPL registers" {
     let seq = std.bytes.of_str("Packed\n")
-    let files: [amiga_hw.OfsFile; 2] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Packed", data: dos_build_packed_bcpl_stub() }
+    let files: [bloodhard.OfsFile; 2] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Packed", data: dos_build_packed_bcpl_stub() }
     ]
-    let adf = amiga_hw.ofs_adf("PackBoot", files)
+    let adf = bloodhard.ofs_adf("PackBoot", files)
     let m = Amiga.new_bloodstart()
     dos_put_boot(mut adf)
     assert m.insert_adf(0u64, move adf, true)
@@ -475,12 +475,12 @@ test "Bloodstart boot process is a CLI with a non-zero pr_CLI" {
 
 test "Bloodstart Startup-Sequence skips a BCPL command and runs the next program" {
     let seq = std.bytes.of_str("Type\nProbe\n")
-    let files: [amiga_hw.OfsFile; 3] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Type", data: dos_build_bcpl_stub() },
-        amiga_hw.OfsFile { name: "Probe", data: dos_build_cli_probe() }
+    let files: [bloodhard.OfsFile; 3] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Type", data: dos_build_bcpl_stub() },
+        bloodhard.OfsFile { name: "Probe", data: dos_build_cli_probe() }
     ]
-    let adf = amiga_hw.ofs_adf("BcplBoot", files)
+    let adf = bloodhard.ofs_adf("BcplBoot", files)
     let m = Amiga.new_bloodstart()
     dos_put_boot(mut adf)
     assert m.insert_adf(0u64, move adf, true)
@@ -513,11 +513,11 @@ test "Bloodstart LoadSeg accepts a trailing HUNK_OVERLAY table" {
 
 test "Bloodstart CLI launch publishes pr_SegList and cli_Module" {
     let seq = std.bytes.of_str("Hello\n")
-    let files: [amiga_hw.OfsFile; 2] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
+    let files: [bloodhard.OfsFile; 2] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
     ]
-    let adf = amiga_hw.ofs_adf("CliMod", files)
+    let adf = bloodhard.ofs_adf("CliMod", files)
     let m = Amiga.new_bloodstart()
     dos_put_boot(mut adf)
     assert m.insert_adf(0u64, move adf, true)
@@ -555,10 +555,10 @@ test "Bloodstart LoadSeg stores an overlay file handle at entry+8" {
     dos_push32(mut image, 2u32)
     dos_push32(mut image, 0u32)
     dos_push32(mut image, 0u32)
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "Over", data: image }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "Over", data: image }
     ]
-    let adf = amiga_hw.ofs_adf("OverDos", files)
+    let adf = bloodhard.ofs_adf("OverDos", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -589,10 +589,10 @@ test "Bloodstart LoadSeg stores an overlay file handle after magic 0xABCD" {
     dos_push32(mut image, 0x000003F2u32)
     dos_push32(mut image, HUNK_OVERLAY)
     dos_push32(mut image, 0u32)
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "OverAbcd", data: image }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "OverAbcd", data: image }
     ]
-    let adf = amiga_hw.ofs_adf("OverAbcd", files)
+    let adf = bloodhard.ofs_adf("OverAbcd", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -645,10 +645,10 @@ test "Bloodstart LoadSeg accepts a zero-length overlay hunk" {
 }
 
 test "Bloodstart Input and Output return CLI handles after mount" {
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "ReadMe", data: std.bytes.of_str("x") }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "ReadMe", data: std.bytes.of_str("x") }
     ]
-    let adf = amiga_hw.ofs_adf("CliIo", files)
+    let adf = bloodhard.ofs_adf("CliIo", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -661,10 +661,10 @@ test "Bloodstart Input and Output return CLI handles after mount" {
 }
 
 test "Bloodstart Open NIL: returns a handle that reads EOF and discards writes" {
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "ReadMe", data: std.bytes.of_str("x") }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "ReadMe", data: std.bytes.of_str("x") }
     ]
-    let adf = amiga_hw.ofs_adf("NilDos", files)
+    let adf = bloodhard.ofs_adf("NilDos", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -695,10 +695,10 @@ test "Bloodstart Open NIL: returns a handle that reads EOF and discards writes" 
 }
 
 test "Bloodstart host LoadSeg runs a DF0 hunk" {
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
     ]
-    let adf = amiga_hw.ofs_adf("HostDos", files)
+    let adf = bloodhard.ofs_adf("HostDos", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     let listed = dos_list_df0(mut m.bus)
@@ -709,10 +709,10 @@ test "Bloodstart host LoadSeg runs a DF0 hunk" {
 }
 
 test "Bloodstart Execute runs the named command" {
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
     ]
-    let adf = amiga_hw.ofs_adf("ExecDos", files)
+    let adf = bloodhard.ofs_adf("ExecDos", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -741,10 +741,10 @@ test "Bloodstart Execute restores A5 after the command returns" {
     exe.push(0x00u8); exe.push(0x00u8); exe.push(0x55u8); exe.push(0x55u8)
     exe.push(0x4Eu8); exe.push(0x75u8)
     dos_push32(mut exe, 0x000003F2u32)
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "Ret", data: exe }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "Ret", data: exe }
     ]
-    let adf = amiga_hw.ofs_adf("ExecRet", files)
+    let adf = bloodhard.ofs_adf("ExecRet", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -780,10 +780,10 @@ test "Bloodstart Execute starts a nested command at the process stack top" {
     exe.push(0x00u8); exe.push(0x02u8); exe.push(0x50u8); exe.push(0x04u8)
     exe.push(0x4Eu8); exe.push(0x75u8)
     dos_push32(mut exe, 0x000003F2u32)
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "Stk", data: exe }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "Stk", data: exe }
     ]
-    let adf = amiga_hw.ofs_adf("ExecStk", files)
+    let adf = bloodhard.ofs_adf("ExecStk", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -854,10 +854,10 @@ test "Bloodstart CreateProc starts a loaded segment and returns its MsgPort" {
 }
 
 test "Bloodstart creates and rewrites an OFS file on DF0" {
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "ReadMe", data: std.bytes.of_str("old") }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "ReadMe", data: std.bytes.of_str("old") }
     ]
-    let adf = amiga_hw.ofs_adf("SaveDos", files)
+    let adf = bloodhard.ofs_adf("SaveDos", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, false)
     dos_mount_boot(mut m.bus)
@@ -895,11 +895,11 @@ test "Bloodstart creates and rewrites an OFS file on DF0" {
 
 test "Bloodstart DF0 listing before cold boot still runs Startup-Sequence" {
     let seq = std.bytes.of_str("Hello\n")
-    let files: [amiga_hw.OfsFile; 2] = [
-        amiga_hw.OfsFile { name: "Startup-Sequence", data: seq },
-        amiga_hw.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
+    let files: [bloodhard.OfsFile; 2] = [
+        bloodhard.OfsFile { name: "Startup-Sequence", data: seq },
+        bloodhard.OfsFile { name: "Hello", data: dos_build_reloc_exe() }
     ]
-    let adf = amiga_hw.ofs_adf("PreBoot", files)
+    let adf = bloodhard.ofs_adf("PreBoot", files)
     let m = Amiga.new_bloodstart()
     dos_put_boot(mut adf)
     assert m.insert_adf(0u64, move adf, true)
@@ -917,10 +917,10 @@ test "Bloodstart DF0 listing before cold boot still runs Startup-Sequence" {
 }
 
 test "Bloodstart mounts DF2 for 3-disk sets and resolves by device and label" {
-    let f0: [amiga_hw.OfsFile; 1] = [amiga_hw.OfsFile { name: "Boot", data: std.bytes.of_str("d0") }]
-    let f2: [amiga_hw.OfsFile; 1] = [amiga_hw.OfsFile { name: "Jungle.med", data: std.bytes.of_str("MMD1") }]
-    let adf0 = amiga_hw.ofs_adf("Disk0", f0)
-    let adf2 = amiga_hw.ofs_adf("Jungle2", f2)
+    let f0: [bloodhard.OfsFile; 1] = [bloodhard.OfsFile { name: "Boot", data: std.bytes.of_str("d0") }]
+    let f2: [bloodhard.OfsFile; 1] = [bloodhard.OfsFile { name: "Jungle.med", data: std.bytes.of_str("MMD1") }]
+    let adf0 = bloodhard.ofs_adf("Disk0", f0)
+    let adf2 = bloodhard.ofs_adf("Jungle2", f2)
     let m = Amiga.new_bloodstart()
     assert m.insert_adf(0u64, move adf0, true)
     assert m.insert_adf(2u64, move adf2, true)

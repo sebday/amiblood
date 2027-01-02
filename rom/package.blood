@@ -3,6 +3,6 @@
 Package {
     name: "bloodstart"
     deps: [
-        Dep { name: "amiga_hw" }
+        Dep { name: "bloodhard" }
     ]
 }

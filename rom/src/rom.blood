@@ -1045,20 +1045,20 @@ pub fn build_bloodstart_rom() -> Vec<u8> {
 }
 
 // Helper: write a 6-byte standard Amiga library LVO jump entry at (base - lvo)
-pub fn install_lvo(mut bus: amiga_hw.Bus, lib_base: u32, lvo: u32, trap_id: u16) {
+pub fn install_lvo(mut bus: bloodhard.Bus, lib_base: u32, lvo: u32, trap_id: u16) {
     let addr = lib_base - lvo
     bus.write16(addr, 0x4EF9u16) // JMP abs.l
     bus.write32(addr + 2u32, trap_stub_addr(trap_id))
 }
 
-pub fn bk_write_name(mut bus: amiga_hw.Bus, addr: u32, s: str) {
+pub fn bk_write_name(mut bus: bloodhard.Bus, addr: u32, s: str) {
     for i in 0u64..s.len() {
         bus.write8(addr + i.to_u32(), s.byte(i))
     }
     bus.write8(addr + s.len().to_u32(), 0u8)
 }
 
-pub fn read_cstr(mut bus: amiga_hw.Bus, addr: u32) -> str {
+pub fn read_cstr(mut bus: bloodhard.Bus, addr: u32) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0u32..64u32 {
         let b = bus.read8(addr + i)
@@ -1136,7 +1136,7 @@ pub fn bk_lib_name(lib_id: u16) -> str {
 }
 
 @overflow(wrap)
-priv fn bk_decode_lvo(mut bus: amiga_hw.Bus, cpu: amiga_hw.Cpu) -> (u16, u16, u32) {
+priv fn bk_decode_lvo(mut bus: bloodhard.Bus, cpu: bloodhard.Cpu) -> (u16, u16, u32) {
     let sp = cpu.a[7u64]
     let ret = bus.read32(sp)
     let lib_id = bk_lib_id_from_base(cpu.a[6u64])
@@ -1167,7 +1167,7 @@ priv fn bk_decode_lvo(mut bus: amiga_hw.Bus, cpu: amiga_hw.Cpu) -> (u16, u16, u3
 }
 
 @overflow(wrap)
-pub fn bk_log_unimpl(mut bus: amiga_hw.Bus, mut bk: BloodstartState, cpu: amiga_hw.Cpu, trap_id: u16) {
+pub fn bk_log_unimpl(mut bus: bloodhard.Bus, mut bk: BloodstartState, cpu: bloodhard.Cpu, trap_id: u16) {
     let decoded = bk_decode_lvo(mut bus, cpu)
     let rec = UnimplTrap {
         lib_id: decoded.0,
@@ -1203,7 +1203,7 @@ pub fn bk_hex32(v: u32) -> str {
 }
 
 @overflow(wrap)
-priv fn bk_read_cstr(mut bus: amiga_hw.Bus, addr: u32) -> str {
+priv fn bk_read_cstr(mut bus: bloodhard.Bus, addr: u32) -> str {
     if addr < 0x00000400u32 || addr >= 0x01000000u32 { return "" }
     let out = std.bytes.Bytes.new()
     let i = 0u32
@@ -1217,7 +1217,7 @@ priv fn bk_read_cstr(mut bus: amiga_hw.Bus, addr: u32) -> str {
     try { out.to_str()? } catch { std.Malformed => "" }
 }
 
-priv fn bk_call_arg(mut bus: amiga_hw.Bus, lib_id: u16, lvo: u16, d1: u32, a0: u32, a1: u32) -> str {
+priv fn bk_call_arg(mut bus: bloodhard.Bus, lib_id: u16, lvo: u16, d1: u32, a0: u32, a1: u32) -> str {
     if lib_id == LIB_EXEC && (lvo == 552u16 || lvo == 408u16 || lvo == 96u16 || lvo == 102u16 || lvo == 276u16) {
         return bk_read_cstr(mut bus, a1)
     }
@@ -1334,7 +1334,7 @@ priv fn bk_call_line(rec: CallTrap) -> str {
 }
 
 @overflow(wrap)
-pub fn bk_log_call(mut bus: amiga_hw.Bus, mut bk: BloodstartState, move rec_in: CallTrap, d0_ret: u32) {
+pub fn bk_log_call(mut bus: bloodhard.Bus, mut bk: BloodstartState, move rec_in: CallTrap, d0_ret: u32) {
     if rec_in.trap_id == TRAP_VBLANK || rec_in.trap_id == TRAP_IDLE_TICK || rec_in.trap_id == TRAP_WAIT_POLL || rec_in.trap_id == TRAP_WAITIO_POLL { return }
     if (rec_in.trap_id == TRAP_GFX_WAITTOF || rec_in.trap_id == TRAP_GFX_WAITTOF_OLD) && bk.wait_tof_active { return }
     let rec = CallTrap {
@@ -1363,7 +1363,7 @@ pub fn bk_log_call(mut bus: amiga_hw.Bus, mut bk: BloodstartState, move rec_in: 
 }
 
 @overflow(wrap)
-pub fn bk_capture_call(mut bus: amiga_hw.Bus, cpu: amiga_hw.Cpu, trap_id: u16) -> CallTrap {
+pub fn bk_capture_call(mut bus: bloodhard.Bus, cpu: bloodhard.Cpu, trap_id: u16) -> CallTrap {
     if trap_id >= TRAP_WHD_BASE && trap_id <= TRAP_WHD_END {
         let off = (trap_id - TRAP_WHD_BASE) * 4u16
         let arg = if off == 0x4Cu16 {
@@ -1445,7 +1445,7 @@ pub fn bloodstart_unimpl_lines(bk: BloodstartState) -> Vec<str> {
     lines
 }
 
-priv fn fill_noop_table(mut bus: amiga_hw.Bus, lib_base: u32, last_lvo: u32) {
+priv fn fill_noop_table(mut bus: bloodhard.Bus, lib_base: u32, last_lvo: u32) {
     let off = 6u32
     while off <= last_lvo {
         install_lvo(mut bus, lib_base, off, TRAP_NOOP)
@@ -1457,7 +1457,7 @@ priv fn fill_noop_table(mut bus: amiga_hw.Bus, lib_base: u32, last_lvo: u32) {
     install_lvo(mut bus, lib_base, 24u32, TRAP_LIB_EXTFUNC)
 }
 
-priv fn init_library_node(mut bus: amiga_hw.Bus, base: u32, name_addr: u32, version: u16, revision: u16, neg_size: u16, pos_size: u16) {
+priv fn init_library_node(mut bus: bloodhard.Bus, base: u32, name_addr: u32, version: u16, revision: u16, neg_size: u16, pos_size: u16) {
     bus.write32(base + 10u32, name_addr)
     bus.write8(base + 8u32, 9u8) // NT_LIBRARY
     bus.write16(base + 16u32, neg_size)
@@ -1467,7 +1467,7 @@ priv fn init_library_node(mut bus: amiga_hw.Bus, base: u32, name_addr: u32, vers
     bus.write32(base + 24u32, name_addr)
 }
 
-fn setup_m5_libraries(mut bus: amiga_hw.Bus) {
+fn setup_m5_libraries(mut bus: bloodhard.Bus) {
     fill_noop_table(mut bus, BK_GADTOOLS_BASE, 132u32)
     fill_noop_table(mut bus, BK_ICON_BASE, 132u32)
     fill_noop_table(mut bus, BK_KEYMAP_BASE, 48u32)
@@ -1662,7 +1662,7 @@ fn setup_m5_libraries(mut bus: amiga_hw.Bus) {
     init_library_node(mut bus, BK_REXX_BASE, BK_DEV_NAMES + 88u32, 40u16, 68u16, 192u16, 34u16)
 }
 
-fn setup_libraries(mut bus: amiga_hw.Bus) {
+fn setup_libraries(mut bus: bloodhard.Bus) {
     fill_noop_table(mut bus, BK_EXEC_BASE, 786u32)
     fill_noop_table(mut bus, BK_GFX_BASE, 1056u32)
     fill_noop_table(mut bus, BK_LAYERS_BASE, 150u32)
@@ -2107,7 +2107,7 @@ fn setup_libraries(mut bus: amiga_hw.Bus) {
 }
 
 // Draw Bloodstart 40.68 animated "Insert Floppy" Copper screen into Chip RAM
-fn setup_idle_screen(mut bus: amiga_hw.Bus, phase: u32) {
+fn setup_idle_screen(mut bus: bloodhard.Bus, phase: u32) {
     let cop = BK_IDLE_COPPER
     let p = cop
     bus.write32(p, 0x008E2C81u32); p += 4u32
@@ -2143,11 +2143,11 @@ fn setup_idle_screen(mut bus: amiga_hw.Bus, phase: u32) {
 
     bus.custom.cop1lc = BK_IDLE_COPPER
     // Keep DSKEN and BLTEN: Kickstart leaves Blitter DMA enabled from boot.
-    let disk = bus.custom.dmacon & amiga_hw.DMA_DISK
-    bus.custom.dmacon = amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER | amiga_hw.DMA_BPL | amiga_hw.DMA_BLITTER | disk
+    let disk = bus.custom.dmacon & bloodhard.DMA_DISK
+    bus.custom.dmacon = bloodhard.DMA_MASTER | bloodhard.DMA_COPPER | bloodhard.DMA_BPL | bloodhard.DMA_BLITTER | disk
 }
 
-fn draw_idle_floppy_art(mut bus: amiga_hw.Bus) {
+fn draw_idle_floppy_art(mut bus: bloodhard.Bus) {
     for i in 0u32..10240u32 {
         bus.write8(BK_IDLE_BPL0 + i, 0u8)
         bus.write8(BK_IDLE_BPL1 + i, 0u8)
@@ -2173,7 +2173,7 @@ fn draw_idle_floppy_art(mut bus: amiga_hw.Bus) {
     }
 }
 
-priv fn bk_list_addtail(mut bus: amiga_hw.Bus, list: u32, node: u32) {
+priv fn bk_list_addtail(mut bus: bloodhard.Bus, list: u32, node: u32) {
     if list == 0u32 || node == 0u32 { return }
     let pred = bus.read32(list + LH_TAILPRED)
     if pred == 0u32 { return }
@@ -2183,7 +2183,7 @@ priv fn bk_list_addtail(mut bus: amiga_hw.Bus, list: u32, node: u32) {
     bus.write32(list + LH_TAILPRED, node)
 }
 
-priv fn bk_init_exec_lists(mut bus: amiga_hw.Bus) {
+priv fn bk_init_exec_lists(mut bus: bloodhard.Bus) {
     exec_new_list(mut bus, BK_EXEC_BASE + 322u32) // MemList
     exec_new_list(mut bus, BK_EXEC_BASE + 336u32) // ResourceList
     exec_new_list(mut bus, BK_EXEC_BASE + 350u32) // DeviceList
@@ -2221,7 +2221,7 @@ priv fn bk_init_exec_lists(mut bus: amiga_hw.Bus) {
     bk_list_addtail(mut bus, BK_EXEC_BASE + 336u32, BK_DISK_RES)
 }
 
-priv fn bk_init_changenum(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn bk_init_changenum(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     bk.td_changenum.clear()
     let u = 0u64
     while u < 4u64 {
@@ -2232,7 +2232,7 @@ priv fn bk_init_changenum(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-fn bootblock_checksum_ok(bus: amiga_hw.Bus) -> bool {
+fn bootblock_checksum_ok(bus: bloodhard.Bus) -> bool {
     let sum = 0u32
     let i = 0u64
     while i < 1024u64 {
@@ -2250,7 +2250,7 @@ fn bootblock_checksum_ok(bus: amiga_hw.Bus) -> bool {
     sum == 0xFFFFFFFFu32
 }
 
-fn try_boot_df0(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> bool {
+fn try_boot_df0(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> bool {
     if !bus.floppy.drive[0u64].inserted || bus.floppy.drive[0u64].data.len() < 1024u64 {
         return false
     }
@@ -2265,7 +2265,7 @@ fn try_boot_df0(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodstart
     bk.booted_disk = true
     // Kickstart strap reads the bootblock through trackdisk, which leaves
     // DMACON DMAEN|DSKEN set. Custom trackloaders poll DSKBLK without enabling disk DMA.
-    bus.custom.dmacon = bus.custom.dmacon | amiga_hw.DMA_MASTER | amiga_hw.DMA_DISK
+    bus.custom.dmacon = bus.custom.dmacon | bloodhard.DMA_MASTER | bloodhard.DMA_DISK
     cpu.a[1u64] = BK_TD_IOREQ
     cpu.a[6u64] = BK_EXEC_BASE
     cpu.a[7u64] = BK_BOOT_SSP - 4u32
@@ -2274,7 +2274,7 @@ fn try_boot_df0(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodstart
     true
 }
 
-priv fn boot_continue(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn boot_continue(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     // Public Amiga bootstrap: bootblock returns D0=0 and A0=entry, else D0!=0.
     // A standard DOS bootblock returns A0=dos_init; mount DF0: and run Startup-Sequence.
     if cpu.d[0u64] == 0u32 && (cpu.a[0u64] == 0u32 || cpu.a[0u64] == BK_DOS_INIT) {
@@ -2290,7 +2290,7 @@ priv fn boot_continue(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
     8u32
 }
 
-priv fn cold_boot(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn cold_boot(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     bus.cia_a.ddra = bus.cia_a.ddra | 0x01u8
     bus.cia_a.pra = bus.cia_a.pra & 0xFEu8
     bk = BloodstartState.new()
@@ -2324,10 +2324,10 @@ priv fn cold_boot(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodsta
     // Kickstart keyboard.device leaves CIA-A SP serial keyboard IRQ (bit 3) and
     // Paula Level-2 PORTS enabled so games installing a $68 ISR receive keys.
     bus.cia_a.icr_mask = bus.cia_a.icr_mask | 0x08u8
-    bus.custom.intena = amiga_hw.INT_MASTER | amiga_hw.INT_VERTB | amiga_hw.INT_PORTS
+    bus.custom.intena = bloodhard.INT_MASTER | bloodhard.INT_VERTB | bloodhard.INT_PORTS
     // Kickstart graphics.library enables Blitter DMA during boot; games like
     // Worms (Blitz Basic 2) expect BLTEN to be set without toggling DMACON.
-    bus.custom.dmacon = bus.custom.dmacon | amiga_hw.DMA_MASTER | amiga_hw.DMA_BLITTER
+    bus.custom.dmacon = bus.custom.dmacon | bloodhard.DMA_MASTER | bloodhard.DMA_BLITTER
 
     if !try_boot_df0(mut cpu, mut bus, mut bk) {
         draw_idle_floppy_art(mut bus)
@@ -2338,7 +2338,7 @@ priv fn cold_boot(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodsta
 
 /// Dispatches $Axxx Bloodstart ROM traps in 100% pure Blood.
 @overflow(wrap)
-pub fn bloodstart_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn bloodstart_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let prev_phys = bus.phys_chip
     bus.phys_chip = true
     if trap_id != TRAP_VBLANK && trap_id != TRAP_IDLE_TICK && bk.trap_hist.len() < 256u64 {
@@ -2373,11 +2373,11 @@ pub fn bloodstart_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bu
         },
         TRAP_VBLANK => { exec_vblank(mut cpu, mut bus, mut bk) },
         TRAP_PORTS => {
-            bus.custom.intreq = bus.custom.intreq & (amiga_hw.INT_PORTS ^ 0xFFFFu16)
+            bus.custom.intreq = bus.custom.intreq & (bloodhard.INT_PORTS ^ 0xFFFFu16)
             extras_cia_irq(mut cpu, mut bus, mut bk, true)
         },
         TRAP_EXTER => {
-            bus.custom.intreq = bus.custom.intreq & (amiga_hw.INT_EXTER ^ 0xFFFFu16)
+            bus.custom.intreq = bus.custom.intreq & (bloodhard.INT_EXTER ^ 0xFFFFu16)
             extras_cia_irq(mut cpu, mut bus, mut bk, false)
         },
         TRAP_IRQ_RESUME => { exec_irq_resume(mut cpu, mut bus, mut bk) },

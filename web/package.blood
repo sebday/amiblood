@@ -8,8 +8,8 @@ Package {
     ffi: Ffi { symbols: ["bw_call"] }
     deps: [
         Dep { name: "web" }
-        Dep { name: "amiga_hw", source: .Path { path: "../hardware" }, caps: [] }
+        Dep { name: "bloodhard", source: .Path { path: "../hardware" }, caps: [] }
         Dep { name: "bloodstart", source: .Path { path: "../rom" }, caps: [] }
-        Dep { name: "amigabos", source: .Path { path: "../os" }, caps: [] }
+        Dep { name: "bloodos", source: .Path { path: "../os" }, caps: [] }
     ]
 }

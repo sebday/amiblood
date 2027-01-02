@@ -28,7 +28,7 @@ pub const LAYERSMART: u32 = 2u32
 pub const LAYERSUPER: u32 = 4u32
 
 @overflow(wrap)
-priv fn layer_info_init(mut bus: amiga_hw.Bus, li: u32) {
+priv fn layer_info_init(mut bus: bloodhard.Bus, li: u32) {
     if li == 0u32 { return }
     let i = 0u32
     while i < LAYERINFO_SIZE {
@@ -38,14 +38,14 @@ priv fn layer_info_init(mut bus: amiga_hw.Bus, li: u32) {
 }
 
 @overflow(wrap)
-pub fn layers_new_layerinfo(mut bus: amiga_hw.Bus) -> u32 {
+pub fn layers_new_layerinfo(mut bus: bloodhard.Bus) -> u32 {
     let li = bk_alloc(mut bus, LAYERINFO_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     layer_info_init(mut bus, li)
     li
 }
 
 @overflow(wrap)
-pub fn layers_dispose_layerinfo(mut bus: amiga_hw.Bus, li: u32) {
+pub fn layers_dispose_layerinfo(mut bus: bloodhard.Bus, li: u32) {
     if li == 0u32 { return }
     let layer = bus.read32(li + LI_TOPLAYER)
     let guard = 0u32
@@ -59,7 +59,7 @@ pub fn layers_dispose_layerinfo(mut bus: amiga_hw.Bus, li: u32) {
 }
 
 @overflow(wrap)
-priv fn gfx_freemem_layers(mut bus: amiga_hw.Bus, block: u32, size: u32) {
+priv fn gfx_freemem_layers(mut bus: bloodhard.Bus, block: u32, size: u32) {
     // Dispose through the same chip/fast heaps AllocMem uses.
     if block == 0u32 || size == 0u32 { return }
     let rounded = (size + 7u32) & 0xFFFFFFF8u32
@@ -78,7 +78,7 @@ priv fn gfx_freemem_layers(mut bus: amiga_hw.Bus, block: u32, size: u32) {
 }
 
 @overflow(wrap)
-priv fn write_rect(mut bus: amiga_hw.Bus, addr: u32, x0: i32, y0: i32, x1: i32, y1: i32) {
+priv fn write_rect(mut bus: bloodhard.Bus, addr: u32, x0: i32, y0: i32, x1: i32, y1: i32) {
     gfx_wword(mut bus, addr, x0)
     gfx_wword(mut bus, addr + 2u32, y0)
     gfx_wword(mut bus, addr + 4u32, x1)
@@ -86,7 +86,7 @@ priv fn write_rect(mut bus: amiga_hw.Bus, addr: u32, x0: i32, y0: i32, x1: i32, 
 }
 
 @overflow(wrap)
-priv fn layer_create(mut bus: amiga_hw.Bus, li: u32, bm: u32, x0: i32, y0: i32, x1: i32, y1: i32, flags: u32, bm2: u32, upfront: bool) -> u32 {
+priv fn layer_create(mut bus: bloodhard.Bus, li: u32, bm: u32, x0: i32, y0: i32, x1: i32, y1: i32, flags: u32, bm2: u32, upfront: bool) -> u32 {
     if li == 0u32 { return 0u32 }
     let layer = bk_alloc(mut bus, LAYER_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     if layer == 0u32 { return 0u32 }
@@ -137,7 +137,7 @@ priv fn layer_create(mut bus: amiga_hw.Bus, li: u32, bm: u32, x0: i32, y0: i32, 
 }
 
 @overflow(wrap)
-pub fn layers_delete_layer(mut bus: amiga_hw.Bus, li: u32, layer: u32) -> u32 {
+pub fn layers_delete_layer(mut bus: bloodhard.Bus, li: u32, layer: u32) -> u32 {
     if layer == 0u32 { return 0u32 }
     let front = bus.read32(layer + LY_FRONT)
     let back = bus.read32(layer + LY_BACK)
@@ -155,7 +155,7 @@ pub fn layers_delete_layer(mut bus: amiga_hw.Bus, li: u32, layer: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn unlink_layer(mut bus: amiga_hw.Bus, li: u32, layer: u32) {
+priv fn unlink_layer(mut bus: bloodhard.Bus, li: u32, layer: u32) {
     let front = bus.read32(layer + LY_FRONT)
     let back = bus.read32(layer + LY_BACK)
     if front != 0u32 { bus.write32(front + LY_BACK, back) }
@@ -168,7 +168,7 @@ priv fn unlink_layer(mut bus: amiga_hw.Bus, li: u32, layer: u32) {
 }
 
 @overflow(wrap)
-pub fn layers_upfront(mut bus: amiga_hw.Bus, li: u32, layer: u32) -> u32 {
+pub fn layers_upfront(mut bus: bloodhard.Bus, li: u32, layer: u32) -> u32 {
     if li == 0u32 || layer == 0u32 { return 0u32 }
     if bus.read32(li + LI_TOPLAYER) == layer { return 1u32 }
     unlink_layer(mut bus, li, layer)
@@ -181,7 +181,7 @@ pub fn layers_upfront(mut bus: amiga_hw.Bus, li: u32, layer: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn layers_behind(mut bus: amiga_hw.Bus, li: u32, layer: u32) -> u32 {
+pub fn layers_behind(mut bus: bloodhard.Bus, li: u32, layer: u32) -> u32 {
     if li == 0u32 || layer == 0u32 { return 0u32 }
     unlink_layer(mut bus, li, layer)
     let top = bus.read32(li + LI_TOPLAYER)
@@ -202,7 +202,7 @@ pub fn layers_behind(mut bus: amiga_hw.Bus, li: u32, layer: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn layers_move(mut bus: amiga_hw.Bus, layer: u32, dx: i32, dy: i32) -> u32 {
+pub fn layers_move(mut bus: bloodhard.Bus, layer: u32, dx: i32, dy: i32) -> u32 {
     if layer == 0u32 { return 0u32 }
     let x0 = gfx_rword(mut bus, layer + LY_BOUNDS) + dx
     let y0 = gfx_rword(mut bus, layer + LY_BOUNDS + 2u32) + dy
@@ -215,7 +215,7 @@ pub fn layers_move(mut bus: amiga_hw.Bus, layer: u32, dx: i32, dy: i32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn layers_size(mut bus: amiga_hw.Bus, layer: u32, dw: i32, dh: i32) -> u32 {
+pub fn layers_size(mut bus: bloodhard.Bus, layer: u32, dw: i32, dh: i32) -> u32 {
     if layer == 0u32 { return 0u32 }
     let x0 = gfx_rword(mut bus, layer + LY_BOUNDS)
     let y0 = gfx_rword(mut bus, layer + LY_BOUNDS + 2u32)
@@ -228,7 +228,7 @@ pub fn layers_size(mut bus: amiga_hw.Bus, layer: u32, dw: i32, dh: i32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn layers_which(mut bus: amiga_hw.Bus, li: u32, x: i32, y: i32) -> u32 {
+pub fn layers_which(mut bus: bloodhard.Bus, li: u32, x: i32, y: i32) -> u32 {
     if li == 0u32 { return 0u32 }
     let layer = bus.read32(li + LI_TOPLAYER)
     let guard = 0u32
@@ -247,7 +247,7 @@ pub fn layers_which(mut bus: amiga_hw.Bus, li: u32, x: i32, y: i32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn layers_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn layers_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     match trap_id {
         TRAP_LAYERS_INITLAYERS => {
             layer_info_init(mut bus, cpu.a[0u64])

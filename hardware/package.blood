@@ -1,5 +1,5 @@
 /// Pure Blood Amiga A1200 hardware emulation core (zero FFI, zero Fs/Stdio).
 /// Motorola 68EC020 CPU, OCS/ECS/AGA chipset, Paula, CIA-A/B, Floppy, and Gayle IDE.
 Package {
-    name: "amiga_hw"
+    name: "bloodhard"
 }

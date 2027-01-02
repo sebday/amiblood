@@ -168,12 +168,12 @@ fn clone_posts(posts: Vec<PostDoc>) -> Vec<PostDoc> {
     out
 }
 
-fn refresh_web_icons(mut os: amigabos.AmigaBos) {
+fn refresh_web_icons(mut os: bloodos.AmigaBos) {
     os.refresh_desktop_icons()
 }
 
-fn populate_web_os(mut os: amigabos.AmigaBos, _posts: Vec<PostDoc>, _about: str) {
-    os.shader_id = amigabos.SHADER_CRT
+fn populate_web_os(mut os: bloodos.AmigaBos, _posts: Vec<PostDoc>, _about: str) {
+    os.shader_id = bloodos.SHADER_CRT
     os.vfs.add_adf_app("OctaMED", 0u8)
     os.vfs.add_adf_app("DeluxePaint", 1u8)
     os.vfs.add_adf_game("Banshee AGA", 27u8)
@@ -210,13 +210,13 @@ fn populate_web_os(mut os: amigabos.AmigaBos, _posts: Vec<PostDoc>, _about: str)
     refresh_web_icons(mut os)
 }
 
-fn add_demo_entry(mut os: amigabos.AmigaBos, title: str, idx: u8) {
-    os.vfs.entries.push(amigabos.VfsEntry {
+fn add_demo_entry(mut os: bloodos.AmigaBos, title: str, idx: u8) {
+    os.vfs.entries.push(bloodos.VfsEntry {
         volume: "Demos:",
         name: title.clone(),
-        kind: amigabos.ENTRY_APP,
-        icon: amigabos.ICON_GAME,
-        app_id: amigabos.APP_ADF_BASE + idx,
+        kind: bloodos.ENTRY_APP,
+        icon: bloodos.ICON_GAME,
+        app_id: bloodos.APP_ADF_BASE + idx,
         slug: "",
         content: "",
     })
@@ -375,7 +375,7 @@ fn web_lower_ascii(s: str) -> str {
     try { out.to_str()? } catch { std.Malformed => s.clone() }
 }
 
-fn web_apply_df0_icons(mut os: amigabos.AmigaBos, icons: [PendingWebDf0Icon]) {
+fn web_apply_df0_icons(mut os: bloodos.AmigaBos, icons: [PendingWebDf0Icon]) {
     for i in 0u64..os.vfs.entries.len() {
         let vol = os.vfs.entries[i].volume
         if !vol.starts_with("DF0:") { continue }
@@ -400,7 +400,7 @@ fn web_apply_df0_icons(mut os: amigabos.AmigaBos, icons: [PendingWebDf0Icon]) {
     }
 }
 
-fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingWebDf0Icon>) {
+fn mount_df0_walk(mut os: bloodos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingWebDf0Icon>) {
     let guard = 0u32
     let key = bloodstart.dos_dir_next(mut emu.bus, bloodstart.DOS_VOL_DF0, dir, 0u32)
     while key != 0u32 && guard < 128u32 {
@@ -416,7 +416,7 @@ fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32
                 let bytes = bloodstart.dos_read_entry(mut emu.bus, bloodstart.DOS_VOL_DF0, key)
                 let low = web_lower_ascii(full.clone())
                 if low.ends_with(".info") {
-                    let parsed = amigabos.parse_amiga_info(bytes.view_of())
+                    let parsed = bloodos.parse_amiga_info(bytes.view_of())
                     if parsed is .Some(bm) {
                         let bm_idx = os.vfs.add_bitmap(move bm)
                         icons.push(PendingWebDf0Icon { stem_lo: low[0u64..low.len() - 5u64].clone(), bm_idx })
@@ -547,7 +547,7 @@ fn df0_adf_read_file(data: [u8], header: u32) -> Vec<u8> {
     out
 }
 
-fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingWebDf0Icon>) {
+fn mount_adf_walk(mut os: bloodos.AmigaBos, data: [u8], dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingWebDf0Icon>) {
     let slot = 0u32
     while slot < 72u32 {
         let key = df0_adf_u32(data, dir.to_u64() * 512u64 + 24u64 + slot.to_u64() * 4u64)
@@ -567,7 +567,7 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
                     let bytes = df0_adf_read_file(data, key)
                     let low = web_lower_ascii(full.clone())
                     if low.ends_with(".info") {
-                        let parsed = amigabos.parse_amiga_info(bytes.view_of())
+                        let parsed = bloodos.parse_amiga_info(bytes.view_of())
                         if parsed is .Some(bm) {
                             let bm_idx = os.vfs.add_bitmap(move bm)
                             icons.push(PendingWebDf0Icon { stem_lo: low[0u64..low.len() - 5u64].clone(), bm_idx })
@@ -583,7 +583,7 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
     }
 }
 
-fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
+fn mount_df0_into_os(mut os: bloodos.AmigaBos, mut emu: bloodstart.Amiga) {
     os.vfs.clear_volume("DF0:")
     let icons = Vec.new<PendingWebDf0Icon>()
     let before = os.vfs.entries.len()
@@ -693,14 +693,14 @@ fn begin_disk_load(mut s: State, idx: u8, mut cmds: web.Cmds<Msg>) {
 fn mount_live_df0(mut s: State) {
     ensure_os(mut s)
     if s.os_handle == 0u64 || s.emu_handle == 0u64 { return }
-    let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+    let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
     let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else {
-        let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+        let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
         return
     }
     mount_df0_into_os(mut os, mut emu)
     let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
-    let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+    let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
 }
 
 fn insert_loaded_disks(mut s: State) -> bool {
@@ -786,12 +786,12 @@ fn stop_a1200(mut s: State) {
     s.gpu_inited = false
     ensure_os(mut s)
     if s.os_handle != 0u64 {
-        let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+        let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
         os.vfs.clear_volume("DF0:")
         refresh_web_icons(mut os)
         os.close_a1200_window()
         os.set_a1200_view(false, false, s.active_title.clone(), false)
-        let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+        let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
     }
 }
 
@@ -927,7 +927,7 @@ fn consume_fifo(q0: i32, q1: i32, q2: i32, ds: i32) -> (i32, i32, i32) {
 // Compute the per-frame JOY0DAT delta to steer a locked hardware Sprite 0 cursor
 // onto (s.mx, s.my), subtracting in-flight deltas from the last 3 frames so
 // 1-2 frame VBlank/Copper pipeline delays converge deadbeat without oscillation.
-fn spr0_steer_delta(mut s: State, c: amiga_hw.Custom) -> (i32, i32) {
+fn spr0_steer_delta(mut s: State, c: bloodhard.Custom) -> (i32, i32) {
     s.pending_dx = 0i32
     s.pending_dy = 0i32
     if s.spr0_stall >= 6u8 {
@@ -944,7 +944,7 @@ fn spr0_steer_delta(mut s: State, c: amiga_hw.Custom) -> (i32, i32) {
     (mouse_chunk_spr(ex / scale_x), mouse_chunk_spr(ey))
 }
 
-fn update_spr0_tracker(mut s: State, c: amiga_hw.Custom, hires: bool, cdx: i32, cdy: i32, rmb_held: bool) {
+fn update_spr0_tracker(mut s: State, c: bloodhard.Custom, hires: bool, cdx: i32, cdy: i32, rmb_held: bool) {
     if !c.spr0_valid {
         s.spr0_prev_valid = false
         s.spr0_sent_dx = 0i32
@@ -1109,8 +1109,8 @@ fn finish_adf_fetch(mut s: State, move res: Result<web.Reply, web.FetchErr>, slo
     }
 }
 
-fn make_os(posts: Vec<PostDoc>, about: str) -> amigabos.AmigaBos {
-    let os = amigabos.AmigaBos.new()
+fn make_os(posts: Vec<PostDoc>, about: str) -> bloodos.AmigaBos {
+    let os = bloodos.AmigaBos.new()
     populate_web_os(mut os, posts, about)
     os
 }
@@ -1204,7 +1204,7 @@ fn i16_to_f32_stereo(samples: [i16]) -> Vec<f32> {
 fn map_ptr(s: State, nx: f32, ny: f32) -> (i32, i32) {
     let u = nx
     let v = ny
-    if s.shader_id == amigabos.SHADER_CRT {
+    if s.shader_id == bloodos.SHADER_CRT {
         let cx = u * 2.0f32 - 1.0f32
         let cy = v * 2.0f32 - 1.0f32
         let r2 = cx * cx + cy * cy
@@ -1264,7 +1264,7 @@ fn overlay_title(mode: u8) -> str {
     else { "Bloodbench 0.1" }
 }
 
-fn hit_web_icon(os: amigabos.AmigaBos, mx: i32, my: i32) -> u8 {
+fn hit_web_icon(os: bloodos.AmigaBos, mx: i32, my: i32) -> u8 {
     for i in 0u64..os.icons.len() {
         let ic = os.icons[i]
         if mx >= ic.x - 16i32 && mx < ic.x + 60i32 && my >= ic.y && my < ic.y + 36i32 {
@@ -1277,14 +1277,14 @@ fn hit_web_icon(os: amigabos.AmigaBos, mx: i32, my: i32) -> u8 {
 fn apply_web_icon(mut s: State, app_id: u8) {
     if app_id == APP_WEB_ABOUT {
         if s.os_handle == 0u64 { return }
-        let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
-        let body = if s.about.len() > 0u64 { s.about.clone() } else { amigabos.default_about_text() }
+        let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
+        let body = if s.about.len() > 0u64 { s.about.clone() } else { bloodos.default_about_text() }
         os.open_text("About Seb", "/about/", body)
-        let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+        let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
     }
 }
 
-fn handle_os_actions(mut s: State, acts: Vec<amigabos.OsAction>, mut cmds: web.Cmds<Msg>) {
+fn handle_os_actions(mut s: State, acts: Vec<bloodos.OsAction>, mut cmds: web.Cmds<Msg>) {
     let aud = web.AudioBuf.new()
     for i in 0u64..acts.len() {
         match acts[i] {
@@ -1467,7 +1467,7 @@ fn amiga_raw_from_key(key: str) -> u8 {
 }
 
 fn shader_linear(id: u8) -> bool {
-    id != amigabos.SHADER_SHARP
+    id != bloodos.SHADER_SHARP
 }
 
 fn present_fb(mut s: State, fb: [u32], mut cmds: web.Cmds<Msg>) {
@@ -1508,7 +1508,7 @@ fn present_fb(mut s: State, fb: [u32], mut cmds: web.Cmds<Msg>) {
             g.update_texture_rgba(TEX_ID, tw, th, rgba.view_of())
         }
     }
-    let prog = if s.shader_id == amigabos.SHADER_CRT {
+    let prog = if s.shader_id == bloodos.SHADER_CRT {
         PROG_CRT
     } else {
         PROG_SHARP
@@ -1544,12 +1544,12 @@ fn play_paula(mut s: State, samples: [i16], mut cmds: web.Cmds<Msg>) {
     cmds.audio(aud.to_vec())
 }
 
-fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
+fn sync_bloodbench_68k(mut os: bloodos.AmigaBos, mut emu: bloodstart.Amiga) {
     if !emu.bk.wb_host { return }
     let src = emu.wb_windows()
-    let wins = Vec.new<amigabos.Host68kWin>()
+    let wins = Vec.new<bloodos.Host68kWin>()
     for i in 0u64..src.len() {
-        wins.push(amigabos.Host68kWin {
+        wins.push(bloodos.Host68kWin {
             kick_win: src[i].win,
             x: src[i].x,
             y: src[i].y,
@@ -1636,9 +1636,9 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
         let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
         stop_a1200(mut s)
         if s.os_handle != 0u64 {
-            if std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) is .Some(os) {
+            if std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) is .Some(os) {
                 os.set_status("$exited_title exited")
-                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
             }
         }
         return false
@@ -1652,13 +1652,13 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
         present_fb(mut s, emu.bus.custom.fb.view_of(), mut cmds)
     }
     if s.os_handle != 0u64 {
-        let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else {
+        let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else {
             let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
             return audio_active
         }
         sync_bloodbench_68k(mut os, mut emu)
         os.set_a1200_view(true, s.mode == MODE_KICK, s.active_title.clone(), audio_active && !s.muted)
-        let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+        let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
     }
     let _ = std.hot.try_box_put<bloodstart.Amiga>(s.emu_handle, move emu)
     audio_active
@@ -1667,33 +1667,33 @@ fn tick_live_emu(mut s: State, present_kick: bool, mut cmds: web.Cmds<Msg>) -> b
 fn step_bench(mut s: State, mut cmds: web.Cmds<Msg>) {
     ensure_os(mut s)
     if s.os_handle == 0u64 { return }
-    let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+    let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
     os.step()
     let acts = os.take_actions()
     s.shader_id = os.shader_id
     s.muted = os.muted
     s.boot_done = os.booted
-    let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+    let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
     handle_os_actions(mut s, acts, mut cmds)
     if s.mode != MODE_BENCH { return }
     if s.emu_live {
         let _ = tick_live_emu(mut s, false, mut cmds)
     } else if s.os_handle != 0u64 {
-        let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+        let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
         os.set_a1200_view(false, false, s.active_title.clone(), false)
-        let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+        let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
     }
-    let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+    let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
     os.render()
     s.shader_id = os.shader_id
     s.muted = os.muted
-    s.dark_theme = os.palette_id == amigabos.PAL_DARK
+    s.dark_theme = os.palette_id == bloodos.PAL_DARK
     s.boot_done = os.booted
     s.fb_w = os.fb_w.to_u32()
     s.fb_h = os.fb_h.to_u32()
     s.wide = os.widescreen_pref
     present_fb(mut s, os.fb.view_of(), mut cmds)
-    let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+    let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
 }
 
 fn step_kick(mut s: State, mut cmds: web.Cmds<Msg>) {
@@ -1706,7 +1706,7 @@ fn step_kick(mut s: State, mut cmds: web.Cmds<Msg>) {
 }
 
 pub fn init(move p: Props) -> State {
-    let about = if p.about.len() > 0u64 { p.about.clone() } else { amigabos.default_about_text() }
+    let about = if p.about.len() > 0u64 { p.about.clone() } else { bloodos.default_about_text() }
     let os = make_os(clone_posts(p.posts), about.clone())
     let handle = match std.hot.try_box_new(move os) {
         .Ok(h) => h,
@@ -1720,7 +1720,7 @@ pub fn init(move p: Props) -> State {
         tex_linear: false,
         aud_inited: false,
         muted: false,
-        shader_id: amigabos.SHADER_CRT,
+        shader_id: bloodos.SHADER_CRT,
         mode: MODE_BENCH,
         tick: 0u64,
         cv_w: 1280.0f32,
@@ -1820,9 +1820,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             if s.mode == MODE_BENCH {
                 ensure_os(mut s)
                 if s.os_handle != 0u64 {
-                    let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                    let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                     os.on_pointer_move(mx, my)
-                    let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                    let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
                 }
             } else if s.mode == MODE_KICK {
                 if !s.ptr_synced {
@@ -1870,7 +1870,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             } else if s.mode == MODE_BENCH {
                 ensure_os(mut s)
                 if s.os_handle != 0u64 {
-                    let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                    let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                     let app = hit_web_icon(os, mx, my)
                     os.on_pointer_down(mx, my, button)
                     let kick_hit = os.kick_hit
@@ -1878,7 +1878,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                     let kick_x = os.kick_hit_x
                     let kick_y = os.kick_hit_y
                     let acts = os.take_actions()
-                    let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                    let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
                     if kick_hit && s.emu_handle != 0u64 {
                         let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                         let btn68 = if button == 0u8 { 1u8 } else { 0u8 }
@@ -1908,14 +1908,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                 s.wait_rmb_release = false
             }
             if s.mode == MODE_BENCH && s.os_handle != 0u64 {
-                let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                 os.on_pointer_up(button)
                 let kick_hit = os.kick_hit
                 let kick_win = os.kick_hit_win
                 let kick_x = os.kick_hit_x
                 let kick_y = os.kick_hit_y
                 let acts = os.take_actions()
-                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
                 if kick_hit && s.emu_handle != 0u64 {
                     let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                     emu.wb_send_mouse(kick_win, kick_x, kick_y, 0u8)
@@ -1951,11 +1951,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                 }
                 ensure_os(mut s)
                 if s.os_handle != 0u64 {
-                    let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                    let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                     let kick = os.active_kick_win()
                     if kick != 0u32 && s.emu_handle != 0u64 {
                         let raw = amiga_raw_from_key(key)
-                        let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                        let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
                         if raw != 0xFFu8 {
                             let .Some(emu) = std.hot.try_box_take<bloodstart.Amiga>(s.emu_handle) else { return }
                             emu.wb_send_key(kick, raw)
@@ -1968,7 +1968,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                         os.on_key_ascii(ch)
                     }
                     let acts = os.take_actions()
-                    let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                    let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
                     handle_os_actions(mut s, acts, mut cmds)
                 }
             } else if s.mode == MODE_KICK {
@@ -2030,9 +2030,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             s.theme_locked = true
             ensure_os(mut s)
             if s.os_handle != 0u64 {
-                let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
-                os.palette_id = if dark { amigabos.PAL_DARK } else { amigabos.PAL_LIGHT }
-                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
+                os.palette_id = if dark { bloodos.PAL_DARK } else { bloodos.PAL_LIGHT }
+                let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
             }
         },
         .SetRackTab(tab) => {
@@ -2042,28 +2042,28 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
             s.shader_id = sh
             ensure_os(mut s)
             if s.os_handle != 0u64 {
-                let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                 os.shader_id = sh
-                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
             }
         },
         .ToggleCrt => {
-            let sh = if s.shader_id == amigabos.SHADER_CRT { amigabos.SHADER_SHARP } else { amigabos.SHADER_CRT }
+            let sh = if s.shader_id == bloodos.SHADER_CRT { bloodos.SHADER_SHARP } else { bloodos.SHADER_CRT }
             s.shader_id = sh
             ensure_os(mut s)
             if s.os_handle != 0u64 {
-                let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                 os.shader_id = sh
-                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
             }
         },
         .ToggleMute => {
             s.muted = !s.muted
             ensure_os(mut s)
             if s.os_handle != 0u64 {
-                let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                 os.muted = s.muted
-                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
             }
             let aud = web.AudioBuf.new()
             aud.set_master_gain(if s.muted { 0.0f32 } else { 1.0f32 })
@@ -2123,9 +2123,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                     s.dark_theme = is_dark
                     ensure_os(mut s)
                     if s.os_handle != 0u64 {
-                        let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
-                        os.palette_id = if is_dark { amigabos.PAL_DARK } else { amigabos.PAL_LIGHT }
-                        let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                        let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
+                        os.palette_id = if is_dark { bloodos.PAL_DARK } else { bloodos.PAL_LIGHT }
+                        let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
                     }
                     if !changed {
                         cmds.skip_draw()
@@ -2144,9 +2144,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
                             let dy = if rep.body[0u64] == 1u8 { 1i32 } else { -1i32 }
                             ensure_os(mut s)
                             if s.os_handle != 0u64 {
-                                let .Some(os) = std.hot.try_box_take<amigabos.AmigaBos>(s.os_handle) else { return }
+                                let .Some(os) = std.hot.try_box_take<bloodos.AmigaBos>(s.os_handle) else { return }
                                 os.on_wheel(dy)
-                                let _ = std.hot.try_box_put<amigabos.AmigaBos>(s.os_handle, move os)
+                                let _ = std.hot.try_box_put<bloodos.AmigaBos>(s.os_handle, move os)
                             }
                         }
                     },
@@ -2419,7 +2419,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     let chassis_cls = if is_wide { "crt-chassis is-wide" } else { "crt-chassis" }
     let stage_cls = if is_wide { "amiga-stage is-wide" } else { "amiga-stage" }
     let led_cls = if s.loading { "crt-led is-loading" } else { "crt-led is-on" }
-    let is_crt = s.shader_id == amigabos.SHADER_CRT
+    let is_crt = s.shader_id == bloodos.SHADER_CRT
 
     v.div(class: shell_cls) { v =>
         v.header(class: "amiga-masthead") { v =>
@@ -2598,7 +2598,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
                                     v.span(class: "crt-stripe s3") { _ => }
                                 }
                                 v.span(class: "crt-brand__name") { v => v.text("AMIBLOOD") }
-                                let next_shader = if is_crt { amigabos.SHADER_SHARP } else { amigabos.SHADER_CRT }
+                                let next_shader = if is_crt { bloodos.SHADER_SHARP } else { bloodos.SHADER_CRT }
                                 let mode_lbl = if is_crt { "1084S" } else { "SHARP" }
                                 let mode_cls = if is_crt { "crt-brand__model is-crt" } else { "crt-brand__model" }
                                 v.button("crt-mode", mode_lbl, .SetShader(next_shader), class: mode_cls, title: "Switch monitor shader (Alt+C)")

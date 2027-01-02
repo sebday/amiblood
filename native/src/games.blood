@@ -1,4 +1,4 @@
-namespace amiga
+namespace amiblood
 
 // Workbench Games disk: one desktop icon per title in the internal games folder.
 // Double-clicking an icon runs a tiny tool that asks the emulator to insert
@@ -95,19 +95,19 @@ priv fn zip_adf_members(zip: [u8]) -> Vec<Vec<u8>> {
             break
         }
         let name = zip_name(zip, name_at, namelen)
-        if uncomp == amiga_hw.ADF_SIZE && adf_member_name(name) {
-            if method == 0u16 && comp == amiga_hw.ADF_SIZE {
-                let adf = Vec.filled<u8>(amiga_hw.ADF_SIZE, 0u8)
+        if uncomp == bloodhard.ADF_SIZE && adf_member_name(name) {
+            if method == 0u16 && comp == bloodhard.ADF_SIZE {
+                let adf = Vec.filled<u8>(bloodhard.ADF_SIZE, 0u8)
                 let i = 0u64
-                while i < amiga_hw.ADF_SIZE {
+                while i < bloodhard.ADF_SIZE {
                     adf[i] = zip[data_at + i]
                     i = i + 1u64
                 }
                 out.push(move adf)
             } else if method == 8u16 {
                 let packed = zip_slice(zip, data_at, comp)
-                let inflated = try { std.compress.deflate.inflate_raw(packed.view_of(), amiga_hw.ADF_SIZE)? } catch { std.compress.deflate.Error.Malformed => Vec.new<u8>(), std.compress.deflate.Error.Truncated => Vec.new<u8>(), std.compress.deflate.Error.OutputTooLarge => Vec.new<u8>(), std.compress.deflate.Error.ChecksumMismatch => Vec.new<u8>(), std.compress.deflate.Error.BlockLimit => Vec.new<u8>(), std.compress.deflate.Error.UnsupportedDictionary => Vec.new<u8>() }
-                if inflated.len() == amiga_hw.ADF_SIZE {
+                let inflated = try { std.compress.deflate.inflate_raw(packed.view_of(), bloodhard.ADF_SIZE)? } catch { std.compress.deflate.Error.Malformed => Vec.new<u8>(), std.compress.deflate.Error.Truncated => Vec.new<u8>(), std.compress.deflate.Error.OutputTooLarge => Vec.new<u8>(), std.compress.deflate.Error.ChecksumMismatch => Vec.new<u8>(), std.compress.deflate.Error.BlockLimit => Vec.new<u8>(), std.compress.deflate.Error.UnsupportedDictionary => Vec.new<u8>() }
+                if inflated.len() == bloodhard.ADF_SIZE {
                     out.push(move inflated)
                 }
             }
@@ -177,7 +177,7 @@ priv fn read_adf_path(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails {
         return Option.None
     }
     let bytes = std.sys.Fs.read(path)?
-    if bytes.len() == amiga_hw.ADF_SIZE {
+    if bytes.len() == bloodhard.ADF_SIZE {
         Option.Some(move bytes)
     } else {
         Option.None
@@ -349,7 +349,7 @@ fn icon_name(title: str) -> str {
 // Build Games.adf with launchers on the disk root, left out onto the Workbench desktop.
 // Workbench 3.1 reads volume:.backdrop and shows those icons on the desktop.
 pub fn build_games_adf(games: [GameDisk]) -> Vec<u8> {
-    let files = Vec.new<amiga_hw.OfsFile>()
+    let files = Vec.new<bloodhard.OfsFile>()
     let backdrop = std.bytes.Bytes.new()
     let i = 0u64
     while i < games.len() {
@@ -357,15 +357,15 @@ pub fn build_games_adf(games: [GameDisk]) -> Vec<u8> {
         let row = i / 4u64
         let x = (118u64 + col * 128u64).to_i32()
         let y = (16u64 + row * 54u64).to_i32()
-        files.push(amiga_hw.OfsFile { name: games[i].title.clone(), data: amiga_hw.ofs_launch_exe((i + 1u64).to_u32()) })
-        files.push(amiga_hw.OfsFile { name: icon_name(games[i].title), data: amiga_hw.ofs_tool_icon(x, y) })
+        files.push(bloodhard.OfsFile { name: games[i].title.clone(), data: bloodhard.ofs_launch_exe((i + 1u64).to_u32()) })
+        files.push(bloodhard.OfsFile { name: icon_name(games[i].title), data: bloodhard.ofs_tool_icon(x, y) })
         backdrop.push_byte(58u8)
         backdrop.push_str(games[i].title)
         backdrop.push_byte(10u8)
         i = i + 1u64
     }
-    files.push(amiga_hw.OfsFile { name: ".backdrop", data: backdrop.into_vec() })
-    amiga_hw.ofs_adf("Games", files.view_of())
+    files.push(bloodhard.OfsFile { name: ".backdrop", data: backdrop.into_vec() })
+    bloodhard.ofs_adf("Games", files.view_of())
 }
 
 pub fn write_games_adf(games: [GameDisk]) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {

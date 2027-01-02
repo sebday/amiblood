@@ -5,17 +5,17 @@ namespace bloodstart
 // V36 returns the next data-stream pointer in D0. Default word size, 'l' for long.
 
 @overflow(wrap)
-priv fn raw_u16(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
+priv fn raw_u16(mut bus: bloodhard.Bus, addr: u32) -> u32 {
     bus.read16(addr).to_u32()
 }
 
 @overflow(wrap)
-priv fn raw_u32(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
+priv fn raw_u32(mut bus: bloodhard.Bus, addr: u32) -> u32 {
     bus.read32(addr)
 }
 
 @overflow(wrap)
-priv fn raw_cstr(mut bus: amiga_hw.Bus, addr: u32, limit: u32) -> Vec<u8> {
+priv fn raw_cstr(mut bus: bloodhard.Bus, addr: u32, limit: u32) -> Vec<u8> {
     let out = Vec.new<u8>()
     if addr == 0u32 { return out }
     let n = 0u32
@@ -101,7 +101,7 @@ priv fn raw_push_text(mut out: Vec<u8>, text: [u8], width: u32, left: bool) {
 }
 
 @overflow(wrap)
-priv fn raw_format(mut bus: amiga_hw.Bus, fmt: u32, data0: u32) -> (Vec<u8>, u32) {
+priv fn raw_format(mut bus: bloodhard.Bus, fmt: u32, data0: u32) -> (Vec<u8>, u32) {
     let out = Vec.new<u8>()
     let data = data0
     let at = fmt
@@ -182,7 +182,7 @@ priv fn raw_format(mut bus: amiga_hw.Bus, fmt: u32, data0: u32) -> (Vec<u8>, u32
 }
 
 @overflow(wrap)
-priv fn raw_emit_next(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn raw_emit_next(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if bk.raw_at < bk.raw_out.len().to_u32() {
         let ch = bk.raw_out[bk.raw_at.to_u64()]
         bk.raw_at += 1u32
@@ -208,7 +208,7 @@ priv fn raw_emit_next(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 }
 
 @overflow(wrap)
-pub fn exec_rawdofmt(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_rawdofmt(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let fmt = cpu.a[0u64]
     let data = cpu.a[1u64]
     let put = cpu.a[2u64]
@@ -235,7 +235,7 @@ pub fn exec_rawdofmt(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blood
 }
 
 @overflow(wrap)
-pub fn rawfmt_cont(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn rawfmt_cont(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if !bk.raw_active {
         cpu.d[0u64] = 0u32
         return 8u32

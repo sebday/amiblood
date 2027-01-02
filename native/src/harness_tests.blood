@@ -1,4 +1,4 @@
-namespace amiga
+namespace amiblood
 
 test "harness parser ignores comments and blank lines" {
     let cmds = harness_parse_script("# boot\n\nwait 12\ninspect\n")?
@@ -35,10 +35,10 @@ test "harness parser accepts dump-display" {
 }
 
 test "bloodbench inspect lists the pointer and desktop icons" {
-    let os = amigabos.AmigaBos.new()
-    os.icons.push(amigabos.DeskIcon {
-        x: 152i32, y: 112i32, kind: amigabos.ICON_GAME, label: "Deluxe Galaga",
-        volume: "", app_id: amigabos.APP_ADF_BASE + 2u8, selected: false,
+    let os = bloodos.AmigaBos.new()
+    os.icons.push(bloodos.DeskIcon {
+        x: 152i32, y: 112i32, kind: bloodos.ICON_GAME, label: "Deluxe Galaga",
+        volume: "", app_id: bloodos.APP_ADF_BASE + 2u8, selected: false,
     })
     os.on_pointer_move(168i32, 124i32)
     let json = harness_inspect_os_json(os, 3u64)
@@ -242,7 +242,7 @@ test "bloodbench opens apps, demos, and games fullscreen in both Enhanced and Cl
     provide { std.sys.Host } {
         let live = bloodbench_live_new()?
         live.os.skip_boot()
-        assert live.os.ui_mode == amigabos.MODE_ENHANCED
+        assert live.os.ui_mode == bloodos.MODE_ENHANCED
 
         // Enhanced mode: DeluxePaint launches fullscreen (aligned with web).
         assert live.os.open_named("DeluxePaint")
@@ -278,7 +278,7 @@ test "bloodbench opens apps, demos, and games fullscreen in both Enhanced and Cl
 
         // Classic 3.1 mode: OctaMED also launches fullscreen.
         bloodbench_stop(mut live)?
-        live.os.ui_mode = amigabos.MODE_CLASSIC
+        live.os.ui_mode = bloodos.MODE_CLASSIC
         assert live.os.open_named("OctaMED")
         bloodbench_apply_actions(mut live)?
         assert live.emu_live
@@ -514,7 +514,7 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             assert m.cpu.last_exc == 0u32
             assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.bplcon0 == 0x6200u16
-            assert m.bus.custom.fb_h == amiga_hw.FB_H
+            assert m.bus.custom.fb_h == bloodhard.FB_H
             // Auto-loaded 64-colour AGA BoingBall canvas is already open; drag a brushstroke on it.
             let before = harness_fb_hash(m.bus.custom.fb.view_of())
             m.set_mouse(-120i32, -120i32, false, false)
@@ -650,7 +650,7 @@ test "Nexus 7 boots and renders on Bloodstart" {
             m.run_frames(800u64)
             assert m.cpu.linef_count == 0u64
             assert m.bk.unimpl_seen == 0u32
-            assert (m.cpu.sr & amiga_hw.SR_S) == 0u16
+            assert (m.cpu.sr & bloodhard.SR_S) == 0u16
             assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 3.0
             assert m.bus.custom.bplcon0 != 0x0001u16
         }
@@ -891,7 +891,7 @@ test "Worms enters a live match, moves a worm, and plays fire audio" {
             }
             assert red > 100u32
             let before = harness_fb_hash(m.bus.custom.fb.view_of())
-            assert (m.bus.custom.dmacon & amiga_hw.DMA_BLITTER) != 0u16
+            assert (m.bus.custom.dmacon & bloodhard.DMA_BLITTER) != 0u16
             m.push_key(0x4Eu8)
             m.run_frames(20u64)
             m.push_key(0xCEu8)
@@ -1021,9 +1021,9 @@ test "The Settlers boots past the intro into the live map and follows the mouse"
             assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.fb_vstart == 32u32
             assert m.bus.custom.fb_h >= 273u64
-            assert m.bus.custom.fb.len() == amiga_hw.FB_W * m.bus.custom.fb_h
+            assert m.bus.custom.fb.len() == bloodhard.FB_W * m.bus.custom.fb_h
             let toolbar_px = 0u64
-            let ti = 256u64 * amiga_hw.FB_W
+            let ti = 256u64 * bloodhard.FB_W
             while ti < m.bus.custom.fb.len() {
                 if (m.bus.custom.fb[ti] & 0x00FFFFFFu32) != 0u32 {
                     toolbar_px += 1u64
@@ -1047,9 +1047,9 @@ test "The Settlers expands PAL overscan to 273 lines and renders bottom toolbar"
             assert m.bk.unimpl_seen == 0u32
             assert m.bus.custom.fb_vstart == 32u32
             assert m.bus.custom.fb_h >= 273u64
-            assert m.bus.custom.fb.len() == amiga_hw.FB_W * m.bus.custom.fb_h
+            assert m.bus.custom.fb.len() == bloodhard.FB_W * m.bus.custom.fb_h
             let overscan_lit = 0u64
-            let i = 256u64 * amiga_hw.FB_W
+            let i = 256u64 * bloodhard.FB_W
             while i < m.bus.custom.fb.len() {
                 if (m.bus.custom.fb[i] & 0x00FFFFFFu32) != 0u32 {
                     overscan_lit += 1u64
@@ -1126,7 +1126,7 @@ test "Bloodbench Mount Disk Folder groups multi-disk ADFs on DH1 and ejects clea
 
         let tmp = "/tmp/amiblood-test-dh1"
         std.sys.Fs.make_dir_all(tmp)?
-        let blank = Vec.filled<u8>(amiga_hw.ADF_SIZE, 0u8)
+        let blank = Vec.filled<u8>(bloodhard.ADF_SIZE, 0u8)
         std.sys.Fs.write("${tmp}/TestGame-1.adf", blank.clone())?
         std.sys.Fs.write("${tmp}/TestGame-2.adf", blank.clone())?
         std.sys.Fs.write("${tmp}/TestGame-3.adf", blank.clone())?
@@ -1142,7 +1142,7 @@ test "Bloodbench Mount Disk Folder groups multi-disk ADFs on DH1 and ejects clea
 
         // Launching grouped 3-disk game loads Disk 1 in DF0, Disk 2 in DF1, queues 3 disks fullscreen.
         let .Some(ent_i) = live.os.vfs.find("DH1:", "TestGame") else { assert false; return }
-        let idx = live.os.vfs.entries[ent_i].app_id - amigabos.APP_ADF_BASE
+        let idx = live.os.vfs.entries[ent_i].app_id - bloodos.APP_ADF_BASE
         bloodbench_launch(mut live, idx)?
         assert live.emu_live
         assert live.screen_mode == 1u8
@@ -1386,7 +1386,7 @@ test "Bloodbench Drop ADF and DH1 mount accept zipped ADF archives" {
     provide { std.sys.Host } {
         let tmp = "/tmp/amiblood-test-zip-adf"
         std.sys.Fs.make_dir_all(tmp)?
-        let blank = Vec.filled<u8>(amiga_hw.ADF_SIZE, 0u8)
+        let blank = Vec.filled<u8>(bloodhard.ADF_SIZE, 0u8)
         let zip_bytes = harness_build_stored_zip_one("ZippedDisk.adf", blank.view_of())
         let zip_path = "${tmp}/ZippedGame.zip"
         std.sys.Fs.write(zip_path.clone(), zip_bytes)?
@@ -1506,7 +1506,7 @@ test "WHDLoad zip .info icon extracts and decodes via parse_amiga_info" {
             let info_opt = bloodstart.zip_extract_primary_info(zbytes.view_of())
             match info_opt {
                 .Some(ibytes) => {
-                    match amigabos.parse_amiga_info(ibytes.view_of()) {
+                    match bloodos.parse_amiga_info(ibytes.view_of()) {
                         .Some(bm) => {
                             assert bm.w > 0i32 && bm.w <= 42i32
                             assert bm.h > 0i32 && bm.h <= 22i32
@@ -1526,7 +1526,7 @@ test "WHDLoad zip .info icon extracts and decodes via parse_amiga_info" {
 }
 
 test "df0_apply_pending_icons matches root and nested DF0 .info icons and hides .info entries" {
-    let os = amigabos.AmigaBos.new()
+    let os = bloodos.AmigaBos.new()
     os.vfs.add_df0_file("OctaMED", true, "")
     os.vfs.add_df0_file("OctaMED.info", false, "")
     os.vfs.add_df0_dir("Fonts")
@@ -1535,9 +1535,9 @@ test "df0_apply_pending_icons matches root and nested DF0 .info icons and hides 
     os.vfs.add_df0_file("Fonts/octamed.info", false, "")
     os.vfs.add_df0_file("Fonts/plain", false, "")
 
-    let bm0 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFFFFFFFFu32], sel_pixels: [] })
-    let bm1 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFF00FF00u32], sel_pixels: [] })
-    let bm2 = os.vfs.add_bitmap(amigabos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFF0000FFu32], sel_pixels: [] })
+    let bm0 = os.vfs.add_bitmap(bloodos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFFFFFFFFu32], sel_pixels: [] })
+    let bm1 = os.vfs.add_bitmap(bloodos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFF00FF00u32], sel_pixels: [] })
+    let bm2 = os.vfs.add_bitmap(bloodos.IconBitmap { w: 1i32, h: 1i32, pixels: [0xFF0000FFu32], sel_pixels: [] })
     let pending: Vec<PendingDf0Icon> = [
         PendingDf0Icon { stem_lo: "octamed", bm_idx: bm0 },
         PendingDf0Icon { stem_lo: "fonts", bm_idx: bm1 },

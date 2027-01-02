@@ -112,10 +112,10 @@ priv fn disk_build_test_library() -> Vec<u8> {
 }
 
 test "Bloodstart OpenLibrary loads a disk library from DF0" {
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "disktest.library", data: disk_build_test_library() }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "disktest.library", data: disk_build_test_library() }
     ]
-    let adf = amiga_hw.ofs_adf("LibDos", files)
+    let adf = bloodhard.ofs_adf("LibDos", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)
@@ -139,10 +139,10 @@ test "Bloodstart OpenLibrary loads a disk library from DF0" {
 }
 
 test "Bloodstart OpenLibrary loads a compressor library by drawer path" {
-    let files: [amiga_hw.OfsFile; 1] = [
-        amiga_hw.OfsFile { name: "disktest.library", data: disk_build_test_library() }
+    let files: [bloodhard.OfsFile; 1] = [
+        bloodhard.OfsFile { name: "disktest.library", data: disk_build_test_library() }
     ]
-    let adf = amiga_hw.ofs_adf_drawer("LibDos", "compressors", files)
+    let adf = bloodhard.ofs_adf_drawer("LibDos", "compressors", files)
     let m = dos_boot_machine()
     assert m.insert_adf(0u64, move adf, true)
     dos_mount_boot(mut m.bus)

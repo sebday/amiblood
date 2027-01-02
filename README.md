@@ -20,14 +20,14 @@ Zero Commodore ROM bytes were copied or disassembled. Bloodstart 0.1 is a clean-
 
 Amiblood is a five-package Blood workspace:
 
-- **`hardware/` (`amiga_hw`)** — 100% pure Blood Amiga A1200 hardware emulation (zero FFI, zero `Fs`/`Stdio`, zero ROM coupling, native + `wasm32`):
+- **`hardware/` (`bloodhard`)** — 100% pure Blood Amiga A1200 hardware emulation (zero FFI, zero `Fs`/`Stdio`, zero ROM coupling, native + `wasm32`):
   - **CPU**: Motorola 68EC020 instruction core + gated 32-entry PC trace ring.
   - **Chipset (OCS/ECS/AGA)**: 2 MB Chip RAM + 8 MB Fast RAM, sub-scanline horizontal Copper `WAIT`/`SKIP`/`MOVE`, Blitter, `HAM8`, Dual Playfield (`DBLPF`) with `BPLCON2` priority, `BPLCON4` palette banks & `BPLAM`, wide & attached 16-color sprites, `LACE` interlace field weaving.
   - **Audio & I/O**: Paula 4-channel stereo DMA + CIA-A hardware LED low-pass filter, CIA-A/B timers & interrupts, DF0/DF1/DF2 MFM floppy controller, Gayle IDE / RDB hard disk (`Workbench.hdf`).
 - **`rom/` (`bloodstart`)** — Clean-room 512 KB A1200 Kickstart ROM (`Bloodstart 0.1`, OS 3.1 / 40.68 ABI), clean-room WHDLoad runtime, and assembled `Amiga` machine implemented in pure Blood from public NDK 3.1 / RKRM documentation — `exec.library` (free-list allocator, pools, lists, signals, MsgPorts, interrupts, preemptive 68020 task switcher), `dos.library` (OFS/FFS reader/writer, Amiga Hunk `LoadSeg`, `S/Startup-Sequence`), `graphics.library` & `layers.library` (Copper `LoadView`, blits, Regions, `ScalerDiv`, Topaz 8/9 ROM fonts), `intuition.library` (Screens, Windows, Gadgets, Menus, IDCMP), `trackdisk.device`, `timer.device`, `scsi.device`, `utility`, `gadtools`, `icon`, `keymap`, `diskfont`, `ciaa`/`ciab`/`disk.resource`, and `math`.
-- **`os/` (`amigabos` — Bloodbench 0.1)** — 100% pure Blood 640×256 PAL HiRes desktop OS:
+- **`os/` (`bloodos` — Bloodbench 0.1)** — 100% pure Blood 640×256 PAL HiRes desktop OS:
   - Authentic Intuition chrome, Topaz 8 bitmap font, strict right-click-hold menu bar, double-click titlebar maximize, word-wrapped MultiView reader, live AmigaShell, writable `RAM Disk`, and `Prefs` (**MagicWB Light** & **Dark** palettes, **Sharp** / **1084S CRT** / **Smooth HD** shaders, ROM toggle).
-- **`native/` (`amiga` -> `amiblood`)** — SDL2 + OpenGL 3.3 Core host with subtle 1084S CRT / Sharp / Smooth HD shaders, live audio, multi-disk swapping, and an autonomous headless testbench.
+- **`native/` (`amiblood`)** — SDL2 + OpenGL 3.3 Core host with subtle 1084S CRT / Sharp / Smooth HD shaders, live audio, multi-disk swapping, and an autonomous headless testbench.
 - **`web/` (`amiblood_web` -> `amiblood-web.wasm`)** — Pure Blood `blood-web` WebAssembly island (WebGL2 + WebAudio PCM, zero user JS) with the Commodore 1084S CRT monitor layout, quick-launch swatches, fullscreen mode, and drag-and-drop `.adf` support.
 
 Subsystem documentation lives in [`docs/`](docs/README.md) ([architecture](docs/architecture.md), [bloodstart](docs/bloodstart.md), [exec](docs/exec.md), [dos](docs/dos.md), [graphics](docs/graphics.md), [intuition](docs/intuition.md), [devices](docs/devices.md), [whdload](docs/whdload.md), [differential testing](docs/differential_testing.md)).
@@ -50,7 +50,7 @@ blood test --release
 ./tools/run_kick_diff.sh
 
 # Build the release native binary
-blood build amiga.main --release -o amiblood
+blood build amiblood.main --release -o amiblood
 
 # Build the WebAssembly island (.build/amiblood-web.wasm)
 ./tools/build_wasm.sh
@@ -105,10 +105,8 @@ tools/amiblood_ctl send dblclick lmb
 
 ## Roadmap
 
-- **Load apps in a window** — run native AmigaOS applications seamlessly inside Bloodbench desktop windows alongside native tools
 - **Text web browser** — lightweight terminal/MultiView-style HTTP text browser inside Bloodbench
 - **IRC client** — built-in classic Amiga IRC client
-- **More demos** — expand AGA/OCS demoscene compatibility and bundled demoscene productions
 - **Amiga 4000** — 68030/68040 CPU, Zorro III Fast RAM, and RTG high-resolution graphics support
 
 ---

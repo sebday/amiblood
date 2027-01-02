@@ -9,8 +9,8 @@ pub const CPU_CYCLES_PER_LINE: u32 = 454u32
 pub const CPU020_SPEED_MULT: u32 = 4u32
 
 pub struct Amiga {
-    pub cpu: amiga_hw.Cpu
-    pub bus: amiga_hw.Bus
+    pub cpu: bloodhard.Cpu
+    pub bus: bloodhard.Bus
     pub bk: BloodstartState
     pub frame: u64
     pub trace_every: u64
@@ -20,8 +20,8 @@ pub struct Amiga {
 
 pub fn Amiga.new(move rom: Vec<u8>) -> Amiga {
     Amiga {
-        cpu: amiga_hw.Cpu.new(),
-        bus: amiga_hw.Bus.new(move rom),
+        cpu: bloodhard.Cpu.new(),
+        bus: bloodhard.Bus.new(move rom),
         bk: BloodstartState.new(),
         frame: 0u64,
         trace_every: 0u64,
@@ -41,7 +41,7 @@ pub fn Amiga.new_bloodstart() -> Amiga {
 /// clean-room WHDLoad runner (optional Kickstart ROM + .RTB bytes for KickEmu).
 pub fn Amiga.boot_whdload_zip(mut m: Amiga, zip: [u8], kick_rom: [u8], kick_rtb: [u8]) -> bool {
     if !m.bus.bloodstart {
-        m.bus = amiga_hw.Bus.new(build_bloodstart_rom())
+        m.bus = bloodhard.Bus.new(build_bloodstart_rom())
     }
     m.bk = BloodstartState.new()
     m.frame = 0u64
@@ -73,7 +73,7 @@ pub fn Amiga.hard_reset(mut m: Amiga) {
     let ide_present = m.bus.ide.present
     let ide_path = m.bus.ide.path.clone()
     let ide_dirty = m.bus.ide.dirty
-    m.bus = amiga_hw.Bus.new(move rom)
+    m.bus = bloodhard.Bus.new(move rom)
     m.bk = BloodstartState.new()
     // Bus.new clears autoconfig, so Kickstart can add the trapdoor Fast RAM again.
     if ide_present {
@@ -93,7 +93,7 @@ pub fn Amiga.hard_reset(mut m: Amiga) {
         let _ = m.bus.floppy.insert_adf(2u64, move df2)
         m.bus.floppy.set_write_protect(2u64, false)
     }
-    m.cpu = amiga_hw.Cpu.new()
+    m.cpu = bloodhard.Cpu.new()
     m.reset()
 }
 
@@ -130,11 +130,11 @@ pub fn Amiga.push_key(mut m: Amiga, raw_code: u8) {
 }
 
 pub fn Amiga.finish_audio_frame(mut m: Amiga) {
-    m.bus.custom.finalize_audio_frame(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+    m.bus.custom.finalize_audio_frame(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
 }
 
 pub fn Amiga.mix_audio(mut m: Amiga) -> Vec<i16> {
-    m.bus.custom.mix_frame(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+    m.bus.custom.mix_frame(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
 }
 
 // True when the last rendered frame produced audible Paula output (not silent DMA).
@@ -180,7 +180,7 @@ pub fn Amiga.loading_warp_eligible(m: Amiga) -> bool {
             return true
         }
     }
-    let bpl_dma = (m.bus.custom.dmacon & (amiga_hw.DMA_MASTER | amiga_hw.DMA_BPL)) == (amiga_hw.DMA_MASTER | amiga_hw.DMA_BPL)
+    let bpl_dma = (m.bus.custom.dmacon & (bloodhard.DMA_MASTER | bloodhard.DMA_BPL)) == (bloodhard.DMA_MASTER | bloodhard.DMA_BPL)
     let bpu = ((m.bus.custom.bplcon0 >> 12u16) & 0x07u16) | (((m.bus.custom.bplcon0 >> 4u16) & 1u16) << 3u16)
     if bpl_dma && bpu != 0u16 {
         return false
@@ -269,9 +269,9 @@ pub fn Amiga.run_line(mut m: Amiga) {
             m.bus.custom.spr_dma_done[spr] = false
             spr = spr + 1u64
         }
-        m.bus.custom.intreq = m.bus.custom.intreq | amiga_hw.INT_VERTB
+        m.bus.custom.intreq = m.bus.custom.intreq | bloodhard.INT_VERTB
         m.bus.cia_a.tick_tod()
-        if (m.bus.custom.dmacon & (amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER)) == (amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER) {
+        if (m.bus.custom.dmacon & (bloodhard.DMA_MASTER | bloodhard.DMA_COPPER)) == (bloodhard.DMA_MASTER | bloodhard.DMA_COPPER) {
             m.bus.custom.cop_pc = m.bus.custom.cop1lc
             m.bus.custom.cop_waiting = false
             m.bus.custom.cop_stopped = false
@@ -279,21 +279,21 @@ pub fn Amiga.run_line(mut m: Amiga) {
     }
 
     m.bus.custom.tick_audio_manual()
-    m.bus.custom.run_copper_line(mut m.bus.chip, amiga_hw.CHIP_RAM_MASK)
-    m.bus.custom.render_scanline(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+    m.bus.custom.run_copper_line(mut m.bus.chip, bloodhard.CHIP_RAM_MASK)
+    m.bus.custom.render_scanline(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
     // Sprite DMA runs on every line, including the vertical blank.
-    m.bus.custom.draw_sprites(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
+    m.bus.custom.draw_sprites(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
     let clock_div = if m.cpu.cpu020 { CPU020_SPEED_MULT } else { 1u32 }
     m.step_cpu(CPU_CYCLES_PER_LINE * clock_div, clock_div)
     if m.cpu.break_hit { return }
-    m.bus.custom.mix_scanline(m.bus.chip.view_of(), amiga_hw.CHIP_RAM_MASK)
-    let prb = amiga_hw.cia_b_prb_levels(m.bus.cia_b)
+    m.bus.custom.mix_scanline(m.bus.chip.view_of(), bloodhard.CHIP_RAM_MASK)
+    let prb = bloodhard.cia_b_prb_levels(m.bus.cia_b)
     m.bus.floppy.tick_line(prb, mut m.bus.cia_a, mut m.bus.cia_b, mut m.bus.custom, mut m.bus.chip)
     m.bus.cia_b.tick_tod()
     m.bus.sync_cia_irqs()
 
     m.bus.custom.vpos = m.bus.custom.vpos + 1u32
-    if m.bus.custom.vpos >= amiga_hw.PAL_LINES {
+    if m.bus.custom.vpos >= bloodhard.PAL_LINES {
         m.bus.custom.vpos = 0u32
         // LOF toggles every field. A stuck LOF makes graphics.library treat the
         // pointer as if the screen were interlaced, which halves mouse Y.
@@ -365,7 +365,7 @@ test "bloodstart machine runs pure frames with synthetic ROM" {
     m.run_frames(2u64)
     assert m.frame == 2u64
     assert m.cpu.insn_count > 1000u64
-    assert m.bus.custom.fb.len() == amiga_hw.FB_W * amiga_hw.FB_H
+    assert m.bus.custom.fb.len() == bloodhard.FB_W * bloodhard.FB_H
 }
 
 test "bloodstart machine set_mouse wraps negative and overflowing deltas" {
@@ -385,7 +385,7 @@ test "loading_warp_eligible detects motor and blank screens without warping visi
     // Initially blank (DMA off, uniform black fb) -> eligible for decrunch warp.
     assert m.loading_warp_eligible()
     // Turning on bitplanes with non-uniform display disables warp.
-    m.bus.custom.dmacon = amiga_hw.DMA_MASTER | amiga_hw.DMA_BPL
+    m.bus.custom.dmacon = bloodhard.DMA_MASTER | bloodhard.DMA_BPL
     m.bus.custom.bplcon0 = 0x4200u16
     assert !m.loading_warp_eligible()
     // Spinning DF1 motor enables warp even with visible display.

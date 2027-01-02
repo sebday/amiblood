@@ -1,4 +1,4 @@
-namespace amigabos
+namespace bloodos
 
 // Pure-Blood Amiga `.info` (DiskObject, magic 0xE310) icon parser.
 // Supports classic Workbench 3.1 (4-colour planar), MagicWB (8-colour planar),

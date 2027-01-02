@@ -324,25 +324,25 @@ test "Bloodstart MakeVPort MrgCop LoadView renders rect and Topaz into framebuff
     let _ = graphics_trap(TRAP_GFX_MRGCOP, mut m.cpu, mut m.bus, mut m.bk)
     let _ = graphics_trap(TRAP_GFX_LOADVIEW, mut m.cpu, mut m.bus, mut m.bk)
     assert m.bus.custom.cop1lc != 0u32
-    assert (m.bus.custom.dmacon & (amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER | amiga_hw.DMA_BPL)) == (amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER | amiga_hw.DMA_BPL)
+    assert (m.bus.custom.dmacon & (bloodhard.DMA_MASTER | bloodhard.DMA_COPPER | bloodhard.DMA_BPL)) == (bloodhard.DMA_MASTER | bloodhard.DMA_COPPER | bloodhard.DMA_BPL)
 
     gfx_park_cpu(mut m)
     m.run_frames(2u64)
     assert m.bus.custom.bplcon4 == 0x0011u16
 
     // Lores pixels occupy two framebuffer columns. Bitmap (50,50) is inside the red rect.
-    let rect_px = m.bus.custom.fb[50u64 * amiga_hw.FB_W + 100u64]
-    let red = amiga_hw.ocs_to_argb(0x0F00u16)
+    let rect_px = m.bus.custom.fb[50u64 * bloodhard.FB_W + 100u64]
+    let red = bloodhard.ocs_to_argb(0x0F00u16)
     assert rect_px == red
 
     // Find a green Topaz ink pixel from "BK" drawn at baseline y=100, x=48.
-    let green = amiga_hw.ocs_to_argb(0x00F0u16)
+    let green = bloodhard.ocs_to_argb(0x00F0u16)
     let found = false
     let fy = 94u64
     while fy < 102u64 {
         let fx = 96u64
         while fx < 128u64 {
-            if m.bus.custom.fb[fy * amiga_hw.FB_W + fx] == green {
+            if m.bus.custom.fb[fy * bloodhard.FB_W + fx] == green {
                 found = true
             }
             fx += 1u64
@@ -356,7 +356,7 @@ test "Bloodstart MakeVPort MrgCop LoadView renders rect and Topaz into framebuff
     while fy < 102u64 {
         let fx = 112u64
         while fx < 128u64 {
-            if m.bus.custom.fb[fy * amiga_hw.FB_W + fx] == green {
+            if m.bus.custom.fb[fy * bloodhard.FB_W + fx] == green {
                 second = true
             }
             fx += 1u64
@@ -364,7 +364,7 @@ test "Bloodstart MakeVPort MrgCop LoadView renders rect and Topaz into framebuff
         fy += 1u64
     }
     assert second
-    assert m.bus.custom.fb[0u64] != 0u32 || m.bus.custom.color_argb[0u64] == amiga_hw.ocs_to_argb(0u16)
+    assert m.bus.custom.fb[0u64] != 0u32 || m.bus.custom.color_argb[0u64] == bloodhard.ocs_to_argb(0u16)
 }
 
 test "Bloodstart layers NewLayerInfo CreateUpfront WhichLayer Delete Dispose" {

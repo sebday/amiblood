@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 fn ide_test_image() -> Vec<u8> {
     let img = Vec.filled<u8>(512u64 * 64u64, 0u8)

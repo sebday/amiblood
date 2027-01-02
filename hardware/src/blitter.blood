@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 // Agnus Blitter: 256 minterms, barrel shifts, first/last word masks,
 // inclusive/exclusive area fill, and Bresenham line mode.

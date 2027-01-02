@@ -1,10 +1,10 @@
 Package {
-    name: "amiga"
-    entry: "amiga.main"
+    name: "amiblood"
+    entry: "amiblood.main"
     deps: [
-        Dep { name: "amiga_hw" }
+        Dep { name: "bloodhard" }
         Dep { name: "bloodstart" }
-        Dep { name: "amigabos" }
+        Dep { name: "bloodos" }
     ]
     ffi: Ffi {
         symbols: ["host_*"]

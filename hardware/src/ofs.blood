@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 // Build a small OFS floppy (DOS\0) that Workbench can mount.
 // Root is block 880, bitmap is block 881. Data blocks hold 488 payload bytes.

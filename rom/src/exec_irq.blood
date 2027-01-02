@@ -27,7 +27,7 @@ priv const IRQ_NEST_MAX: u32 = 4u32
 priv const IRQ_WALK_MAX: u32 = 256u32
 
 @overflow(wrap)
-priv fn irq_pri(mut bus: amiga_hw.Bus, node: u32) -> i32 {
+priv fn irq_pri(mut bus: bloodhard.Bus, node: u32) -> i32 {
     let b = bus.read8(node + LN_PRI)
     if b >= 128u8 { b.to_i32() - 256i32 } else { b.to_i32() }
 }
@@ -41,7 +41,7 @@ priv fn irq_iv_addr(intnum: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn irq_ensure_list(mut bus: amiga_hw.Bus, intnum: u32) -> u32 {
+priv fn irq_ensure_list(mut bus: bloodhard.Bus, intnum: u32) -> u32 {
     let list = irq_list_addr(intnum)
     if bus.read32(list + LH_HEAD) == 0u32 {
         exec_new_list(mut bus, list)
@@ -51,7 +51,7 @@ priv fn irq_ensure_list(mut bus: amiga_hw.Bus, intnum: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn irq_list_insert(mut bus: amiga_hw.Bus, list: u32, node: u32, pred: u32) {
+priv fn irq_list_insert(mut bus: bloodhard.Bus, list: u32, node: u32, pred: u32) {
     if list == 0u32 || node == 0u32 { return }
     if pred == 0u32 {
         let head = bus.read32(list + LH_HEAD)
@@ -71,7 +71,7 @@ priv fn irq_list_insert(mut bus: amiga_hw.Bus, list: u32, node: u32, pred: u32) 
 }
 
 @overflow(wrap)
-priv fn irq_list_remove(mut bus: amiga_hw.Bus, node: u32) {
+priv fn irq_list_remove(mut bus: bloodhard.Bus, node: u32) {
     if node == 0u32 { return }
     let pred = bus.read32(node + LN_PRED)
     let succ = bus.read32(node + LN_SUCC)
@@ -83,7 +83,7 @@ priv fn irq_list_remove(mut bus: amiga_hw.Bus, node: u32) {
 }
 
 @overflow(wrap)
-priv fn irq_enqueue(mut bus: amiga_hw.Bus, list: u32, node: u32) {
+priv fn irq_enqueue(mut bus: bloodhard.Bus, list: u32, node: u32) {
     if list == 0u32 || node == 0u32 { return }
     let want = irq_pri(mut bus, node)
     let pred = 0u32
@@ -100,17 +100,17 @@ priv fn irq_enqueue(mut bus: amiga_hw.Bus, list: u32, node: u32) {
     irq_list_insert(mut bus, list, node, pred)
 }
 
-priv fn irq_enable_paula(mut bus: amiga_hw.Bus, mut bk: BloodstartState, intnum: u32) {
+priv fn irq_enable_paula(mut bus: bloodhard.Bus, mut bk: BloodstartState, intnum: u32) {
     if intnum > 14u32 { return }
     let bit = (1u16 << intnum.to_u16())
     bus.custom.intena = bus.custom.intena | bit
     if bk.disable_cnt <= 0i32 {
-        bus.custom.intena = bus.custom.intena | amiga_hw.INT_MASTER
+        bus.custom.intena = bus.custom.intena | bloodhard.INT_MASTER
     }
 }
 
 @overflow(wrap)
-priv fn irq_rebuild_master(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn irq_rebuild_master(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.irq_depth != 0u32 { return }
     bk.irq_servers.clear()
     let intnum = 0u32
@@ -132,13 +132,13 @@ priv fn irq_rebuild_master(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-pub fn irq_push_server(mut bus: amiga_hw.Bus, mut bk: BloodstartState, node: u32) {
+pub fn irq_push_server(mut bus: bloodhard.Bus, mut bk: BloodstartState, node: u32) {
     if node == 0u32 { return }
     bk.irq_servers.push(node)
 }
 
 @overflow(wrap)
-pub fn irq_fill_int_servers(mut bus: amiga_hw.Bus, mut bk: BloodstartState, intnum: u32, clear: bool) {
+pub fn irq_fill_int_servers(mut bus: bloodhard.Bus, mut bk: BloodstartState, intnum: u32, clear: bool) {
     if clear {
         bk.irq_servers.clear()
     }
@@ -161,7 +161,7 @@ pub fn irq_fill_int_servers(mut bus: amiga_hw.Bus, mut bk: BloodstartState, intn
 }
 
 @overflow(wrap)
-priv fn irq_save_nest(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn irq_save_nest(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.irq_depth == 0u32 || bk.irq_depth > IRQ_NEST_MAX { return }
     let slot = IRQ_NEST_BASE + (bk.irq_depth - 1u32) * IRQ_NEST_STRIDE
     bus.write32(slot + 0u32, bk.irq_index)
@@ -183,7 +183,7 @@ priv fn irq_save_nest(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-priv fn irq_restore_nest(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn irq_restore_nest(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.irq_depth == 0u32 || bk.irq_depth > IRQ_NEST_MAX { return }
     let slot = IRQ_NEST_BASE + (bk.irq_depth - 1u32) * IRQ_NEST_STRIDE
     bk.irq_index = bus.read32(slot + 0u32)
@@ -205,7 +205,7 @@ priv fn irq_restore_nest(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-priv fn irq_launch_node(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, node: u32) -> bool {
+priv fn irq_launch_node(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, node: u32) -> bool {
     if node == 0u32 { return false }
     let code = bus.read32(node + IS_CODE)
     if code == 0u32 { return false }
@@ -221,7 +221,7 @@ priv fn irq_launch_node(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, node: u32)
 }
 
 @overflow(wrap)
-priv fn irq_launch_from_index(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> bool {
+priv fn irq_launch_from_index(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> bool {
     let n = bk.irq_servers.len()
     while bk.irq_index.to_u64() < n {
         let node = bk.irq_servers[bk.irq_index.to_u64()]
@@ -234,14 +234,14 @@ priv fn irq_launch_from_index(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut 
 }
 
 @overflow(wrap)
-pub fn irq_hold_nest(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn irq_hold_nest(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.irq_depth > 0u32 {
         irq_save_nest(mut bus, mut bk)
     }
 }
 
 @overflow(wrap)
-pub fn irq_drop_nest(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn irq_drop_nest(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.irq_depth > 0u32 {
         irq_restore_nest(mut bus, mut bk)
     } else {
@@ -250,7 +250,7 @@ pub fn irq_drop_nest(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-pub fn irq_begin_filled(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, intnum: u32) -> bool {
+pub fn irq_begin_filled(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, intnum: u32) -> bool {
     if bk.irq_servers.len() == 0u64 { return false }
     bk.irq_saved_d0 = cpu.d[0u64]
     bk.irq_saved_d1 = cpu.d[1u64]
@@ -270,7 +270,7 @@ pub fn irq_begin_filled(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bl
 }
 
 @overflow(wrap)
-priv fn irq_queue_cause(mut bus: amiga_hw.Bus, node: u32) {
+priv fn irq_queue_cause(mut bus: bloodhard.Bus, node: u32) {
     if node == 0u32 { return }
     let n = bus.read32(IRQ_CAUSE_BASE)
     if n >= IRQ_CAUSE_MAX { return }
@@ -279,7 +279,7 @@ priv fn irq_queue_cause(mut bus: amiga_hw.Bus, node: u32) {
 }
 
 @overflow(wrap)
-priv fn irq_take_cause(mut bus: amiga_hw.Bus) -> u32 {
+priv fn irq_take_cause(mut bus: bloodhard.Bus) -> u32 {
     let n = bus.read32(IRQ_CAUSE_BASE)
     if n == 0u32 { return 0u32 }
     let node = bus.read32(IRQ_CAUSE_BASE + 4u32)
@@ -294,7 +294,7 @@ priv fn irq_take_cause(mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-priv fn irq_finish_chain(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn irq_finish_chain(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     cpu.d[0u64] = bk.irq_saved_d0
     cpu.d[1u64] = bk.irq_saved_d1
     cpu.a[0u64] = bk.irq_saved_a0
@@ -334,7 +334,7 @@ priv fn irq_finish_chain(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn irq_resume_servers(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn irq_resume_servers(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if bk.irq_depth == 0u32 {
         cpu.pc = BK_RTE_STUB
         return 8u32
@@ -347,7 +347,7 @@ pub fn irq_resume_servers(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-pub fn irq_on_level3_int(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, intnum: u32) {
+pub fn irq_on_level3_int(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, intnum: u32) {
     irq_hold_nest(mut bus, mut bk)
     irq_fill_int_servers(mut bus, mut bk, intnum, true)
     if bk.irq_servers.len() == 0u64 {
@@ -360,7 +360,7 @@ pub fn irq_on_level3_int(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn irq_on_vblank(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn irq_on_vblank(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     irq_hold_nest(mut bus, mut bk)
     irq_fill_int_servers(mut bus, mut bk, INTB_VERTB, true)
     let pending = irq_take_cause(mut bus)
@@ -377,7 +377,7 @@ pub fn irq_on_vblank(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blood
 }
 
 @overflow(wrap)
-pub fn exec_setintvector(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_setintvector(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let intnum = cpu.d[0u64] & 15u32
     let node = cpu.a[1u64]
     let prev = bus.read32(IRQ_EXCL_BASE + intnum * 4u32)
@@ -398,7 +398,7 @@ pub fn exec_setintvector(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn exec_addintserver(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_addintserver(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let intnum = cpu.d[0u64] & 15u32
     let node = cpu.a[1u64]
     if node == 0u32 { return 16u32 }
@@ -412,7 +412,7 @@ pub fn exec_addintserver(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn exec_remintserver(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_remintserver(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let node = cpu.a[1u64]
     if node != 0u32 {
         irq_list_remove(mut bus, node)
@@ -422,7 +422,7 @@ pub fn exec_remintserver(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn exec_cause(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_cause(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let node = cpu.a[1u64]
     if node == 0u32 { return 8u32 }
     if bk.irq_depth != 0u32 {
@@ -436,7 +436,7 @@ pub fn exec_cause(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodsta
 }
 
 @overflow(wrap)
-pub fn exec_openresource(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_openresource(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let name = read_cstr(mut bus, cpu.a[1u64])
     cpu.d[0u64] = if name == "ciaa.resource" { BK_CIAA_RES }
         else if name == "ciab.resource" { BK_CIAB_RES }

@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 // MOS 8520 Complex Interface Adapter (CIA-A at 0xBFE001, CIA-B at 0xBFD000).
 // Handles OVL (Kickstart ROM overlay at 0x000000), Timer A/B, 24-bit TOD,

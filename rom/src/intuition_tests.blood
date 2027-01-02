@@ -604,7 +604,7 @@ test "Bloodstart Intuition hold-RMB pull-down menu renders, tracks sub-items, an
 
     // 4. Overlay draws non-zero pixels onto custom.fb.
     intui_draw_menu_overlay(mut m.bus, mut m.bk)
-    assert m.bus.custom.fb[2u64 * amiga_hw.FB_W + 6u64] != 0xFF000000u32
+    assert m.bus.custom.fb[2u64 * bloodhard.FB_W + 6u64] != 0xFF000000u32
 
     // 5. Releasing RMB closes menu and delivers IDCMP_MENUPICK(menu=0, item=0, sub=0).
     let port = m.bus.read32(win + WD_USERPORT)

@@ -37,17 +37,17 @@ priv const DOS_OBJ_BASE: u32 = 0x1500u32
 priv const DOS_OBJ_STRIDE: u32 = 12u32
 priv const DOS_OBJ_MAX: u32 = 20u32
 
-priv fn dos_phys_enter(mut bus: amiga_hw.Bus) -> bool {
+priv fn dos_phys_enter(mut bus: bloodhard.Bus) -> bool {
     let prev = bus.phys_chip
     if bus.bloodstart { bus.phys_chip = true }
     prev
 }
 
-priv fn dos_phys_leave(mut bus: amiga_hw.Bus, prev: bool) {
+priv fn dos_phys_leave(mut bus: bloodhard.Bus, prev: bool) {
     bus.phys_chip = prev
 }
 
-pub fn dos_ensure(mut bus: amiga_hw.Bus) {
+pub fn dos_ensure(mut bus: bloodhard.Bus) {
     let prev_phys = dos_phys_enter(mut bus)
     if bus.read32(DOS_WS + DOS_W_MAGIC) == DOS_WS_MAGIC {
         dos_phys_leave(mut bus, prev_phys)
@@ -71,7 +71,7 @@ pub fn dos_ensure(mut bus: amiga_hw.Bus) {
     dos_phys_leave(mut bus, prev_phys)
 }
 
-priv fn dos_lock_slot(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
+priv fn dos_lock_slot(mut bus: bloodhard.Bus, addr: u32) -> u32 {
     let i = 0u32
     while i < DOS_LOCK_MAX {
         let base = DOS_LOCK_BASE + i * DOS_LOCK_STRIDE
@@ -83,7 +83,7 @@ priv fn dos_lock_slot(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
     0u32
 }
 
-priv fn dos_lock_new(mut bus: amiga_hw.Bus, vol: u32, key: u32, access: u32) -> u32 {
+priv fn dos_lock_new(mut bus: bloodhard.Bus, vol: u32, key: u32, access: u32) -> u32 {
     let slot = 0u32
     let i = 0u32
     while i < DOS_LOCK_MAX {
@@ -109,7 +109,7 @@ priv fn dos_lock_new(mut bus: amiga_hw.Bus, vol: u32, key: u32, access: u32) -> 
     addr >> 2u32
 }
 
-priv fn dos_lock_info(mut bus: amiga_hw.Bus, bptr: u32) -> (bool, u32, u32, u32) {
+priv fn dos_lock_info(mut bus: bloodhard.Bus, bptr: u32) -> (bool, u32, u32, u32) {
     if bptr == 0u32 {
         let vol = dos_ws_r32(mut bus, DOS_W_CURVOL)
         let key = dos_ws_r32(mut bus, DOS_W_CURKEY)
@@ -122,7 +122,7 @@ priv fn dos_lock_info(mut bus: amiga_hw.Bus, bptr: u32) -> (bool, u32, u32, u32)
     (true, dos_ws_r32(mut bus, base + 8u32), dos_ws_r32(mut bus, base + 12u32), slot)
 }
 
-pub fn dos_fh_slot(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
+pub fn dos_fh_slot(mut bus: bloodhard.Bus, addr: u32) -> u32 {
     let input = dos_bptr_addr(dos_ws_r32(mut bus, DOS_W_INPUT))
     let output = dos_bptr_addr(dos_ws_r32(mut bus, DOS_W_OUTPUT))
     if addr == input || addr == output { return 0xFFFFFFFEu32 }
@@ -137,7 +137,7 @@ pub fn dos_fh_slot(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
     0u32
 }
 
-priv fn dos_fh_set_buf(mut bus: amiga_hw.Bus, mut bk: BloodstartState, slot: u32, move bytes: Vec<u8>) {
+priv fn dos_fh_set_buf(mut bus: bloodhard.Bus, mut bk: BloodstartState, slot: u32, move bytes: Vec<u8>) {
     if slot == 0u32 { return }
     let idx = (slot - 1u32).to_u64()
     while bk.dos_fh_bufs.len() <= idx {
@@ -146,7 +146,7 @@ priv fn dos_fh_set_buf(mut bus: amiga_hw.Bus, mut bk: BloodstartState, slot: u32
     bk.dos_fh_bufs[idx] = move bytes
 }
 
-priv fn dos_fh_clear_buf(mut bus: amiga_hw.Bus, mut bk: BloodstartState, slot: u32) {
+priv fn dos_fh_clear_buf(mut bus: bloodhard.Bus, mut bk: BloodstartState, slot: u32) {
     if slot == 0u32 { return }
     let idx = (slot - 1u32).to_u64()
     if idx < bk.dos_fh_bufs.len() {
@@ -154,7 +154,7 @@ priv fn dos_fh_clear_buf(mut bus: amiga_hw.Bus, mut bk: BloodstartState, slot: u
     }
 }
 
-pub fn dos_fh_read_byte(mut bus: amiga_hw.Bus, mut bk: BloodstartState, slot: u32, data: u32, pos: u32) -> u8 {
+pub fn dos_fh_read_byte(mut bus: bloodhard.Bus, mut bk: BloodstartState, slot: u32, data: u32, pos: u32) -> u8 {
     if data != 0u32 { return bus.read8(data + pos) }
     if slot == 0u32 { return 0u8 }
     let idx = (slot - 1u32).to_u64()
@@ -166,7 +166,7 @@ pub fn dos_fh_read_byte(mut bus: amiga_hw.Bus, mut bk: BloodstartState, slot: u3
     }
 }
 
-priv fn dos_fh_new(mut bus: amiga_hw.Bus, vol: u32, key: u32, data: u32, size: u32) -> u32 {
+priv fn dos_fh_new(mut bus: bloodhard.Bus, vol: u32, key: u32, data: u32, size: u32) -> u32 {
     let slot = 0u32
     let i = 0u32
     while i < DOS_FH_MAX {
@@ -197,7 +197,7 @@ pub struct DosDirEnt {
     pub is_hunk: bool
 }
 
-pub fn dos_list_df0(mut bus: amiga_hw.Bus) -> Vec<DosDirEnt> {
+pub fn dos_list_df0(mut bus: bloodhard.Bus) -> Vec<DosDirEnt> {
     let prev_phys = dos_phys_enter(mut bus)
     let out = Vec.new<DosDirEnt>()
     dos_mount_boot(mut bus)
@@ -243,7 +243,7 @@ pub fn Amiga.dos_run_path(mut m: Amiga, path: str) -> bool {
     true
 }
 
-pub fn dos_mount_boot(mut bus: amiga_hw.Bus) {
+pub fn dos_mount_boot(mut bus: bloodhard.Bus) {
     let prev_phys = dos_phys_enter(mut bus)
     dos_ensure(mut bus)
     let vol = DOS_VOL_DF0
@@ -292,7 +292,7 @@ pub fn dos_mount_boot(mut bus: amiga_hw.Bus) {
     dos_phys_leave(mut bus, prev_phys)
 }
 
-priv fn dos_copy_bytes(mut bus: amiga_hw.Bus, dest: u32, src: [u8]) {
+priv fn dos_copy_bytes(mut bus: bloodhard.Bus, dest: u32, src: [u8]) {
     let i = 0u64
     while i < src.len() {
         bus.write8(dest + i.to_u32(), src[i])
@@ -312,18 +312,18 @@ priv fn dos_is_nil_name(name: str) -> bool {
     dos_str_eq_ci(n, "NIL:") || dos_str_eq_ci(n, "NIL")
 }
 
-priv fn dos_nil_fh(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn dos_nil_fh(mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let fh = dos_fh_new(mut bus, DOS_VOL_NIL, 0u32, 0u32, 0u32)
     if fh != 0u32 { dos_set_ioerr(mut bus, mut bk, 0u32) }
     fh
 }
 
-priv fn dos_fh_is_nil(mut bus: amiga_hw.Bus, slot: u32) -> bool {
+priv fn dos_fh_is_nil(mut bus: bloodhard.Bus, slot: u32) -> bool {
     if slot == 0u32 || slot == 0xFFFFFFFEu32 { return false }
     dos_ws_r32(mut bus, DOS_FH_BASE + (slot - 1u32) * DOS_FH_STRIDE + 8u32) == DOS_VOL_NIL
 }
 
-priv fn dos_open_path(mut bus: amiga_hw.Bus, mut bk: BloodstartState, name: str, mode: u32) -> u32 {
+priv fn dos_open_path(mut bus: bloodhard.Bus, mut bk: BloodstartState, name: str, mode: u32) -> u32 {
     if dos_is_nil_name(name) { return dos_nil_fh(mut bus, mut bk) }
     let hit = dos_resolve(mut bus, mut bk, name)
     if hit.0 && !hit.3 {
@@ -482,7 +482,7 @@ priv fn dos_open_path(mut bus: amiga_hw.Bus, mut bk: BloodstartState, name: str,
     0u32
 }
 
-priv fn dos_close_fh(mut bus: amiga_hw.Bus, mut bk: BloodstartState, bptr: u32) {
+priv fn dos_close_fh(mut bus: bloodhard.Bus, mut bk: BloodstartState, bptr: u32) {
     if bptr == 0u32 { return }
     let addr = bptr << 2u32
     let slot = dos_fh_slot(mut bus, addr)
@@ -569,7 +569,7 @@ priv fn dos_token(line: str, index: u64) -> str {
     ""
 }
 
-priv fn dos_script_line(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> str {
+priv fn dos_script_line(mut bus: bloodhard.Bus, mut bk: BloodstartState) -> str {
     let text = bk.dos_script.view_of()
     while bk.dos_script_at < text.len() {
         let line = std.bytes.Bytes.new()
@@ -599,7 +599,7 @@ priv fn dos_arg_buf_ok(ptr: u32, bytes: u32) -> bool {
 }
 
 @overflow(wrap)
-priv fn dos_set_args(mut bus: amiga_hw.Bus, args: str) {
+priv fn dos_set_args(mut bus: bloodhard.Bus, args: str) {
     let ptr = dos_ws_r32(mut bus, DOS_W_ARGPTR)
     let n = if args.len() > 250u64 { 250u64 } else { args.len() }
     if !dos_arg_buf_ok(ptr, n.to_u32() + 2u32) { return }
@@ -613,7 +613,7 @@ priv fn dos_set_args(mut bus: amiga_hw.Bus, args: str) {
 }
 
 // LoadSeg for libraries and overlays: do not retarget PROGDIR or mark a launch.
-pub fn dos_loadseg_path(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: str) -> u32 {
+pub fn dos_loadseg_path(mut bus: bloodhard.Bus, mut bk: BloodstartState, path: str) -> u32 {
     dos_ensure(mut bus)
     let hit = dos_resolve(mut bus, mut bk, path)
     if !hit.0 || hit.3 { return 0u32 }
@@ -624,7 +624,7 @@ pub fn dos_loadseg_path(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: st
     dos_loadseg_bytes(mut bus, bytes.view_of())
 }
 
-priv fn dos_try_load(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: str) -> u32 {
+priv fn dos_try_load(mut bus: bloodhard.Bus, mut bk: BloodstartState, path: str) -> u32 {
     let hit = dos_resolve(mut bus, mut bk, path)
     if !hit.0 || hit.3 { return 0u32 }
     let bytes = dos_read_object(mut bus, hit.1, hit.2)
@@ -647,7 +647,7 @@ priv fn dos_try_load(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: str) 
 
 // Public overlay supervisors keep magic 0x0000ABCD at entry+8 and the
 // executable FileHandle BPTR at entry+12. Older managers used entry+8.
-priv fn dos_bind_overlay(mut bus: amiga_hw.Bus, mut bk: BloodstartState, seg: u32, path: str, data: [u8]) {
+priv fn dos_bind_overlay(mut bus: bloodhard.Bus, mut bk: BloodstartState, seg: u32, path: str, data: [u8]) {
     if seg == 0u32 || !dos_bytes_have_overlay(data) { return }
     let entry = dos_seg_entry(seg)
     let fh = dos_open_path(mut bus, mut bk, path, MODE_OLDFILE)
@@ -660,7 +660,7 @@ priv fn dos_bind_overlay(mut bus: amiga_hw.Bus, mut bk: BloodstartState, seg: u3
     }
 }
 
-priv fn dos_launch_name(mut bus: amiga_hw.Bus, mut bk: BloodstartState, name: str) -> u32 {
+priv fn dos_launch_name(mut bus: bloodhard.Bus, mut bk: BloodstartState, name: str) -> u32 {
     let seg = dos_try_load(mut bus, mut bk, name)
     if seg != 0u32 { return seg }
     let cpath = "C:"
@@ -678,7 +678,7 @@ priv fn dos_launch_name(mut bus: amiga_hw.Bus, mut bk: BloodstartState, name: st
     dos_try_load(mut bus, mut bk, dos_cmd_base(name))
 }
 
-priv fn dos_fallback_exe(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn dos_fallback_exe(mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let vol = dos_ws_r32(mut bus, DOS_W_BOOTVOL)
     if vol == DOS_VOL_RAM { return 0u32 }
     let root = dos_vol_root(mut bus, vol)
@@ -734,7 +734,7 @@ priv fn dos_fallback_exe(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 
 }
 
 @overflow(wrap)
-priv fn dos_arg_len(mut bus: amiga_hw.Bus) -> u32 {
+priv fn dos_arg_len(mut bus: bloodhard.Bus) -> u32 {
     let ptr = dos_ws_r32(mut bus, DOS_W_ARGPTR)
     if !dos_arg_buf_ok(ptr, 1u32) { return 0u32 }
     let n = 0u32
@@ -750,7 +750,7 @@ priv fn dos_arg_len(mut bus: amiga_hw.Bus) -> u32 {
 
 // BCPL commands start with movea.l d16(a2),a4 and call the global vector in a5.
 // Bloodstart has no BCPL runtime, so those hunks cannot run as assembler.
-priv fn dos_seg_is_bcpl(mut bus: amiga_hw.Bus, seg: u32) -> bool {
+priv fn dos_seg_is_bcpl(mut bus: bloodhard.Bus, seg: u32) -> bool {
     let entry = dos_seg_entry(seg)
     if bus.read16(entry) != 0x286Au16 { return false }
     let i = 2u32
@@ -764,7 +764,7 @@ priv fn dos_seg_is_bcpl(mut bus: amiga_hw.Bus, seg: u32) -> bool {
 // CreateProc(name, pri, segList, stackSize) starts a non-CLI process.
 // The result is the new process MsgPort, matching the public dos.library autodoc.
 @overflow(wrap)
-priv fn dos_spawn_proc(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, name_ptr: u32, pri: u32, seg: u32, entry_in: u32, stack_in: u32, dir_override: u32, return_proc: bool) -> u32 {
+priv fn dos_spawn_proc(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, name_ptr: u32, pri: u32, seg: u32, entry_in: u32, stack_in: u32, dir_override: u32, return_proc: bool) -> u32 {
     cpu.d[0u64] = 0u32
     let start_pc = if entry_in != 0u32 { entry_in } else if seg != 0u32 { dos_seg_entry(seg) } else { 0u32 }
     if start_pc == 0u32 { return 16u32 }
@@ -845,12 +845,12 @@ priv fn dos_spawn_proc(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-priv fn dos_createproc(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn dos_createproc(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     dos_spawn_proc(mut cpu, mut bus, mut bk, cpu.d[1u64], cpu.d[2u64], cpu.d[3u64], 0u32, cpu.d[4u64], 0u32, false)
 }
 
 @overflow(wrap)
-priv fn dos_createnewproc(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn dos_createnewproc(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let tags = cpu.d[1u64]
     cpu.d[0u64] = 0u32
     if tags == 0u32 { return 16u32 }
@@ -864,7 +864,7 @@ priv fn dos_createnewproc(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-priv fn dos_procexit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn dos_procexit(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let saved_a1 = cpu.a[1u64]
     cpu.a[1u64] = 0u32
     let cyc = exec_remtask(mut cpu, mut bus, mut bk)
@@ -873,12 +873,12 @@ priv fn dos_procexit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blood
 }
 
 @overflow(wrap)
-priv fn dos_word_is_bcpl(mut bus: amiga_hw.Bus, addr: u32) -> bool {
+priv fn dos_word_is_bcpl(mut bus: bloodhard.Bus, addr: u32) -> bool {
     addr != 0u32 && (addr & 1u32) == 0u32 && bus.read16(addr) == 0x286Au16
 }
 
 @overflow(wrap)
-priv fn dos_entry_is_bcpl(mut bus: amiga_hw.Bus, seg: u32) -> bool {
+priv fn dos_entry_is_bcpl(mut bus: bloodhard.Bus, seg: u32) -> bool {
     let entry = dos_seg_entry(seg)
     if dos_word_is_bcpl(mut bus, entry) { return true }
     // Packed BCPL programs start with a register-preserving stub:
@@ -896,7 +896,7 @@ priv fn dos_entry_is_bcpl(mut bus: amiga_hw.Bus, seg: u32) -> bool {
     false
 }
 
-priv fn dos_cli_enter(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, seg: u32, stack_size: u32, ret: u32) {
+priv fn dos_cli_enter(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, seg: u32, stack_size: u32, ret: u32) {
     if dos_entry_is_bcpl(mut bus, seg) {
         bcpl_cli_enter(mut cpu, mut bus, mut bk, stack_size, ret)
         return
@@ -910,7 +910,7 @@ priv fn dos_cli_enter(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
     cpu.a[1u64] = 0u32
 }
 
-priv fn dos_attach_cli(mut bus: amiga_hw.Bus, proc: u32, seg: u32) {
+priv fn dos_attach_cli(mut bus: bloodhard.Bus, proc: u32, seg: u32) {
     let cli = mem_alloc(mut bus, BK_CLI_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     if cli == 0u32 { return }
     let setname = mem_alloc(mut bus, 32u32, MEMF_PUBLIC | MEMF_CLEAR)
@@ -934,7 +934,7 @@ priv fn dos_attach_cli(mut bus: amiga_hw.Bus, proc: u32, seg: u32) {
     if bus.read32(proc + 140u32) == 0u32 { bus.write32(proc + 140u32, 2u32) }
 }
 
-priv fn dos_start_seg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, seg: u32) -> u32 {
+priv fn dos_start_seg(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, seg: u32) -> u32 {
     dos_ensure(mut bus)
     // Packed CLI programs read pr_CLI then cli_Module to find the LoadSeg list.
     bus.write32(BK_THIS_TASK + PR_SEGLIST, seg)
@@ -950,15 +950,15 @@ priv fn dos_start_seg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
         bus.write32(BK_THIS_TASK + TC_SPREG, sp_upper)
         bus.write32(BK_THIS_TASK + 132u32, stack_size)
         bus.write32(BK_THIS_TASK + 144u32, stack >> 2u32)
-        if (cpu.sr & amiga_hw.SR_S) != 0u16 {
+        if (cpu.sr & bloodhard.SR_S) != 0u16 {
             cpu.ssp = cpu.a[7u64]
         }
         cpu.usp = sp_upper
-        cpu.set_sr(cpu.sr & (0xFFFFu16 ^ amiga_hw.SR_S))
+        cpu.set_sr(cpu.sr & (0xFFFFu16 ^ bloodhard.SR_S))
         cpu.a[7u64] = sp_upper
-    } else if (cpu.sr & amiga_hw.SR_S) != 0u16 {
+    } else if (cpu.sr & bloodhard.SR_S) != 0u16 {
         cpu.usp = cpu.a[7u64]
-        cpu.set_sr(cpu.sr & (0xFFFFu16 ^ amiga_hw.SR_S))
+        cpu.set_sr(cpu.sr & (0xFFFFu16 ^ bloodhard.SR_S))
     }
     // CLI entry: A0/D0 are the command line. BCPL programs also get A1/A2/A5/A6.
     dos_cli_enter(mut cpu, mut bus, mut bk, seg, stack_size, BK_DOS_NEXT)
@@ -968,7 +968,7 @@ priv fn dos_start_seg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 
 // NDK SplitName(name, separator, buf, oldpos, size): copy the next component
 // and return the index after the separator, or -1 when it is absent.
-priv fn dos_split_name(mut bus: amiga_hw.Bus, name_ptr: u32, sep: u8, buf: u32, oldpos: i32, size: i32) -> i32 {
+priv fn dos_split_name(mut bus: bloodhard.Bus, name_ptr: u32, sep: u8, buf: u32, oldpos: i32, size: i32) -> i32 {
     if name_ptr == 0u32 || buf == 0u32 || size <= 0i32 { return -1i32 }
     let name = dos_cstr(mut bus, name_ptr)
     let start = if oldpos < 0i32 { 0u64 } else { oldpos.to_u64() }
@@ -988,7 +988,7 @@ priv fn dos_split_name(mut bus: amiga_hw.Bus, name_ptr: u32, sep: u8, buf: u32, 
     (i + 1u64).to_i32()
 }
 
-priv fn dos_key_path(mut bus: amiga_hw.Bus, vol: u32, key: u32) -> str {
+priv fn dos_key_path(mut bus: bloodhard.Bus, vol: u32, key: u32) -> str {
     let parts = Vec.new<str>()
     let walk = key
     let root = if vol == DOS_VOL_RAM { 0u32 } else { dos_vol_root(mut bus, vol) }
@@ -1025,7 +1025,7 @@ priv fn dos_key_path(mut bus: amiga_hw.Bus, vol: u32, key: u32) -> str {
     try { out.to_str()? } catch { std.Malformed => "" }
 }
 
-priv fn dos_fh_path(mut bus: amiga_hw.Bus, bptr: u32) -> str {
+priv fn dos_fh_path(mut bus: bloodhard.Bus, bptr: u32) -> str {
     let slot = dos_fh_slot(mut bus, bptr << 2u32)
     if slot == 0u32 || slot == 0xFFFFFFFEu32 { return "" }
     let base = DOS_FH_BASE + (slot - 1u32) * DOS_FH_STRIDE
@@ -1034,7 +1034,7 @@ priv fn dos_fh_path(mut bus: amiga_hw.Bus, bptr: u32) -> str {
     dos_key_path(mut bus, vol, key)
 }
 
-priv fn dos_alloc_cstr(mut bus: amiga_hw.Bus, s: str) -> u32 {
+priv fn dos_alloc_cstr(mut bus: bloodhard.Bus, s: str) -> u32 {
     let mem = mem_alloc(mut bus, s.len().to_u32() + 1u32, MEMF_PUBLIC | MEMF_CLEAR)
     if mem == 0u32 { return 0u32 }
     let i = 0u64
@@ -1069,7 +1069,7 @@ priv fn dos_is_info_file(name: str) -> bool {
     dos_str_eq_ci(suf, ".info")
 }
 
-priv fn dos_try_dir_first_file(mut bus: amiga_hw.Bus, mut bk: BloodstartState, dir_path: str) -> (bool, str, str) {
+priv fn dos_try_dir_first_file(mut bus: bloodhard.Bus, mut bk: BloodstartState, dir_path: str) -> (bool, str, str) {
     if dir_path.len() == 0u64 { return (false, "", "") }
     let hit = dos_resolve(mut bus, mut bk, dir_path)
     if !hit.0 || !hit.3 { return (false, "", "") }
@@ -1094,7 +1094,7 @@ priv fn dos_try_dir_first_file(mut bus: amiga_hw.Bus, mut bk: BloodstartState, d
     (true, dir_path.clone(), pick)
 }
 
-pub fn dos_asl_first_file(mut bus: amiga_hw.Bus, mut bk: BloodstartState, drawer: str) -> (bool, str, str) {
+pub fn dos_asl_first_file(mut bus: bloodhard.Bus, mut bk: BloodstartState, drawer: str) -> (bool, str, str) {
     dos_ensure(mut bus)
     if dos_ws_r32(mut bus, DOS_W_MOUNTED) == 0u32 { dos_mount_boot(mut bus) }
     let r = dos_try_dir_first_file(mut bus, mut bk, drawer)
@@ -1106,13 +1106,13 @@ pub fn dos_asl_first_file(mut bus: amiga_hw.Bus, mut bk: BloodstartState, drawer
     dos_try_dir_first_file(mut bus, mut bk, "DF0:")
 }
 
-priv fn dos_lock_str(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: str) -> u32 {
+priv fn dos_lock_str(mut bus: bloodhard.Bus, mut bk: BloodstartState, path: str) -> u32 {
     let hit = dos_resolve(mut bus, mut bk, path)
     if !hit.0 { return 0u32 }
     dos_lock_new(mut bus, hit.1, hit.2, ACCESS_READ.to_u32())
 }
 
-priv fn dos_setup_wbstartup(mut bus: amiga_hw.Bus, mut bk: BloodstartState, seg: u32, tool_path: str, proj_path: str) {
+priv fn dos_setup_wbstartup(mut bus: bloodhard.Bus, mut bk: BloodstartState, seg: u32, tool_path: str, proj_path: str) {
     let proc = BK_THIS_TASK
     let port = proc + PR_MSGPORT
     let msg = mem_alloc(mut bus, 48u32, MEMF_PUBLIC | MEMF_CLEAR)
@@ -1151,7 +1151,7 @@ priv fn dos_setup_wbstartup(mut bus: amiga_hw.Bus, mut bk: BloodstartState, seg:
     }
 }
 
-pub fn dos_boot(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn dos_boot(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let prev_phys = dos_phys_enter(mut bus)
     dos_mount_boot(mut bus)
     if bk.dos_script.len() == 0u64 {
@@ -1251,7 +1251,7 @@ pub fn dos_boot(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodstart
     12u32
 }
 
-pub fn dos_write_fh(mut bus: amiga_hw.Bus, mut bk: BloodstartState, fh: u32, buf: u32, len: u32) -> u32 {
+pub fn dos_write_fh(mut bus: bloodhard.Bus, mut bk: BloodstartState, fh: u32, buf: u32, len: u32) -> u32 {
     let slot = dos_fh_slot(mut bus, fh << 2u32)
     if slot == 0xFFFFFFFEu32 || dos_fh_is_nil(mut bus, slot) { return len }
     if slot == 0u32 {
@@ -1299,14 +1299,14 @@ priv fn dos_align4(n: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn dos_tag_data(mut bus: amiga_hw.Bus, tags: u32, tag: u32, fallback: u32) -> u32 {
+priv fn dos_tag_data(mut bus: bloodhard.Bus, tags: u32, tag: u32, fallback: u32) -> u32 {
     if tags == 0u32 { return fallback }
     let item = find_tag_item(mut bus, tag, tags)
     if item == 0u32 { fallback } else { bus.read32(item + 4u32) }
 }
 
 @overflow(wrap)
-priv fn dos_obj_slot(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
+priv fn dos_obj_slot(mut bus: bloodhard.Bus, addr: u32) -> u32 {
     let i = 0u32
     while i < DOS_OBJ_MAX {
         let base = DOS_OBJ_BASE + i * DOS_OBJ_STRIDE
@@ -1319,7 +1319,7 @@ priv fn dos_obj_slot(mut bus: amiga_hw.Bus, addr: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn dos_obj_remember(mut bus: amiga_hw.Bus, addr: u32, size: u32) -> bool {
+priv fn dos_obj_remember(mut bus: bloodhard.Bus, addr: u32, size: u32) -> bool {
     let i = 0u32
     while i < DOS_OBJ_MAX {
         let base = DOS_OBJ_BASE + i * DOS_OBJ_STRIDE
@@ -1341,7 +1341,7 @@ priv fn dos_cli_len(n: u32, fallback: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn dos_init_cli(mut bus: amiga_hw.Bus, cli: u32, tags: u32) {
+priv fn dos_init_cli(mut bus: bloodhard.Bus, cli: u32, tags: u32) {
     let dir_len = dos_cli_len(dos_tag_data(mut bus, tags, ADO_DIRLEN, 0u32), 256u32)
     let name_len = dos_cli_len(dos_tag_data(mut bus, tags, ADO_COMMNAMELEN, 0u32), 108u32)
     let file_len = dos_cli_len(dos_tag_data(mut bus, tags, ADO_COMMFILELEN, 0u32), 256u32)
@@ -1359,7 +1359,7 @@ priv fn dos_init_cli(mut bus: amiga_hw.Bus, cli: u32, tags: u32) {
 }
 
 @overflow(wrap)
-priv fn dos_alloc_object(mut bus: amiga_hw.Bus, mut bk: BloodstartState, kind: u32, tags: u32) -> u32 {
+priv fn dos_alloc_object(mut bus: bloodhard.Bus, mut bk: BloodstartState, kind: u32, tags: u32) -> u32 {
     let size = 0u32
     if kind == DOS_FILEHANDLE {
         size = DOS_FH_SIZE
@@ -1410,7 +1410,7 @@ priv fn dos_alloc_object(mut bus: amiga_hw.Bus, mut bk: BloodstartState, kind: u
 }
 
 @overflow(wrap)
-priv fn dos_free_object(mut bus: amiga_hw.Bus, kind: u32, ptr: u32) {
+priv fn dos_free_object(mut bus: bloodhard.Bus, kind: u32, ptr: u32) {
     if ptr == 0u32 { return }
     let slot = dos_obj_slot(mut bus, ptr)
     if slot == 0u32 { return }
@@ -1424,7 +1424,7 @@ priv fn dos_free_object(mut bus: amiga_hw.Bus, kind: u32, ptr: u32) {
 }
 
 @overflow(wrap)
-pub fn dos_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn dos_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if trap_id == TRAP_DOS_BOOT || trap_id == TRAP_DOS_NEXT || trap_id == TRAP_DOS_BOOT2 || trap_id == TRAP_DOS_NEXT2 {
         return dos_boot(mut cpu, mut bus, mut bk)
     }

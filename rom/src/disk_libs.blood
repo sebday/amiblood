@@ -62,7 +62,7 @@ priv fn disk_seg_code(seg: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn disk_seg_bytes(mut bus: amiga_hw.Bus, seg: u32) -> u32 {
+priv fn disk_seg_bytes(mut bus: bloodhard.Bus, seg: u32) -> u32 {
     if seg < 1u32 { return 0u32 }
     let alloc = (seg << 2u32) - 4u32
     let size = bus.read32(alloc)
@@ -71,7 +71,7 @@ priv fn disk_seg_bytes(mut bus: amiga_hw.Bus, seg: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn disk_in_seglist(mut bus: amiga_hw.Bus, seglist: u32, addr: u32) -> bool {
+priv fn disk_in_seglist(mut bus: bloodhard.Bus, seglist: u32, addr: u32) -> bool {
     let seg = seglist
     let guard = 0u32
     while seg != 0u32 && guard < 64u32 {
@@ -85,7 +85,7 @@ priv fn disk_in_seglist(mut bus: amiga_hw.Bus, seglist: u32, addr: u32) -> bool 
 }
 
 @overflow(wrap)
-pub fn disk_find_resident(mut bus: amiga_hw.Bus, seglist: u32, want: str) -> u32 {
+pub fn disk_find_resident(mut bus: bloodhard.Bus, seglist: u32, want: str) -> u32 {
     let seg = seglist
     let guard = 0u32
     while seg != 0u32 && guard < 64u32 {
@@ -109,7 +109,7 @@ pub fn disk_find_resident(mut bus: amiga_hw.Bus, seglist: u32, want: str) -> u32
 }
 
 @overflow(wrap)
-pub fn disk_find_library(mut bus: amiga_hw.Bus, want: str) -> u32 {
+pub fn disk_find_library(mut bus: bloodhard.Bus, want: str) -> u32 {
     if want.len() == 0u64 { return 0u32 }
     let list = BK_EXEC_BASE + LIB_LIST
     let cur = bus.read32(list + LH_HEAD)
@@ -126,7 +126,7 @@ pub fn disk_find_library(mut bus: amiga_hw.Bus, want: str) -> u32 {
 }
 
 @overflow(wrap)
-priv fn disk_on_liblist(mut bus: amiga_hw.Bus, base: u32) -> bool {
+priv fn disk_on_liblist(mut bus: bloodhard.Bus, base: u32) -> bool {
     let list = BK_EXEC_BASE + LIB_LIST
     let cur = bus.read32(list + LH_HEAD)
     let steps = 0u32
@@ -141,7 +141,7 @@ priv fn disk_on_liblist(mut bus: amiga_hw.Bus, base: u32) -> bool {
 }
 
 @overflow(wrap)
-pub fn exec_addlibrary_base(mut bus: amiga_hw.Bus, base: u32) {
+pub fn exec_addlibrary_base(mut bus: bloodhard.Bus, base: u32) {
     if base == 0u32 || disk_on_liblist(mut bus, base) { return }
     let list = BK_EXEC_BASE + LIB_LIST
     let pred = bus.read32(list + LH_TAILPRED)
@@ -154,7 +154,7 @@ pub fn exec_addlibrary_base(mut bus: amiga_hw.Bus, base: u32) {
 }
 
 @overflow(wrap)
-pub fn exec_initstruct(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_initstruct(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     // Public InitStruct(A1=table, A2=memory, D0=size).
     let table0 = cpu.a[1u64]
     let mem = cpu.a[2u64]
@@ -216,7 +216,7 @@ pub fn exec_initstruct(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_makefunctions(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_makefunctions(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     // Public MakeFunctions(A0=target, A1=functionArray, A2=funcDispBase).
     let target = cpu.a[0u64]
     let table = cpu.a[1u64]
@@ -251,7 +251,7 @@ pub fn exec_makefunctions(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-priv fn disk_push_call(mut bus: amiga_hw.Bus, mut bk: BloodstartState, phase: u32, base: u32, flags: u32, saved_a2: u32, saved_a6: u32) {
+priv fn disk_push_call(mut bus: bloodhard.Bus, mut bk: BloodstartState, phase: u32, base: u32, flags: u32, saved_a2: u32, saved_a6: u32) {
     bk.lib_phase.push(phase)
     bk.lib_base.push(base)
     bk.lib_flags.push(flags)
@@ -260,7 +260,7 @@ priv fn disk_push_call(mut bus: amiga_hw.Bus, mut bk: BloodstartState, phase: u3
 }
 
 @overflow(wrap)
-priv fn disk_begin_guest(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, target: u32, phase: u32, base: u32, flags: u32, saved_a2: u32, saved_a6: u32) -> u32 {
+priv fn disk_begin_guest(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, target: u32, phase: u32, base: u32, flags: u32, saved_a2: u32, saved_a6: u32) -> u32 {
     disk_push_call(mut bus, mut bk, phase, base, flags, saved_a2, saved_a6)
     cpu.a[7u64] = cpu.a[7u64] - 4u32
     bus.write32(cpu.a[7u64], trap_stub_addr(TRAP_LIB_CALL_DONE))
@@ -271,7 +271,7 @@ priv fn disk_begin_guest(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn exec_makelibrary(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_makelibrary(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     // Public MakeLibrary(A0=vectors, A1=structure, A2=init, D0=dSize, D1=segList).
     let saved_a2 = cpu.a[2u64]
     let saved_a6 = cpu.a[6u64]
@@ -320,13 +320,13 @@ pub fn exec_makelibrary(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bl
 }
 
 @overflow(wrap)
-pub fn exec_addlibrary(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_addlibrary(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     exec_addlibrary_base(mut bus, cpu.a[1u64])
     12u32
 }
 
 @overflow(wrap)
-pub fn disk_init_resident(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, tag: u32, seglist: u32, open_after: bool) -> u32 {
+pub fn disk_init_resident(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, tag: u32, seglist: u32, open_after: bool) -> u32 {
     let saved_a2 = cpu.a[2u64]
     let saved_a6 = cpu.a[6u64]
     cpu.d[0u64] = 0u32
@@ -371,13 +371,13 @@ pub fn disk_init_resident(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-priv fn disk_try_seg(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: str) -> u32 {
+priv fn disk_try_seg(mut bus: bloodhard.Bus, mut bk: BloodstartState, path: str) -> u32 {
     if path.len() == 0u64 { return 0u32 }
     dos_loadseg_path(mut bus, mut bk, path)
 }
 
 @overflow(wrap)
-pub fn disk_open_library(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, name: str, version: u32) -> u32 {
+pub fn disk_open_library(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, name: str, version: u32) -> u32 {
     let saved_a2 = cpu.a[2u64]
     let saved_a6 = cpu.a[6u64]
     let found = disk_find_library(mut bus, name)
@@ -417,7 +417,7 @@ pub fn disk_open_library(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn disk_call_done(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn disk_call_done(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let n = bk.lib_phase.len()
     if n == 0u64 {
         cpu.d[0u64] = 0u32

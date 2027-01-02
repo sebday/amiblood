@@ -10,7 +10,7 @@ priv fn cia_vec_addr(is_a: bool, bit: u32) -> u32 {
     base + CIA_ICR_VEC_OFF + bit * 4u32
 }
 
-priv fn cia_take_icr(mut bus: amiga_hw.Bus, is_a: bool) -> u8 {
+priv fn cia_take_icr(mut bus: bloodhard.Bus, is_a: bool) -> u8 {
     if is_a {
         let v = bus.cia_a.icr_data
         bus.cia_a.icr_data = 0u8
@@ -22,7 +22,7 @@ priv fn cia_take_icr(mut bus: amiga_hw.Bus, is_a: bool) -> u8 {
     }
 }
 
-priv fn cia_refresh_ir(mut bus: amiga_hw.Bus, is_a: bool) {
+priv fn cia_refresh_ir(mut bus: bloodhard.Bus, is_a: bool) {
     if is_a {
         if (bus.cia_a.icr_data & bus.cia_a.icr_mask & 0x1Fu8) != 0u8 {
             bus.cia_a.icr_data = bus.cia_a.icr_data | 0x80u8
@@ -38,19 +38,19 @@ priv fn cia_refresh_ir(mut bus: amiga_hw.Bus, is_a: bool) {
     }
 }
 
-priv fn cia_enable_paula(mut bus: amiga_hw.Bus, mut bk: BloodstartState, is_a: bool) {
+priv fn cia_enable_paula(mut bus: bloodhard.Bus, mut bk: BloodstartState, is_a: bool) {
     if is_a {
-        bus.custom.intena = bus.custom.intena | amiga_hw.INT_PORTS
+        bus.custom.intena = bus.custom.intena | bloodhard.INT_PORTS
     } else {
-        bus.custom.intena = bus.custom.intena | amiga_hw.INT_EXTER
+        bus.custom.intena = bus.custom.intena | bloodhard.INT_EXTER
     }
     if bk.disable_cnt <= 0i32 {
-        bus.custom.intena = bus.custom.intena | amiga_hw.INT_MASTER
+        bus.custom.intena = bus.custom.intena | bloodhard.INT_MASTER
     }
 }
 
 @overflow(wrap)
-priv fn cia_addicr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, is_a: bool) -> u32 {
+priv fn cia_addicr(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, is_a: bool) -> u32 {
     let bit = cpu.d[0u64] & 7u32
     let node = cpu.a[1u64]
     if bit > 4u32 || node == 0u32 {
@@ -77,7 +77,7 @@ priv fn cia_addicr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
 }
 
 @overflow(wrap)
-priv fn cia_remicr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, is_a: bool) -> u32 {
+priv fn cia_remicr(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, is_a: bool) -> u32 {
     let bit = cpu.d[0u64] & 7u32
     if bit > 4u32 { return 12u32 }
     let slot = cia_vec_addr(is_a, bit)
@@ -93,7 +93,7 @@ priv fn cia_remicr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, is_a: bool) -> 
 }
 
 @overflow(wrap)
-priv fn cia_ableicr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, is_a: bool) -> u32 {
+priv fn cia_ableicr(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, is_a: bool) -> u32 {
     let mask = (cpu.d[0u64] & 0xFFu32).to_u8()
     let old = if is_a { bus.cia_a.icr_mask } else { bus.cia_b.icr_mask }
     let bits = mask & 0x1Fu8
@@ -117,7 +117,7 @@ priv fn cia_ableicr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, is_a: bool) ->
 }
 
 @overflow(wrap)
-priv fn cia_seticr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, is_a: bool) -> u32 {
+priv fn cia_seticr(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, is_a: bool) -> u32 {
     let mask = (cpu.d[0u64] & 0xFFu32).to_u8()
     let old = if is_a { bus.cia_a.icr_data } else { bus.cia_b.icr_data }
     let bits = mask & 0x1Fu8
@@ -140,7 +140,7 @@ priv fn cia_seticr(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, is_a: bool) -> 
 }
 
 @overflow(wrap)
-pub fn extras_cia_irq(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, is_a: bool) -> u32 {
+pub fn extras_cia_irq(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, is_a: bool) -> u32 {
     let pending = cia_take_icr(mut bus, is_a)
     irq_hold_nest(mut bus, mut bk)
     bk.irq_servers.clear()
@@ -168,7 +168,7 @@ pub const DRT_AMIGA: u32 = 0u32
 pub const DRT_EMPTY: u32 = 0xFFFFFFFFu32
 
 @overflow(wrap)
-priv fn disk_allocunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn disk_allocunit(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let unit = cpu.d[0u64]
     if unit > 3u32 {
         cpu.d[0u64] = 0u32
@@ -185,7 +185,7 @@ priv fn disk_allocunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-priv fn disk_freeunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn disk_freeunit(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let unit = cpu.d[0u64]
     if unit <= 3u32 {
         let bit = (1u8 << unit.to_u8())
@@ -195,7 +195,7 @@ priv fn disk_freeunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 }
 
 @overflow(wrap)
-priv fn disk_reply_unit(mut bus: amiga_hw.Bus, unit: u32) {
+priv fn disk_reply_unit(mut bus: bloodhard.Bus, unit: u32) {
     if unit == 0u32 { return }
     let reply = bus.read32(unit + MN_REPLYPORT)
     if reply != 0u32 {
@@ -220,7 +220,7 @@ priv fn disk_reply_unit(mut bus: amiga_hw.Bus, unit: u32) {
 }
 
 @overflow(wrap)
-priv fn disk_getunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn disk_getunit(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let unit = cpu.a[1u64]
     if unit == 0u32 {
         cpu.d[0u64] = 0u32
@@ -239,11 +239,11 @@ priv fn disk_getunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blood
 }
 
 @overflow(wrap)
-priv fn disk_giveunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn disk_giveunit(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     bk.disk_owner = 0u32
     // Leave CIA-B floppy lines inactive, matching public GiveUnit notes.
     bus.cia_b.prb = 0xFFu8
-    bus.floppy.prb_write(amiga_hw.cia_b_prb_levels(bus.cia_b))
+    bus.floppy.prb_write(bloodhard.cia_b_prb_levels(bus.cia_b))
     let waiter = bk.disk_wait
     bk.disk_wait = 0u32
     if waiter != 0u32 {
@@ -253,7 +253,7 @@ priv fn disk_giveunit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 }
 
 @overflow(wrap)
-priv fn disk_getunitid(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+priv fn disk_getunitid(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let unit = cpu.d[0u64]
     if unit <= 1u32 {
         cpu.d[0u64] = DRT_AMIGA
@@ -264,7 +264,7 @@ priv fn disk_getunitid(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn extras_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn extras_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     match trap_id {
         TRAP_CIA_ADDICR_A => { cia_addicr(mut cpu, mut bus, mut bk, true) },
         TRAP_CIA_REMICR_A => { cia_remicr(mut cpu, mut bus, true) },

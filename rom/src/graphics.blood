@@ -47,19 +47,19 @@ pub const BK_PTR_SPRITE: u32 = 0x0000D640u32 // 16-row sprite + 4-byte null term
 pub const BK_PTR_EMPTY: u32 = 0x0000D690u32  // 4 zero bytes for idle sprites 1..7
 
 @overflow(wrap)
-priv fn vp_colormap(mut bus: amiga_hw.Bus, vp: u32) -> u32 {
+priv fn vp_colormap(mut bus: bloodhard.Bus, vp: u32) -> u32 {
     if vp == 0u32 { return 0u32 }
     bus.read32(vp + VP_COLORMAP)
 }
 
 @overflow(wrap)
-priv fn cm_table(mut bus: amiga_hw.Bus, cm: u32) -> u32 {
+priv fn cm_table(mut bus: bloodhard.Bus, cm: u32) -> u32 {
     if cm == 0u32 { return 0u32 }
     bus.read32(cm + CM_COLORTABLE)
 }
 
 @overflow(wrap)
-priv fn cm_count(mut bus: amiga_hw.Bus, cm: u32) -> u32 {
+priv fn cm_count(mut bus: bloodhard.Bus, cm: u32) -> u32 {
     if cm == 0u32 { return 0u32 }
     bus.read16(cm + CM_COUNT).to_u32()
 }
@@ -70,7 +70,7 @@ priv fn rgb4_pack(r: u32, g: u32, b: u32) -> u16 {
 }
 
 @overflow(wrap)
-priv fn write_hw_rgb4(mut bus: amiga_hw.Bus, idx: u32, rgb: u16) {
+priv fn write_hw_rgb4(mut bus: bloodhard.Bus, idx: u32, rgb: u16) {
     let r4 = ((rgb >> 8u16) & 0xFu16).to_u32()
     let g4 = ((rgb >> 4u16) & 0xFu16).to_u32()
     let b4 = (rgb & 0xFu16).to_u32()
@@ -87,7 +87,7 @@ priv fn write_hw_rgb4(mut bus: amiga_hw.Bus, idx: u32, rgb: u16) {
 }
 
 @overflow(wrap)
-priv fn set_cm_rgb4(mut bus: amiga_hw.Bus, cm: u32, idx: u32, rgb: u16) {
+priv fn set_cm_rgb4(mut bus: bloodhard.Bus, cm: u32, idx: u32, rgb: u16) {
     let table = cm_table(mut bus, cm)
     let count = cm_count(mut bus, cm)
     if table != 0u32 && idx < count {
@@ -97,7 +97,7 @@ priv fn set_cm_rgb4(mut bus: amiga_hw.Bus, cm: u32, idx: u32, rgb: u16) {
 }
 
 @overflow(wrap)
-priv fn set_cm_rgb32(mut bus: amiga_hw.Bus, cm: u32, idx: u32, r8: u32, g8: u32, b8: u32) {
+priv fn set_cm_rgb32(mut bus: bloodhard.Bus, cm: u32, idx: u32, r8: u32, g8: u32, b8: u32) {
     if idx >= 256u32 { return }
     let argb = 0xFF000000u32 | ((r8 & 0xFFu32) << 16u32) | ((g8 & 0xFFu32) << 8u32) | (b8 & 0xFFu32)
     let rgb4 = rgb4_pack(r8 >> 4u32, g8 >> 4u32, b8 >> 4u32)
@@ -114,7 +114,7 @@ priv fn set_cm_rgb32(mut bus: amiga_hw.Bus, cm: u32, idx: u32, r8: u32, g8: u32,
 }
 
 @overflow(wrap)
-priv fn gfx_sync_active_vp(mut bus: amiga_hw.Bus, mut bk: BloodstartState, vp: u32) {
+priv fn gfx_sync_active_vp(mut bus: bloodhard.Bus, mut bk: BloodstartState, vp: u32) {
     if vp == 0u32 || bk.wb_host { return }
     let scr = bk.intui_screen
     if scr != 0u32 && vp == scr + SC_VIEWPORT {
@@ -123,7 +123,7 @@ priv fn gfx_sync_active_vp(mut bus: amiga_hw.Bus, mut bk: BloodstartState, vp: u
 }
 
 @overflow(wrap)
-pub fn gfx_get_colormap(mut bus: amiga_hw.Bus, entries: u32) -> u32 {
+pub fn gfx_get_colormap(mut bus: bloodhard.Bus, entries: u32) -> u32 {
     let count = if entries == 0u32 { 32u32 } else { entries }
     let cm = bk_alloc(mut bus, COLORMAP_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     if cm == 0u32 { return 0u32 }
@@ -136,7 +136,7 @@ pub fn gfx_get_colormap(mut bus: amiga_hw.Bus, entries: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn gfx_free_colormap(mut bus: amiga_hw.Bus, cm: u32) {
+pub fn gfx_free_colormap(mut bus: bloodhard.Bus, cm: u32) {
     if cm == 0u32 { return }
     let table = cm_table(mut bus, cm)
     let count = cm_count(mut bus, cm)
@@ -147,7 +147,7 @@ pub fn gfx_free_colormap(mut bus: amiga_hw.Bus, cm: u32) {
 }
 
 @overflow(wrap)
-priv fn gfx_freemem(mut bus: amiga_hw.Bus, block: u32, size: u32) {
+priv fn gfx_freemem(mut bus: bloodhard.Bus, block: u32, size: u32) {
     if block == 0u32 || size == 0u32 { return }
     // Reuse exec FreeMem by writing the same MemHeader lists AllocMem uses.
     let rounded = (size + 7u32) & 0xFFFFFFF8u32
@@ -195,18 +195,18 @@ priv fn gfx_freemem(mut bus: amiga_hw.Bus, block: u32, size: u32) {
 }
 
 @overflow(wrap)
-pub fn gfx_alloc_raster(mut bus: amiga_hw.Bus, width: u32, height: u32) -> u32 {
+pub fn gfx_alloc_raster(mut bus: bloodhard.Bus, width: u32, height: u32) -> u32 {
     let size = gfx_rassize(width, height)
     bk_alloc(mut bus, size, MEMF_CHIP | MEMF_CLEAR)
 }
 
 @overflow(wrap)
-pub fn gfx_free_raster(mut bus: amiga_hw.Bus, plane: u32, width: u32, height: u32) {
+pub fn gfx_free_raster(mut bus: bloodhard.Bus, plane: u32, width: u32, height: u32) {
     gfx_freemem(mut bus, plane, gfx_rassize(width, height))
 }
 
 @overflow(wrap)
-pub fn gfx_alloc_bitmap(mut bus: amiga_hw.Bus, width: u32, height: u32, depth: u32, flags: u32) -> u32 {
+pub fn gfx_alloc_bitmap(mut bus: bloodhard.Bus, width: u32, height: u32, depth: u32, flags: u32) -> u32 {
     let d = if depth == 0u32 { 1u32 } else if depth > 8u32 { 8u32 } else { depth }
     let bm = bk_alloc(mut bus, BITMAP_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     if bm == 0u32 { return 0u32 }
@@ -225,7 +225,7 @@ pub fn gfx_alloc_bitmap(mut bus: amiga_hw.Bus, width: u32, height: u32, depth: u
 }
 
 @overflow(wrap)
-pub fn gfx_free_bitmap(mut bus: amiga_hw.Bus, bm: u32) {
+pub fn gfx_free_bitmap(mut bus: bloodhard.Bus, bm: u32) {
     if bm == 0u32 { return }
     let depth = bm_depth(mut bus, bm)
     let bpr = bm_bpr(mut bus, bm)
@@ -242,14 +242,14 @@ pub fn gfx_free_bitmap(mut bus: amiga_hw.Bus, bm: u32) {
 }
 
 @overflow(wrap)
-priv fn cop_move(mut bus: amiga_hw.Bus, pc: u32, reg: u16, val: u16) -> u32 {
+priv fn cop_move(mut bus: bloodhard.Bus, pc: u32, reg: u16, val: u16) -> u32 {
     bus.write16(pc, reg)
     bus.write16(pc + 2u32, val)
     pc + 4u32
 }
 
 @overflow(wrap)
-priv fn view_bitmap(mut bus: amiga_hw.Bus, vp: u32) -> u32 {
+priv fn view_bitmap(mut bus: bloodhard.Bus, vp: u32) -> u32 {
     if vp == 0u32 { return 0u32 }
     let ri = bus.read32(vp + VP_RASINFO)
     if ri == 0u32 { return 0u32 }
@@ -257,7 +257,7 @@ priv fn view_bitmap(mut bus: amiga_hw.Bus, vp: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn gfx_make_vport(mut bus: amiga_hw.Bus, mut bk: BloodstartState, view: u32, vp: u32) -> u32 {
+pub fn gfx_make_vport(mut bus: bloodhard.Bus, mut bk: BloodstartState, view: u32, vp: u32) -> u32 {
     if vp == 0u32 { return 1u32 }
     let bm = view_bitmap(mut bus, vp)
     let depth = if bm != 0u32 { bm_depth(mut bus, bm) } else { 2u32 }
@@ -371,7 +371,7 @@ pub fn gfx_make_vport(mut bus: amiga_hw.Bus, mut bk: BloodstartState, view: u32,
 }
 
 @overflow(wrap)
-pub fn gfx_mrg_cop(mut bus: amiga_hw.Bus, mut bk: BloodstartState, view: u32) -> u32 {
+pub fn gfx_mrg_cop(mut bus: bloodhard.Bus, mut bk: BloodstartState, view: u32) -> u32 {
     if view == 0u32 { return 1u32 }
     let vp = bus.read32(view + VIEW_VIEWPORT)
     if vp == 0u32 { return 1u32 }
@@ -384,7 +384,7 @@ pub fn gfx_mrg_cop(mut bus: amiga_hw.Bus, mut bk: BloodstartState, view: u32) ->
 }
 
 @overflow(wrap)
-priv fn copper_start_from_view(mut bus: amiga_hw.Bus, view: u32) -> u32 {
+priv fn copper_start_from_view(mut bus: bloodhard.Bus, view: u32) -> u32 {
     if view == 0u32 { return BK_SAFE_COPPER }
     let lof = bus.read32(view + VIEW_LOFCPR)
     if lof == 0u32 {
@@ -406,7 +406,7 @@ priv fn copper_start_from_view(mut bus: amiga_hw.Bus, view: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn gfx_load_view(mut bus: amiga_hw.Bus, mut bk: BloodstartState, view: u32) {
+pub fn gfx_load_view(mut bus: bloodhard.Bus, mut bk: BloodstartState, view: u32) {
     if view == 0u32 {
         bus.write32(BK_GFX_BASE + 34u32, 0u32)
         bus.custom.cop1lc = BK_SAFE_COPPER
@@ -423,11 +423,11 @@ pub fn gfx_load_view(mut bus: amiga_hw.Bus, mut bk: BloodstartState, view: u32) 
     bus.custom.cop_pc = cop
     bus.custom.cop_waiting = false
     bus.custom.cop_stopped = false
-    bus.custom.dmacon = bus.custom.dmacon | amiga_hw.DMA_MASTER | amiga_hw.DMA_COPPER | amiga_hw.DMA_BPL | amiga_hw.DMA_BLITTER | 0x0020u16
+    bus.custom.dmacon = bus.custom.dmacon | bloodhard.DMA_MASTER | bloodhard.DMA_COPPER | bloodhard.DMA_BPL | bloodhard.DMA_BLITTER | 0x0020u16
 }
 
 @overflow(wrap)
-pub fn gfx_open_font(mut bus: amiga_hw.Bus, tattr: u32) -> u32 {
+pub fn gfx_open_font(mut bus: bloodhard.Bus, tattr: u32) -> u32 {
     let font = gfx_install_topaz(mut bus)
     if tattr == 0u32 { return font }
     let name_ptr = bus.read32(tattr + TA_NAME)
@@ -445,12 +445,12 @@ pub fn gfx_open_font(mut bus: amiga_hw.Bus, tattr: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn open_font(mut bus: amiga_hw.Bus, tattr: u32) -> u32 {
+priv fn open_font(mut bus: bloodhard.Bus, tattr: u32) -> u32 {
     gfx_open_font(mut bus, tattr)
 }
 
 @overflow(wrap)
-pub fn graphics_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn graphics_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     match trap_id {
         TRAP_GFX_BLTBITMAP | TRAP_GFX_BLTBITMAP_OLD => {
             let src = cpu.a[0u64]

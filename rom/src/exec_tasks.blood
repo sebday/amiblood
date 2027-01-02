@@ -13,14 +13,14 @@ pub const TS_READY: u8 = 3u8
 pub const TASK_CTX_WORDS: u32 = 20u32
 
 @overflow(wrap)
-priv fn task_pri(mut bus: amiga_hw.Bus, task: u32) -> i32 {
+priv fn task_pri(mut bus: bloodhard.Bus, task: u32) -> i32 {
     if task == 0u32 { return -128i32 }
     let b = bus.read8(task + LN_PRI)
     if b >= 128u8 { b.to_i32() - 256i32 } else { b.to_i32() }
 }
 
 @overflow(wrap)
-priv fn task_index(mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32) -> u32 {
+priv fn task_index(mut bus: bloodhard.Bus, mut bk: BloodstartState, task: u32) -> u32 {
     let i = 0u32
     while i < bk.task_n {
         if bk.task_addr[i.to_u64()] == task { return i }
@@ -30,7 +30,7 @@ priv fn task_index(mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32) ->
 }
 
 @overflow(wrap)
-priv fn task_ensure(mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32) -> u32 {
+priv fn task_ensure(mut bus: bloodhard.Bus, mut bk: BloodstartState, task: u32) -> u32 {
     let found = task_index(mut bus, mut bk, task)
     if found != 0xFFFFFFFFu32 { return found }
     bk.task_addr.push(task)
@@ -50,12 +50,12 @@ priv fn ctx_base(idx: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn tasks_save_cpu(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32) {
+pub fn tasks_save_cpu(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, task: u32) {
     tasks_save_cpu_mode(mut cpu, mut bus, mut bk, task, false)
 }
 
 @overflow(wrap)
-priv fn tasks_save_cpu_mode(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32, from_irq: bool) {
+priv fn tasks_save_cpu_mode(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, task: u32, from_irq: bool) {
     if task == 0u32 { return }
     let idx = task_ensure(mut bus, mut bk, task)
     let b = ctx_base(idx)
@@ -75,9 +75,9 @@ priv fn tasks_save_cpu_mode(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk
     let save_a7 = cpu.a[7u64]
     let save_usp = cpu.usp
     let flag = 1u32
-    if from_irq && (cpu.sr & amiga_hw.SR_S) != 0u16 {
+    if from_irq && (cpu.sr & bloodhard.SR_S) != 0u16 {
         let stacked_sr = bus.read16(cpu.a[7u64])
-        if (stacked_sr & amiga_hw.SR_S) == 0u16 {
+        if (stacked_sr & bloodhard.SR_S) == 0u16 {
             save_sr = stacked_sr
             save_pc = bus.read32(cpu.a[7u64] + 2u32)
             save_a7 = cpu.usp
@@ -87,7 +87,7 @@ priv fn tasks_save_cpu_mode(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk
             cpu.a[7u64] = cpu.a[7u64] + drop
             cpu.ssp = cpu.a[7u64]
         }
-    } else if (cpu.sr & amiga_hw.SR_S) == 0u16 {
+    } else if (cpu.sr & bloodhard.SR_S) == 0u16 {
         save_usp = cpu.a[7u64]
     }
     bk.task_ctx[(b + 15u32).to_u64()] = save_a7
@@ -99,7 +99,7 @@ priv fn tasks_save_cpu_mode(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk
 }
 
 @overflow(wrap)
-pub fn tasks_restore_cpu(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32) {
+pub fn tasks_restore_cpu(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, task: u32) {
     if task == 0u32 { return }
     let idx = task_ensure(mut bus, mut bk, task)
     let b = ctx_base(idx)
@@ -116,7 +116,7 @@ pub fn tasks_restore_cpu(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
     cpu.pc = bk.task_ctx[(b + 16u32).to_u64()]
     cpu.set_sr(save_sr)
     cpu.a[7u64] = save_a7
-    if (save_sr & amiga_hw.SR_S) == 0u16 {
+    if (save_sr & bloodhard.SR_S) == 0u16 {
         cpu.usp = save_a7
     } else {
         cpu.ssp = save_a7
@@ -127,7 +127,7 @@ pub fn tasks_restore_cpu(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-priv fn task_list_remove(mut bus: amiga_hw.Bus, node: u32) {
+priv fn task_list_remove(mut bus: bloodhard.Bus, node: u32) {
     if node == 0u32 { return }
     let pred = bus.read32(node + LN_PRED)
     let succ = bus.read32(node + LN_SUCC)
@@ -139,7 +139,7 @@ priv fn task_list_remove(mut bus: amiga_hw.Bus, node: u32) {
 }
 
 @overflow(wrap)
-priv fn task_list_enqueue(mut bus: amiga_hw.Bus, list: u32, node: u32) {
+priv fn task_list_enqueue(mut bus: bloodhard.Bus, list: u32, node: u32) {
     if list == 0u32 || node == 0u32 { return }
     task_list_remove(mut bus, node)
     let pri = task_pri(mut bus, node)
@@ -168,7 +168,7 @@ priv fn task_list_enqueue(mut bus: amiga_hw.Bus, list: u32, node: u32) {
 }
 
 @overflow(wrap)
-priv fn task_list_head(mut bus: amiga_hw.Bus, list: u32) -> u32 {
+priv fn task_list_head(mut bus: bloodhard.Bus, list: u32) -> u32 {
     let node = bus.read32(list + LH_HEAD)
     if node == 0u32 { return 0u32 }
     let succ = bus.read32(node + LN_SUCC)
@@ -176,7 +176,7 @@ priv fn task_list_head(mut bus: amiga_hw.Bus, list: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn tasks_cold_init(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn tasks_cold_init(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     exec_new_list(mut bus, BK_EXEC_BASE + EXB_TASKREADY)
     exec_new_list(mut bus, BK_EXEC_BASE + EXB_TASKWAIT)
     bk.task_n = 0u32
@@ -187,12 +187,12 @@ pub fn tasks_cold_init(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-pub fn tasks_have_peers(bus: amiga_hw.Bus, bk: BloodstartState) -> bool {
+pub fn tasks_have_peers(bus: bloodhard.Bus, bk: BloodstartState) -> bool {
     bk.sched_on && bk.task_n > 1u32
 }
 
 @overflow(wrap)
-priv fn task_ready_to_run(mut bus: amiga_hw.Bus, task: u32) -> bool {
+priv fn task_ready_to_run(mut bus: bloodhard.Bus, task: u32) -> bool {
     if task == 0u32 { return false }
     let state = bus.read8(task + TC_STATE)
     if state == TS_WAIT {
@@ -204,7 +204,7 @@ priv fn task_ready_to_run(mut bus: amiga_hw.Bus, task: u32) -> bool {
 }
 
 @overflow(wrap)
-pub fn tasks_wake_waiters(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn tasks_wake_waiters(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     let list = BK_EXEC_BASE + EXB_TASKWAIT
     let cur = bus.read32(list + LH_HEAD)
     let steps = 0u32
@@ -229,7 +229,7 @@ pub fn tasks_wake_waiters(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-priv fn tasks_pick_ready(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn tasks_pick_ready(mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     tasks_wake_waiters(mut bus, mut bk)
     let node = task_list_head(mut bus, BK_EXEC_BASE + EXB_TASKREADY)
     if node == 0u32 { return 0u32 }
@@ -238,12 +238,12 @@ priv fn tasks_pick_ready(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 
 }
 
 @overflow(wrap)
-pub fn tasks_switch_to(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, next: u32, save_pc: u32) {
+pub fn tasks_switch_to(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, next: u32, save_pc: u32) {
     tasks_switch_to_mode(mut cpu, mut bus, mut bk, next, save_pc, false)
 }
 
 @overflow(wrap)
-priv fn tasks_switch_to_mode(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, next: u32, save_pc: u32, from_irq: bool) {
+priv fn tasks_switch_to_mode(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, next: u32, save_pc: u32, from_irq: bool) {
     let cur = if bk.this_task != 0u32 { bk.this_task } else { BK_THIS_TASK }
     if next == 0u32 || next == cur { return }
     cpu.pc = save_pc
@@ -256,7 +256,7 @@ priv fn tasks_switch_to_mode(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut b
 }
 
 @overflow(wrap)
-pub fn tasks_reschedule(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, save_pc: u32) -> bool {
+pub fn tasks_reschedule(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, save_pc: u32) -> bool {
     if bk.forbid_cnt > 0i32 { return false }
     if !tasks_have_peers(bus, bk) { return false }
     let next = tasks_pick_ready(mut bus, mut bk)
@@ -272,7 +272,7 @@ pub fn tasks_reschedule(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bl
 }
 
 @overflow(wrap)
-pub fn tasks_wait_switch(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, mask: u32, resume: u32) -> bool {
+pub fn tasks_wait_switch(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, mask: u32, resume: u32) -> bool {
     if !tasks_have_peers(bus, bk) { return false }
     let cur = if bk.this_task != 0u32 { bk.this_task } else { BK_THIS_TASK }
     bus.write32(cur + TC_SIGWAIT, mask)
@@ -293,7 +293,7 @@ pub fn tasks_wait_switch(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
 }
 
 @overflow(wrap)
-pub fn exec_addtask(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_addtask(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let task = cpu.a[1u64]
     let init_pc = cpu.a[2u64]
     let final_pc = cpu.a[3u64]
@@ -331,7 +331,7 @@ pub fn exec_addtask(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloods
 }
 
 @overflow(wrap)
-pub fn exec_remtask(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_remtask(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let mut_task = if cpu.a[1u64] != 0u32 { cpu.a[1u64] } else { bk.this_task }
     if mut_task == 0u32 { return 12u32 }
     task_list_remove(mut bus, mut_task)
@@ -346,7 +346,7 @@ pub fn exec_remtask(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloods
 }
 
 @overflow(wrap)
-pub fn exec_settaskpri(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_settaskpri(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let task = if cpu.a[1u64] != 0u32 { cpu.a[1u64] } else { bk.this_task }
     let old = bus.read8(task + LN_PRI)
     bus.write8(task + LN_PRI, (cpu.d[0u64] & 0xFFu32).to_u8())
@@ -356,7 +356,7 @@ pub fn exec_settaskpri(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-pub fn exec_findtask_name(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_findtask_name(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let name = cpu.a[1u64]
     if name == 0u32 {
         cpu.d[0u64] = bk.this_task
@@ -378,7 +378,7 @@ pub fn exec_findtask_name(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-pub fn tasks_on_signal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32) {
+pub fn tasks_on_signal(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, task: u32) {
     if task == 0u32 { return }
     if bus.read8(task + TC_STATE) == TS_WAIT {
         let recvd = bus.read32(task + TC_SIGRECVD)
@@ -397,7 +397,7 @@ pub fn tasks_on_signal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-pub fn tasks_on_vblank(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> bool {
+pub fn tasks_on_vblank(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> bool {
     if !tasks_have_peers(bus, bk) { return false }
     tasks_wake_waiters(mut bus, mut bk)
     if bk.forbid_cnt > 0i32 { return false }
@@ -418,7 +418,7 @@ pub fn tasks_on_vblank(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-pub fn tasks_on_permit(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn tasks_on_permit(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.forbid_cnt != 0i32 { return }
     if !tasks_have_peers(bus, bk) { return }
     let ret = cpu.pc

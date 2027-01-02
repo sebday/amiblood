@@ -1,4 +1,4 @@
-namespace amigabos
+namespace bloodos
 
 // Clean-room Amiga Topaz 8 (8x8) bitmap font covering ASCII 32..126.
 // Crisp 1-pixel strokes in 640x256 PAL HiRes (renders 1:2 tall condensed on 4:3 CRT,

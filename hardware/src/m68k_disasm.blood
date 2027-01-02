@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 // Practical 68020 disassembler for the live debugger. Unknown opcodes become dc.w.
 // Bloodstart $Axxx traps are named when the instruction address is in ROM.

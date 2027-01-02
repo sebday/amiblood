@@ -12,7 +12,7 @@ pub const SCSICMD_SIZE: u32 = 30u32
 pub const DG_SIZE: u32 = 32u32
 
 @overflow(wrap)
-priv fn scsi_copy_from_ide(mut bus: amiga_hw.Bus, dst: u32, byte_off: u32, len: u32) -> u32 {
+priv fn scsi_copy_from_ide(mut bus: bloodhard.Bus, dst: u32, byte_off: u32, len: u32) -> u32 {
     if dst == 0u32 || !bus.ide.present { return 0u32 }
     let copied = 0u32
     while copied < len {
@@ -25,7 +25,7 @@ priv fn scsi_copy_from_ide(mut bus: amiga_hw.Bus, dst: u32, byte_off: u32, len: 
 }
 
 @overflow(wrap)
-priv fn scsi_copy_to_ide(mut bus: amiga_hw.Bus, src: u32, byte_off: u32, len: u32) -> u32 {
+priv fn scsi_copy_to_ide(mut bus: bloodhard.Bus, src: u32, byte_off: u32, len: u32) -> u32 {
     if src == 0u32 || !bus.ide.present { return 0u32 }
     let copied = 0u32
     while copied < len {
@@ -39,12 +39,12 @@ priv fn scsi_copy_to_ide(mut bus: amiga_hw.Bus, src: u32, byte_off: u32, len: u3
 }
 
 @overflow(wrap)
-priv fn scsi_blocks(bus: amiga_hw.Bus) -> u32 {
+priv fn scsi_blocks(bus: bloodhard.Bus) -> u32 {
     if !bus.ide.present { 0u32 } else { (bus.ide.image.len() / 512u64).to_u32() }
 }
 
 @overflow(wrap)
-priv fn scsi_fill_geometry(mut bus: amiga_hw.Bus, dst: u32) {
+priv fn scsi_fill_geometry(mut bus: bloodhard.Bus, dst: u32) {
     if dst == 0u32 { return }
     let blocks = scsi_blocks(bus)
     bus.write32(dst + 0u32, 512u32)
@@ -59,7 +59,7 @@ priv fn scsi_fill_geometry(mut bus: amiga_hw.Bus, dst: u32) {
 }
 
 @overflow(wrap)
-priv fn scsi_inquiry(mut bus: amiga_hw.Bus, dst: u32, len: u32) -> u32 {
+priv fn scsi_inquiry(mut bus: bloodhard.Bus, dst: u32, len: u32) -> u32 {
     if dst == 0u32 { return 0u32 }
     let n = if len < 36u32 { len } else { 36u32 }
     let i = 0u32
@@ -92,7 +92,7 @@ priv fn scsi_inquiry(mut bus: amiga_hw.Bus, dst: u32, len: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn scsi_read_capacity(mut bus: amiga_hw.Bus, dst: u32, len: u32) -> u32 {
+priv fn scsi_read_capacity(mut bus: bloodhard.Bus, dst: u32, len: u32) -> u32 {
     if dst == 0u32 || len < 8u32 { return 0u32 }
     let last = if scsi_blocks(bus) == 0u32 { 0u32 } else { scsi_blocks(bus) - 1u32 }
     bus.write32(dst, last)
@@ -101,7 +101,7 @@ priv fn scsi_read_capacity(mut bus: amiga_hw.Bus, dst: u32, len: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn scsi_do_cmd(mut bus: amiga_hw.Bus, cmd: u32) -> u8 {
+priv fn scsi_do_cmd(mut bus: bloodhard.Bus, cmd: u32) -> u8 {
     if cmd == 0u32 { return 0xFFu8 }
     let data = bus.read32(cmd)
     let length = bus.read32(cmd + 4u32)
@@ -145,7 +145,7 @@ priv fn scsi_do_cmd(mut bus: amiga_hw.Bus, cmd: u32) -> u8 {
 }
 
 @overflow(wrap)
-pub fn scsi_finish(mut bus: amiga_hw.Bus, req: u32) {
+pub fn scsi_finish(mut bus: bloodhard.Bus, req: u32) {
     let flags = bus.read8(req + IO_FLAGS)
     if (flags & IOF_QUICK) != 0u8 {
         bus.write8(req + LN_TYPE, NT_REPLYMSG)
@@ -176,7 +176,7 @@ pub fn scsi_finish(mut bus: amiga_hw.Bus, req: u32) {
 }
 
 @overflow(wrap)
-pub fn scsi_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, req: u32) {
+pub fn scsi_execute(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, req: u32) {
     if req == 0u32 { return }
     let cmd = bus.read16(req + IO_COMMAND)
     bus.write8(req + IO_ERROR, 0u8)
@@ -212,13 +212,13 @@ pub fn scsi_execute(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, req: u32) {
 }
 
 @overflow(wrap)
-pub fn scsi_beginio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn scsi_beginio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     scsi_execute(mut cpu, mut bus, cpu.a[1u64])
     16u32
 }
 
 @overflow(wrap)
-pub fn scsi_abortio(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn scsi_abortio(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     cpu.d[0u64] = 0u32
     8u32
 }

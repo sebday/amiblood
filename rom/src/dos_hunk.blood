@@ -40,7 +40,7 @@ priv fn hunk_mem_reqs(raw: u32, ext: u32, have_ext: bool) -> u32 {
 }
 
 @overflow(wrap)
-priv fn dos_seg_record(mut bus: amiga_hw.Bus, seg: u32, alloc: u32, size: u32) {
+priv fn dos_seg_record(mut bus: bloodhard.Bus, seg: u32, alloc: u32, size: u32) {
     let i = 0u32
     while i < DOS_SEG_MAX {
         let base = DOS_SEG_BASE + i * DOS_SEG_STRIDE
@@ -56,7 +56,7 @@ priv fn dos_seg_record(mut bus: amiga_hw.Bus, seg: u32, alloc: u32, size: u32) {
 }
 
 @overflow(wrap)
-priv fn dos_seg_forget(mut bus: amiga_hw.Bus, seg: u32) -> (u32, u32) {
+priv fn dos_seg_forget(mut bus: bloodhard.Bus, seg: u32) -> (u32, u32) {
     let i = 0u32
     while i < DOS_SEG_MAX {
         let base = DOS_SEG_BASE + i * DOS_SEG_STRIDE
@@ -89,7 +89,7 @@ pub fn dos_bytes_have_overlay(data: [u8]) -> bool {
 
 // Load a hunk image and return the BPTR SegList, or 0 on failure.
 @overflow(wrap)
-pub fn dos_loadseg_bytes(mut bus: amiga_hw.Bus, data: [u8]) -> u32 {
+pub fn dos_loadseg_bytes(mut bus: bloodhard.Bus, data: [u8]) -> u32 {
     dos_ensure(mut bus)
     if data.len() < 20u64 || hunk_u32(data, 0u64) != HUNK_HEADER { return 0u32 }
     let at = 4u64
@@ -273,7 +273,7 @@ pub fn dos_loadseg_bytes(mut bus: amiga_hw.Bus, data: [u8]) -> u32 {
 }
 
 @overflow(wrap)
-priv fn dos_unload_list(mut bus: amiga_hw.Bus, addrs: [u32], allocs: [u32], sizes: [u32]) {
+priv fn dos_unload_list(mut bus: bloodhard.Bus, addrs: [u32], allocs: [u32], sizes: [u32]) {
     let i = 0u64
     while i < addrs.len() {
         let _ = dos_seg_forget(mut bus, (addrs[i] + 4u32) >> 2u32)
@@ -286,7 +286,7 @@ priv fn dos_unload_list(mut bus: amiga_hw.Bus, addrs: [u32], allocs: [u32], size
 
 // UnLoadSeg walks the BPTR chain and returns every segment to the allocator.
 @overflow(wrap)
-pub fn dos_unloadseg(mut bus: amiga_hw.Bus, seglist: u32) -> bool {
+pub fn dos_unloadseg(mut bus: bloodhard.Bus, seglist: u32) -> bool {
     dos_ensure(mut bus)
     if seglist == 0u32 { return false }
     let seg = seglist

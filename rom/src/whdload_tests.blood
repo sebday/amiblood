@@ -430,13 +430,13 @@ test "whd resload_Relocate relocates HUNK executable in place" {
 }
 
 test "whd zip_extract_adfs extracts ADF entries from stored ZIP" {
-    let adf = Vec.filled<u8>(amiga_hw.ADF_SIZE, 0x5Au8)
+    let adf = Vec.filled<u8>(bloodhard.ADF_SIZE, 0x5Au8)
     let readme = Vec.filled<u8>(16u64, 0x20u8)
     let names: [str; 2] = ["ReadMe.txt", "GameDisk1.ADF"]
     let datas: [Vec<u8>; 2] = [move readme, move adf]
     let zip = test_build_stored_zip(names, datas)
     let extracted = zip_extract_adfs(zip.view_of())
     assert extracted.len() == 1u64
-    assert extracted[0u64].len() == amiga_hw.ADF_SIZE
+    assert extracted[0u64].len() == bloodhard.ADF_SIZE
     assert extracted[0u64][0u64] == 0x5Au8
 }

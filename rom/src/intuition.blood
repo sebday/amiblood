@@ -166,14 +166,14 @@ pub const WA_BORDERLESS: u32 = 0x80000088u32
 pub const WA_ACTIVATE: u32 = 0x80000089u32
 
 @overflow(wrap)
-pub fn intui_tag(mut bus: amiga_hw.Bus, tags: u32, tag: u32, fallback: u32) -> u32 {
+pub fn intui_tag(mut bus: bloodhard.Bus, tags: u32, tag: u32, fallback: u32) -> u32 {
     if tags == 0u32 { return fallback }
     let item = find_tag_item(mut bus, tag, tags)
     if item == 0u32 { fallback } else { bus.read32(item + TI_DATA) }
 }
 
 @overflow(wrap)
-priv fn intui_zero(mut bus: amiga_hw.Bus, addr: u32, size: u32) {
+priv fn intui_zero(mut bus: bloodhard.Bus, addr: u32, size: u32) {
     let i = 0u32
     while i < size {
         bus.write8(addr + i, 0u8)
@@ -182,19 +182,19 @@ priv fn intui_zero(mut bus: amiga_hw.Bus, addr: u32, size: u32) {
 }
 
 @overflow(wrap)
-priv fn screen_rp(mut bus: amiga_hw.Bus, screen: u32) -> u32 {
+priv fn screen_rp(mut bus: bloodhard.Bus, screen: u32) -> u32 {
     if screen == 0u32 { 0u32 } else { screen + SC_RASTPORT }
 }
 
 @overflow(wrap)
-priv fn window_rp(mut bus: amiga_hw.Bus, win: u32) -> u32 {
+priv fn window_rp(mut bus: bloodhard.Bus, win: u32) -> u32 {
     if win == 0u32 { return 0u32 }
     let rp = bus.read32(win + WD_RPORT)
     if rp != 0u32 { rp } else { bus.read32(win + WD_BORDERRPORT) }
 }
 
 @overflow(wrap)
-priv fn intui_show_screen(mut bus: amiga_hw.Bus, mut bk: BloodstartState, screen: u32) {
+priv fn intui_show_screen(mut bus: bloodhard.Bus, mut bk: BloodstartState, screen: u32) {
     if screen == 0u32 { return }
     let vp = screen + SC_VIEWPORT
     let view = bk_alloc(mut bus, VIEW_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
@@ -210,7 +210,7 @@ priv fn intui_show_screen(mut bus: amiga_hw.Bus, mut bk: BloodstartState, screen
 }
 
 @overflow(wrap)
-priv fn intui_draw_screentitle(mut bus: amiga_hw.Bus, mut bk: BloodstartState, screen: u32) {
+priv fn intui_draw_screentitle(mut bus: bloodhard.Bus, mut bk: BloodstartState, screen: u32) {
     let rp = screen_rp(mut bus, screen)
     let w = bus.read16(screen + SC_WIDTH).to_i32()
     bus.write8(rp + RP_FGPEN, 1u8)
@@ -230,7 +230,7 @@ priv fn intui_draw_screentitle(mut bus: amiga_hw.Bus, mut bk: BloodstartState, s
 }
 
 @overflow(wrap)
-priv fn intui_open_screen_common(mut bus: amiga_hw.Bus, mut bk: BloodstartState, left: i32, top: i32, width: i32, height: i32, depth: u32, detail: u8, block: u8, font_ta: u32, title: u32) -> u32 {
+priv fn intui_open_screen_common(mut bus: bloodhard.Bus, mut bk: BloodstartState, left: i32, top: i32, width: i32, height: i32, depth: u32, detail: u8, block: u8, font_ta: u32, title: u32) -> u32 {
     let w = if width <= 0i32 { 320i32 } else { width }
     let h = if height <= 0i32 { 256i32 } else { height }
     let d = if depth == 0u32 { 2u32 } else if depth > 8u32 { 8u32 } else { depth }
@@ -302,7 +302,7 @@ priv fn intui_open_screen_common(mut bus: amiga_hw.Bus, mut bk: BloodstartState,
 }
 
 @overflow(wrap)
-priv fn intui_open_screen(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn intui_open_screen(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let ns = cpu.a[0u64]
     cpu.d[0u64] = 0u32
     if ns == 0u32 { return 16u32 }
@@ -320,7 +320,7 @@ priv fn intui_open_screen(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-priv fn intui_open_screen_tags(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn intui_open_screen_tags(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let ns = cpu.a[0u64]
     let tags = cpu.a[1u64]
     let left = if ns != 0u32 { gfx_rword(mut bus, ns) } else { 0i32 }
@@ -350,7 +350,7 @@ priv fn intui_open_screen_tags(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut
 }
 
 @overflow(wrap)
-pub fn intui_draw_window_frame(mut bus: amiga_hw.Bus, mut bk: BloodstartState, win: u32) {
+pub fn intui_draw_window_frame(mut bus: bloodhard.Bus, mut bk: BloodstartState, win: u32) {
     if win == 0u32 { return }
     let rp = window_rp(mut bus, win)
     if rp == 0u32 { return }
@@ -400,7 +400,7 @@ pub fn intui_draw_window_frame(mut bus: amiga_hw.Bus, mut bk: BloodstartState, w
 }
 
 @overflow(wrap)
-priv fn intui_open_window_common(mut bus: amiga_hw.Bus, mut bk: BloodstartState, screen: u32, left: i32, top: i32, width: i32, height: i32, detail: u8, block: u8, idcmp: u32, flags: u32, gadgets: u32, title: u32) -> u32 {
+priv fn intui_open_window_common(mut bus: bloodhard.Bus, mut bk: BloodstartState, screen: u32, left: i32, top: i32, width: i32, height: i32, detail: u8, block: u8, idcmp: u32, flags: u32, gadgets: u32, title: u32) -> u32 {
     let scr = if screen != 0u32 { screen } else { bk.intui_screen }
     if scr == 0u32 && bk.wb_host {
         scr = intui_open_screen_common(mut bus, mut bk, 0i32, 0i32, 640i32, 256i32, 2u32, 0u8, 1u8, 0u32, 0u32)
@@ -476,7 +476,7 @@ priv fn intui_open_window_common(mut bus: amiga_hw.Bus, mut bk: BloodstartState,
 }
 
 @overflow(wrap)
-priv fn layers_create_upfront_xy(mut bus: amiga_hw.Bus, li: u32, bm: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> u32 {
+priv fn layers_create_upfront_xy(mut bus: bloodhard.Bus, li: u32, bm: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> u32 {
     // layers_trap CreateUpfrontLayer reads CPU registers; call the layer builder through a tiny shim.
     let layer = bk_alloc(mut bus, LAYER_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     if layer == 0u32 { return 0u32 }
@@ -499,7 +499,7 @@ priv fn layers_create_upfront_xy(mut bus: amiga_hw.Bus, li: u32, bm: u32, x0: i3
 }
 
 @overflow(wrap)
-priv fn intui_open_window(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn intui_open_window(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let nw = cpu.a[0u64]
     cpu.d[0u64] = 0u32
     if nw == 0u32 { return 16u32 }
@@ -519,7 +519,7 @@ priv fn intui_open_window(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-priv fn intui_open_window_tags(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn intui_open_window_tags(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let nw = cpu.a[0u64]
     let tags = cpu.a[1u64]
     let left = if nw != 0u32 { gfx_rword(mut bus, nw) } else { 0i32 }
@@ -560,7 +560,7 @@ priv fn intui_open_window_tags(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut
 }
 
 @overflow(wrap)
-priv fn intui_save_under(mut bus: amiga_hw.Bus, mut bk: BloodstartState, scr: u32, win: u32, x0: i32, y0: i32, w: i32, h: i32) {
+priv fn intui_save_under(mut bus: bloodhard.Bus, mut bk: BloodstartState, scr: u32, win: u32, x0: i32, y0: i32, w: i32, h: i32) {
     if scr == 0u32 || win == 0u32 || w <= 0i32 || h <= 0i32 { return }
     let bm = scr + SC_BITMAP
     let sw = bm_width(mut bus, bm).to_i32()
@@ -592,7 +592,7 @@ priv fn intui_save_under(mut bus: amiga_hw.Bus, mut bk: BloodstartState, scr: u3
 }
 
 @overflow(wrap)
-priv fn intui_restore_under(mut bus: amiga_hw.Bus, mut bk: BloodstartState, scr: u32, win: u32) {
+priv fn intui_restore_under(mut bus: bloodhard.Bus, mut bk: BloodstartState, scr: u32, win: u32) {
     if scr == 0u32 || win == 0u32 { return }
     let n = bk.win_under_id.len()
     let idx = n
@@ -635,7 +635,7 @@ priv fn intui_restore_under(mut bus: amiga_hw.Bus, mut bk: BloodstartState, scr:
 }
 
 @overflow(wrap)
-priv fn intui_close_window(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn intui_close_window(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let win = cpu.a[0u64]
     if win == 0u32 { return 12u32 }
     let scr = bus.read32(win + WD_WSCREEN)
@@ -686,7 +686,7 @@ priv fn intui_close_window(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk:
 }
 
 @overflow(wrap)
-priv fn intui_close_screen(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn intui_close_screen(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let screen = cpu.a[0u64]
     cpu.d[0u64] = 1u32
     if screen == 0u32 {
@@ -708,7 +708,7 @@ priv fn intui_close_screen(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk:
 
 // IntuiTextLength returns the pixel width of one IntuiText, not the NextText chain.
 @overflow(wrap)
-pub fn intui_text_length(mut bus: amiga_hw.Bus, it: u32) -> u32 {
+pub fn intui_text_length(mut bus: bloodhard.Bus, it: u32) -> u32 {
     if it == 0u32 { return 0u32 }
     let text = bus.read32(it + 12u32)
     if text == 0u32 { return 0u32 }
@@ -733,7 +733,7 @@ pub fn intui_text_length(mut bus: amiga_hw.Bus, it: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn intui_print_itext(mut bus: amiga_hw.Bus, mut bk: BloodstartState, rp: u32, it: u32, left: i32, top: i32) {
+pub fn intui_print_itext(mut bus: bloodhard.Bus, mut bk: BloodstartState, rp: u32, it: u32, left: i32, top: i32) {
     if rp == 0u32 || it == 0u32 { return }
     let prev_fg = bus.read8(rp + RP_FGPEN)
     let prev_bg = bus.read8(rp + RP_BGPEN)
@@ -772,7 +772,7 @@ pub fn intui_print_itext(mut bus: amiga_hw.Bus, mut bk: BloodstartState, rp: u32
 }
 
 @overflow(wrap)
-pub fn intui_draw_border(mut bus: amiga_hw.Bus, mut bk: BloodstartState, rp: u32, border: u32, left: i32, top: i32) {
+pub fn intui_draw_border(mut bus: bloodhard.Bus, mut bk: BloodstartState, rp: u32, border: u32, left: i32, top: i32) {
     if rp == 0u32 || border == 0u32 { return }
     let prev_fg = bus.read8(rp + RP_FGPEN)
     let prev_bg = bus.read8(rp + RP_BGPEN)
@@ -809,7 +809,7 @@ pub fn intui_draw_border(mut bus: amiga_hw.Bus, mut bk: BloodstartState, rp: u32
 }
 
 @overflow(wrap)
-priv fn intui_draw_image(mut bus: amiga_hw.Bus, mut bk: BloodstartState, rp: u32, image: u32, left: i32, top: i32) {
+priv fn intui_draw_image(mut bus: bloodhard.Bus, mut bk: BloodstartState, rp: u32, image: u32, left: i32, top: i32) {
     if rp == 0u32 || image == 0u32 { return }
     let prev_fg = bus.read8(rp + RP_FGPEN)
     let prev_dm = bus.read8(rp + RP_DRAWMODE)
@@ -870,7 +870,7 @@ priv fn intui_draw_image(mut bus: amiga_hw.Bus, mut bk: BloodstartState, rp: u32
 }
 
 @overflow(wrap)
-pub fn intui_gadget_rect(mut bus: amiga_hw.Bus, win: u32, g: u32) -> (i32, i32, i32, i32) {
+pub fn intui_gadget_rect(mut bus: bloodhard.Bus, win: u32, g: u32) -> (i32, i32, i32, i32) {
     let flags = bus.read16(g + GG_FLAGS)
     let x = gfx_rword(mut bus, g + GG_LEFT)
     let y = gfx_rword(mut bus, g + GG_TOP)
@@ -888,7 +888,7 @@ pub fn intui_gadget_rect(mut bus: amiga_hw.Bus, win: u32, g: u32) -> (i32, i32, 
 }
 
 @overflow(wrap)
-pub fn intui_refresh_glist_n(mut bus: amiga_hw.Bus, mut bk: BloodstartState, gadgets: u32, win: u32, max_count: i32) {
+pub fn intui_refresh_glist_n(mut bus: bloodhard.Bus, mut bk: BloodstartState, gadgets: u32, win: u32, max_count: i32) {
     if max_count == 0i32 { return }
     let rp = window_rp(mut bus, win)
     if rp == 0u32 { return }
@@ -965,17 +965,17 @@ pub fn intui_refresh_glist_n(mut bus: amiga_hw.Bus, mut bk: BloodstartState, gad
 }
 
 @overflow(wrap)
-pub fn intui_refresh_glist(mut bus: amiga_hw.Bus, mut bk: BloodstartState, gadgets: u32, win: u32) {
+pub fn intui_refresh_glist(mut bus: bloodhard.Bus, mut bk: BloodstartState, gadgets: u32, win: u32) {
     intui_refresh_glist_n(mut bus, mut bk, gadgets, win, -1i32)
 }
 
 @overflow(wrap)
-pub fn intui_refresh_one_gadget(mut bus: amiga_hw.Bus, mut bk: BloodstartState, gad: u32, win: u32) {
+pub fn intui_refresh_one_gadget(mut bus: bloodhard.Bus, mut bk: BloodstartState, gad: u32, win: u32) {
     intui_refresh_glist_n(mut bus, mut bk, gad, win, 1i32)
 }
 
 @overflow(wrap)
-priv fn intui_add_gadget(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+priv fn intui_add_gadget(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let win = cpu.a[0u64]
     let gad = cpu.a[1u64]
     cpu.d[0u64] = 0u32
@@ -996,7 +996,7 @@ priv fn intui_add_gadget(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-priv fn intui_remove_gadget(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+priv fn intui_remove_gadget(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let win = cpu.a[0u64]
     let gad = cpu.a[1u64]
     cpu.d[0u64] = 0xFFFFFFFFu32
@@ -1022,7 +1022,7 @@ priv fn intui_remove_gadget(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32
 }
 
 @overflow(wrap)
-priv fn intui_get_screen_data(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn intui_get_screen_data(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     // Public GetScreenData(A0=buffer, D0=size, D1=type, A1=screen).
     // WBENCHSCREEN is 1. Copy the live Screen bytes and return TRUE on success.
     let buf = cpu.a[0u64]
@@ -1050,12 +1050,12 @@ priv fn intui_get_screen_data(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut 
 }
 
 @overflow(wrap)
-pub fn intuition_vblank(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn intuition_vblank(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     intui_idcmp_vblank(mut bus, mut bk)
 }
 
 @overflow(wrap)
-pub fn intuition_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn intuition_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     match trap_id {
         TRAP_INTUI_BEEP => { 12u32 },
         TRAP_INTUI_CURRENTTIME => {

@@ -1,6 +1,6 @@
-namespace amiga
+namespace amiblood
 
-// Native SDL2/OpenGL runner for `amigabos` + `amiga_hw` + `bloodstart` (`Bloodstart 0.1` & Kickstart 3.1).
+// Native SDL2/OpenGL runner for `bloodos` + `bloodhard` + `bloodstart` (`Bloodstart 0.1` & Kickstart 3.1).
 //
 // Modes:
 //   amiblood                  -> Pure Blood Bloodbench 0.1 desktop + live screen-flip to Bloodstart A1200
@@ -66,7 +66,7 @@ priv fn run_machine_harness(mut machine: bloodstart.Amiga, move disks: Vec<str>,
             io.last_audio = machine.mix_audio()
             i = i + 1u64
         }
-        let ppm = bloodstart.ppm_bytes(machine.bus.custom.fb.view_of(), amiga_hw.FB_W, machine.bus.custom.fb_h)
+        let ppm = bloodstart.ppm_bytes(machine.bus.custom.fb.view_of(), bloodhard.FB_W, machine.bus.custom.fb_h)
         std.sys.Fs.write(ppm_path, ppm)?
         std.sys.Stdio.eprintln("wrote $ppm_path after $n frames (bplcon0=${machine.bus.custom.bplcon0} dmacon=${machine.bus.custom.dmacon})")
     }
@@ -123,7 +123,7 @@ priv fn run_machine_harness(mut machine: bloodstart.Amiga, move disks: Vec<str>,
 }
 
 priv fn run_os_harness(script_path: str, script_inline: str, frames: u64, ppm_path: str, record_frames: u64, record_path: str, inspect_end: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
-    let os = amigabos.AmigaBos.new()
+    let os = bloodos.AmigaBos.new()
     let _ = populate_freeware_catalog(mut os)?
     let script = load_script_text(script_path, script_inline)?
     if script.len() > 0u64 {
@@ -145,7 +145,7 @@ priv fn run_os_harness(script_path: str, script_inline: str, frames: u64, ppm_pa
     os.render()
     let ppm = bloodstart.ppm_bytes(os.fb.view_of(), os.fb_w, os.fb_h)
     std.sys.Fs.write(ppm_path, ppm)?
-    std.sys.Stdio.eprintln("wrote amigabos $ppm_path after $n frames")
+    std.sys.Stdio.eprintln("wrote bloodos $ppm_path after $n frames")
     if inspect_end {
         let json = harness_inspect_os_json(os, n)
         std.sys.Stdio.write_out("${json}\n")?
@@ -174,7 +174,7 @@ priv fn run_bloodbench_harness(script_path: str, script_inline: str, frames: u64
     }
     for _ in 0u64..n { bloodbench_tick_desktop(mut live) }
     let fb = if live.screen_mode == 1u8 { live.emu.bus.custom.fb.view_of() } else { live.os.fb.view_of() }
-    let w = if live.screen_mode == 1u8 { amiga_hw.FB_W } else { live.os.fb_w }
+    let w = if live.screen_mode == 1u8 { bloodhard.FB_W } else { live.os.fb_w }
     let h = if live.screen_mode == 1u8 { live.emu.bus.custom.fb_h } else { live.os.fb_h }
     let ppm = bloodstart.ppm_bytes(fb, w, h)
     std.sys.Fs.write(ppm_path, ppm)?
@@ -297,7 +297,7 @@ fn load_disk_unit_persist(mut machine: bloodstart.Amiga, unit: u64, path: str, s
         return false
     }
     let bytes = std.sys.Fs.read(load_from)?
-    if amiga_hw.adf_size_ok(bytes.len()) {
+    if bloodhard.adf_size_ok(bytes.len()) {
         let h = adf_bytes_hash(bytes.view_of())
         let ok = machine.insert_adf(unit, move bytes, false)
         if ok && unit < 2u64 {
@@ -323,7 +323,7 @@ fn load_disk_unit(mut machine: bloodstart.Amiga, unit: u64, path: str) -> bool n
         return false
     }
     let bytes = std.sys.Fs.read(resolved)?
-    if amiga_hw.adf_size_ok(bytes.len()) {
+    if bloodhard.adf_size_ok(bytes.len()) {
         return machine.insert_adf(unit, move bytes, false)
     }
     if unit == 0u64 && machine.bus.floppy.insert_zip(0u64, bytes.view_of()) {
@@ -494,7 +494,7 @@ fn run_window(mut machine: bloodstart.Amiga, games: Vec<GameDisk>, save_dir: str
         if ctl_active {
             host_ctl_set_inspect_json(harness_inspect_json(machine, samples.view_of()))
         }
-        host_present_fb(machine.bus.custom.fb.view_of(), amiga_hw.FB_W.to_u32(), machine.bus.custom.fb_h.to_u32())
+        host_present_fb(machine.bus.custom.fb.view_of(), bloodhard.FB_W.to_u32(), machine.bus.custom.fb_h.to_u32())
         if Host.fast_forward() == 0i32 {
             Host.pace_50hz()
         }
@@ -585,7 +585,7 @@ fn amiga_raw_to_ascii(code: u8, shift: bool) -> u8 {
 }
 
 fn create_emu_for_rom(rom_id: u8) -> bloodstart.Amiga needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    if rom_id == amigabos.ROM_KICK31 && std.sys.Fs.exists(DEFAULT_KICK31)? {
+    if rom_id == bloodos.ROM_KICK31 && std.sys.Fs.exists(DEFAULT_KICK31)? {
         let rom = std.sys.Fs.read(DEFAULT_KICK31)?
         std.sys.Stdio.eprintln("A1200 ROM: Kickstart 3.1 ($DEFAULT_KICK31)")
         return bloodstart.Amiga.new(move rom)
@@ -750,7 +750,7 @@ fn push_catalog_disk(mut games: Vec<GameDisk>, title: str, file1: str, file2: st
 
 // Populate Bloodbench with the exact same legal freeware apps, playable demos,
 // and Demoscene drawer as sebday.dev so native & web desktops are identical.
-fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn populate_freeware_catalog(mut os: bloodos.AmigaBos) -> Vec<GameDisk> needs { std.sys.Fs } fails { std.sys.IoError } {
     let games = Vec.new<GameDisk>()
     push_catalog_disk(mut games, "OctaMED", "octamed.adf", "octamed-jungle.adf")?
     let oct_d3 = freeware_disk_path("octamed-jungle-2.adf")?
@@ -838,12 +838,12 @@ fn populate_freeware_catalog(mut os: amigabos.AmigaBos) -> Vec<GameDisk> needs {
     }
     for k in 0u64..demo_idxs.len() {
         let i = demo_idxs[k]
-        os.vfs.entries.push(amigabos.VfsEntry {
+        os.vfs.entries.push(bloodos.VfsEntry {
             volume: "Demos:",
             name: games[i].title.clone(),
-            kind: amigabos.ENTRY_APP,
-            icon: amigabos.ICON_GAME,
-            app_id: amigabos.APP_ADF_BASE + i.to_u8(),
+            kind: bloodos.ENTRY_APP,
+            icon: bloodos.ICON_GAME,
+            app_id: bloodos.APP_ADF_BASE + i.to_u8(),
             slug: "",
             content: "",
         })
@@ -1073,7 +1073,7 @@ fn handle_dbg_cmd(cmd: str, mut emu: bloodstart.Amiga, paused: bool) -> (str, bo
     if op == "disasm" {
         let addr = if parts.len() >= 2u64 { parse_hex_u32(parts[1u64].clone()) } else { emu.cpu.pc }
         let n = if parts.len() >= 3u64 { parse_len_u32(parts[2u64].clone(), 8u32) } else { 8u32 }
-        return (amiga_hw.m68k_disasm_line(emu.bus, addr, if n == 0u32 { 8u32 } else { n }, emu.bus.bloodstart), paused)
+        return (bloodhard.m68k_disasm_line(emu.bus, addr, if n == 0u32 { 8u32 } else { n }, emu.bus.bloodstart), paused)
     }
     if op == "pause" {
         emu.cpu.break_hit = true
@@ -1127,7 +1127,7 @@ fn handle_dbg_cmd(cmd: str, mut emu: bloodstart.Amiga, paused: bool) -> (str, bo
     ("err unknown", paused)
 }
 
-fn handle_agent_cmd(cmd: str, mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, paused: bool) -> (str, bool) {
+fn handle_agent_cmd(cmd: str, mut os: bloodos.AmigaBos, mut emu: bloodstart.Amiga, paused: bool) -> (str, bool) {
     let parts = cmd.split(" ")
     if parts.len() == 0u64 { return ("err empty", paused) }
     let op = parts[0u64].clone()
@@ -1230,7 +1230,7 @@ fn df0_is_info_name(name: str) -> bool {
     str_lower_ascii(name).ends_with(".info")
 }
 
-fn df0_apply_pending_icons(mut os: amigabos.AmigaBos, icons: [PendingDf0Icon]) {
+fn df0_apply_pending_icons(mut os: bloodos.AmigaBos, icons: [PendingDf0Icon]) {
     for i in 0u64..os.vfs.entries.len() {
         let vol = os.vfs.entries[i].volume
         if !vol.starts_with("DF0:") { continue }
@@ -1255,7 +1255,7 @@ fn df0_apply_pending_icons(mut os: amigabos.AmigaBos, icons: [PendingDf0Icon]) {
     }
 }
 
-fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
+fn mount_df0_walk(mut os: bloodos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
     let key = 0u32
     let guard = 0u32
     key = bloodstart.dos_dir_next(mut emu.bus, bloodstart.DOS_VOL_DF0, dir, 0u32)
@@ -1271,7 +1271,7 @@ fn mount_df0_walk(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga, dir: u32
             } else {
                 let bytes = bloodstart.dos_read_entry(mut emu.bus, bloodstart.DOS_VOL_DF0, key)
                 if df0_is_info_name(full.clone()) {
-                    let parsed = amigabos.parse_amiga_info(bytes.view_of())
+                    let parsed = bloodos.parse_amiga_info(bytes.view_of())
                     if parsed is .Some(bm) {
                         let bm_idx = os.vfs.add_bitmap(move bm)
                         let low = str_lower_ascii(full.clone())
@@ -1403,7 +1403,7 @@ fn df0_adf_read_file(data: [u8], header: u32) -> Vec<u8> {
     out
 }
 
-fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
+fn mount_adf_walk(mut os: bloodos.AmigaBos, data: [u8], dir: u32, prefix: str, depth: u32, mut icons: Vec<PendingDf0Icon>) {
     let slot = 0u32
     while slot < 72u32 {
         let key = df0_adf_u32(data, dir.to_u64() * 512u64 + 24u64 + slot.to_u64() * 4u64)
@@ -1422,7 +1422,7 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
                 } else {
                     let bytes = df0_adf_read_file(data, key)
                     if df0_is_info_name(full.clone()) {
-                        let parsed = amigabos.parse_amiga_info(bytes.view_of())
+                        let parsed = bloodos.parse_amiga_info(bytes.view_of())
                         if parsed is .Some(bm) {
                             let bm_idx = os.vfs.add_bitmap(move bm)
                             let low = str_lower_ascii(full.clone())
@@ -1439,7 +1439,7 @@ fn mount_adf_walk(mut os: amigabos.AmigaBos, data: [u8], dir: u32, prefix: str, 
     }
 }
 
-fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
+fn mount_df0_into_os(mut os: bloodos.AmigaBos, mut emu: bloodstart.Amiga) {
     os.vfs.clear_volume("DF0:")
     let icons = Vec.new<PendingDf0Icon>()
     let before = os.vfs.entries.len()
@@ -1475,12 +1475,12 @@ fn mount_df0_into_os(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
     os.refresh_desktop_icons()
 }
 
-fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
+fn sync_bloodbench_68k(mut os: bloodos.AmigaBos, mut emu: bloodstart.Amiga) {
     if !emu.bk.wb_host { return }
     let src = emu.wb_windows()
-    let wins = Vec.new<amigabos.Host68kWin>()
+    let wins = Vec.new<bloodos.Host68kWin>()
     for i in 0u64..src.len() {
-        wins.push(amigabos.Host68kWin {
+        wins.push(bloodos.Host68kWin {
             kick_win: src[i].win,
             x: src[i].x,
             y: src[i].y,
@@ -1494,7 +1494,7 @@ fn sync_bloodbench_68k(mut os: amigabos.AmigaBos, mut emu: bloodstart.Amiga) {
 }
 
 pub struct BloodbenchLive {
-    pub os: amigabos.AmigaBos
+    pub os: bloodos.AmigaBos
     pub emu: bloodstart.Amiga
     pub games: Vec<GameDisk>
     pub base_games_count: u64
@@ -1523,7 +1523,7 @@ fn bloodbench_sync_view(mut live: BloodbenchLive) {
     let audio = live.emu_live && harness_audio_rms(live.last_audio.view_of()) > 0.0001
     live.os.set_a1200_view(live.emu_live, live.screen_mode == 1u8, live.active_title.clone(), audio)
     if live.emu_live && live.os.has_a1200_window() {
-        live.os.set_a1200_fb(live.emu.bus.custom.fb.view_of(), amiga_hw.FB_W, live.emu.bus.custom.fb_h)
+        live.os.set_a1200_fb(live.emu.bus.custom.fb.view_of(), bloodhard.FB_W, live.emu.bus.custom.fb_h)
         live.os.set_a1200_has_pointer(live.emu.bk.intui_screen != 0u32)
     }
 }
@@ -1549,7 +1549,7 @@ fn bloodbench_a1200_mouse_delta(mut live: BloodbenchLive, raw_dx: i32, raw_dy: i
 }
 
 pub fn bloodbench_live_new() -> BloodbenchLive needs { std.sys.Fs } fails { std.sys.IoError } {
-    let os = amigabos.AmigaBos.new()
+    let os = bloodos.AmigaBos.new()
     let games = populate_freeware_catalog(mut os)?
     let base_games_count = games.len()
     let emu = bloodstart.Amiga.new_bloodstart()
@@ -1559,7 +1559,7 @@ pub fn bloodbench_live_new() -> BloodbenchLive needs { std.sys.Fs } fails { std.
         emu: move emu,
         games: move games,
         base_games_count,
-        rom_mode: amigabos.ROM_BLOODSTART,
+        rom_mode: bloodos.ROM_BLOODSTART,
         emu_live: false,
         screen_mode: 0u8,
         active_game_idx: 255u8,
@@ -1839,7 +1839,7 @@ pub fn bloodbench_mount_disk_dir(mut live: BloodbenchLive, dir: str) -> u64 need
     let added = 0u64
     for g in groups {
         let idx = live.games.len()
-        if idx.to_u32() + amigabos.APP_ADF_BASE.to_u32() > 254u32 { break }
+        if idx.to_u32() + bloodos.APP_ADF_BASE.to_u32() > 254u32 { break }
         let title = g.title.clone()
         let first_path = if g.disks.len() > 0u64 { g.disks[0u64].clone() } else { "" }
         let ds = Vec.new<str>()
@@ -1861,19 +1861,19 @@ pub fn bloodbench_mount_disk_dir(mut live: BloodbenchLive, dir: str) -> u64 need
                 }
             }
             if info_opt is .Some(ibytes) {
-                let parsed = amigabos.parse_amiga_info(ibytes.view_of())
+                let parsed = bloodos.parse_amiga_info(ibytes.view_of())
                 if parsed is .Some(bm) {
                     custom_bm = live.os.vfs.add_bitmap(move bm)
                 }
             }
         }
 
-        live.os.vfs.entries.push(amigabos.VfsEntry {
+        live.os.vfs.entries.push(bloodos.VfsEntry {
             volume: "DH1:",
             name: title,
-            kind: amigabos.ENTRY_APP,
-            icon: amigabos.ICON_GAME,
-            app_id: amigabos.APP_ADF_BASE + idx.to_u8(),
+            kind: bloodos.ENTRY_APP,
+            icon: bloodos.ICON_GAME,
+            app_id: bloodos.APP_ADF_BASE + idx.to_u8(),
             slug: "",
             content: "",
             custom_icon: custom_bm,
@@ -2113,7 +2113,7 @@ fn run_amigabos_window(disks_dir: str) -> u8 needs { Host, std.sys.Stdio, std.sy
     let live = bloodbench_live_new()?
     live.save_dir = disk_save_dir()
     if detect_system_dark_mode() {
-        live.os.palette_id = amigabos.PAL_DARK
+        live.os.palette_id = bloodos.PAL_DARK
     }
     if disks_dir.len() > 0u64 {
         let _ = bloodbench_mount_disk_dir(mut live, disks_dir)?
@@ -2432,7 +2432,7 @@ fn run_amigabos_window(disks_dir: str) -> u8 needs { Host, std.sys.Stdio, std.sy
                     host_ctl_publish_pointer(0i32, 0i32, 1i32)
                     host_ctl_set_inspect_json(harness_inspect_json(live.emu, live.last_audio.view_of()))
                 }
-                host_present_fb(live.emu.bus.custom.fb.view_of(), amiga_hw.FB_W.to_u32(), live.emu.bus.custom.fb_h.to_u32())
+                host_present_fb(live.emu.bus.custom.fb.view_of(), bloodhard.FB_W.to_u32(), live.emu.bus.custom.fb_h.to_u32())
                 if Host.fast_forward() == 0i32 {
                     Host.pace_50hz()
                 }

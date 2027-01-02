@@ -6,10 +6,10 @@ AmiBlood is a five-package Blood workspace (`workspace.blood`) targeting both na
 
 | Package | Path | Capabilities | Role |
 |---|---|---|---|
-| `amiga_hw` | `hardware/` | Pure (`caps: []`) | Pure A1200 hardware: 68EC020 CPU, OCS/ECS/AGA chipset, Paula, CIA-A/B, floppy/IDE (zero ROM coupling) |
+| `bloodhard` | `hardware/` | Pure (`caps: []`) | Pure A1200 hardware: 68EC020 CPU, OCS/ECS/AGA chipset, Paula, CIA-A/B, floppy/IDE (zero ROM coupling) |
 | `bloodstart` | `rom/` | Pure (`caps: []`) | Bloodstart 0.1 clean-room Kickstart 3.1 HLE ROM, WHDLoad runtime, and assembled `Amiga` machine |
-| `amigabos` | `os/` | Pure (`caps: []`) | Bloodbench 0.1 desktop OS (640×256 PAL HiRes, Intuition chrome, VFS, `.info` decoder, shell) |
-| `amiga` | `native/` | Host SDL2/GL/FS/Ctl | Native desktop app (`./amiblood`), headless testbench, MP4+AAC recorder, Kickstart diff harness |
+| `bloodos` | `os/` | Pure (`caps: []`) | Bloodbench 0.1 desktop OS (640×256 PAL HiRes, Intuition chrome, VFS, `.info` decoder, shell) |
+| `amiblood` | `native/` | Host SDL2/GL/FS/Ctl | Native desktop app (`./amiblood`), headless testbench, MP4+AAC recorder, Kickstart diff harness |
 | `amiblood_web` | `web/` | Pure WASM (`caps: []`) | `amiblood.dev` WebAssembly island + SSG (`web/site/`) |
 
 ## Hardware Timing & Chipset Model

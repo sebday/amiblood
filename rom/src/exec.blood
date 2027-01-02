@@ -46,11 +46,11 @@ pub const EXB_THISTASK: u32 = 276u32
 pub const EXB_PORTLIST: u32 = 392u32
 
 @overflow(wrap)
-pub fn bk_alloc(mut bus: amiga_hw.Bus, size: u32, reqs: u32) -> u32 {
+pub fn bk_alloc(mut bus: bloodhard.Bus, size: u32, reqs: u32) -> u32 {
     mem_alloc(mut bus, size, reqs)
 }
 
-pub fn exec_new_list(mut bus: amiga_hw.Bus, list: u32) {
+pub fn exec_new_list(mut bus: bloodhard.Bus, list: u32) {
     bus.write32(list + LH_HEAD, list + 4u32)
     bus.write32(list + LH_TAIL, 0u32)
     bus.write32(list + LH_TAILPRED, list)
@@ -75,7 +75,7 @@ pub const BK_CLI_CMDFILE_BUF: u32 = 0x0000F780u32
 pub const BK_CLI_CMDNAME_BUF: u32 = 0x0000F800u32
 pub const NT_PROCESS: u8 = 13u8
 
-pub fn exec_write_bstr(mut bus: amiga_hw.Bus, addr: u32, max_len: u64, s: str) {
+pub fn exec_write_bstr(mut bus: bloodhard.Bus, addr: u32, max_len: u64, s: str) {
     let n = if s.len() > max_len { max_len } else { s.len() }
     bus.write8(addr, n.to_u8())
     let i = 0u64
@@ -86,13 +86,13 @@ pub fn exec_write_bstr(mut bus: amiga_hw.Bus, addr: u32, max_len: u64, s: str) {
     bus.write8(addr + 1u32 + n.to_u32(), 0u8)
 }
 
-pub fn exec_set_cli_cmdname(mut bus: amiga_hw.Bus, name: str) {
+pub fn exec_set_cli_cmdname(mut bus: bloodhard.Bus, name: str) {
     let use_name = if name.len() > 0u64 { name } else { "amiblood" }
     exec_write_bstr(mut bus, BK_CLI_CMDNAME_BUF, 120u64, use_name)
     bus.write32(BK_BOOT_CLI + CLI_CMDNAME, BK_CLI_CMDNAME_BUF >> 2u32)
 }
 
-priv fn exec_boot_cli(mut bus: amiga_hw.Bus) {
+priv fn exec_boot_cli(mut bus: bloodhard.Bus) {
     let i = 0u32
     while i < BK_CLI_SIZE {
         bus.write8(BK_BOOT_CLI + i, 0u8)
@@ -110,7 +110,7 @@ priv fn exec_boot_cli(mut bus: amiga_hw.Bus) {
     bus.write32(BK_BOOT_CLI + 52u32, 4096u32)        // cli_DefaultStack
 }
 
-pub fn exec_bind_cli_handles(mut bus: amiga_hw.Bus, current_dir: u32, cis: u32, cos: u32) {
+pub fn exec_bind_cli_handles(mut bus: bloodhard.Bus, current_dir: u32, cis: u32, cos: u32) {
     bus.write32(BK_THIS_TASK + PR_CURRENTDIR, current_dir)
     bus.write32(BK_THIS_TASK + PR_CIS, cis)
     bus.write32(BK_THIS_TASK + PR_COS, cos)
@@ -120,7 +120,7 @@ pub fn exec_bind_cli_handles(mut bus: amiga_hw.Bus, current_dir: u32, cis: u32, 
     bus.write32(BK_BOOT_CLI + 56u32, cos) // cli_StandardOutput
 }
 
-pub fn exec_cold_init(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+pub fn exec_cold_init(mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     // Boot CLI process. Signals 16..31 start allocated, matching public Exec practice.
     // The structure is a full Process so pr_CLI is distinct from a Workbench launch.
     let i = 0u32
@@ -149,15 +149,15 @@ pub fn exec_cold_init(mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
 }
 
 @overflow(wrap)
-pub fn exec_vblank(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_vblank(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let active = bus.custom.intreq & bus.custom.intena
-    let is_coper = (active & amiga_hw.INT_COPER) != 0u16
-    let is_vertb = (active & amiga_hw.INT_VERTB) != 0u16
-    let is_blit = (active & amiga_hw.INT_BLIT) != 0u16
+    let is_coper = (active & bloodhard.INT_COPER) != 0u16
+    let is_vertb = (active & bloodhard.INT_VERTB) != 0u16
+    let is_blit = (active & bloodhard.INT_BLIT) != 0u16
     if is_vertb {
         bk.vblank_count += 1u32
         bk.eclock = bk.eclock + 14188u32 // ~709379 Hz PAL E-clock / 50 Hz
-        bus.custom.intreq = bus.custom.intreq & (amiga_hw.INT_VERTB ^ 0xFFFFu16)
+        bus.custom.intreq = bus.custom.intreq & (bloodhard.INT_VERTB ^ 0xFFFFu16)
         devices_timer_vblank(mut bus, mut bk)
         intuition_vblank(mut bus, mut bk)
         input_prepare_vblank(mut bus, mut bk)
@@ -167,24 +167,24 @@ pub fn exec_vblank(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
         }
         let _ = tasks_on_vblank(mut cpu, mut bus, mut bk)
     } else if is_coper {
-        bus.custom.intreq = bus.custom.intreq & (amiga_hw.INT_COPER ^ 0xFFFFu16)
+        bus.custom.intreq = bus.custom.intreq & (bloodhard.INT_COPER ^ 0xFFFFu16)
         irq_on_level3_int(mut cpu, mut bus, mut bk, INTB_COPER)
     } else if is_blit {
-        bus.custom.intreq = bus.custom.intreq & (amiga_hw.INT_BLIT ^ 0xFFFFu16)
+        bus.custom.intreq = bus.custom.intreq & (bloodhard.INT_BLIT ^ 0xFFFFu16)
         irq_on_level3_int(mut cpu, mut bus, mut bk, INTB_BLIT)
     } else {
-        bus.custom.intreq = bus.custom.intreq & ((amiga_hw.INT_COPER | amiga_hw.INT_VERTB | amiga_hw.INT_BLIT) ^ 0xFFFFu16)
+        bus.custom.intreq = bus.custom.intreq & ((bloodhard.INT_COPER | bloodhard.INT_VERTB | bloodhard.INT_BLIT) ^ 0xFFFFu16)
     }
     20u32
 }
 
-pub fn exec_irq_resume(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_irq_resume(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     irq_resume_servers(mut cpu, mut bus, mut bk)
 }
 
 @overflow(wrap)
 @overflow(wrap)
-pub fn exec_findresident(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_findresident(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let want = read_cstr(mut bus, cpu.a[1u64])
     cpu.d[0u64] = 0u32
     let table = bus.read32(BK_EXEC_BASE + 300u32)
@@ -205,9 +205,9 @@ pub fn exec_findresident(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 
 @overflow(wrap)
 @overflow(wrap)
-pub fn exec_superstate(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_superstate(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     // Public SuperState(): enter supervisor and return the old SSP, or 0 if already supervisor.
-    if (cpu.sr & amiga_hw.SR_S) != 0u16 {
+    if (cpu.sr & bloodhard.SR_S) != 0u16 {
         cpu.d[0u64] = 0u32
         return 8u32
     }
@@ -216,7 +216,7 @@ pub fn exec_superstate(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
     let ret = bus.read32(cpu.a[7u64])
     let usp = cpu.a[7u64] + 4u32
     let old_ssp = cpu.ssp
-    cpu.set_sr(cpu.sr | amiga_hw.SR_S)
+    cpu.set_sr(cpu.sr | bloodhard.SR_S)
     cpu.usp = usp
     cpu.a[7u64] = cpu.a[7u64] - 4u32
     bus.write32(cpu.a[7u64], ret)
@@ -226,17 +226,17 @@ pub fn exec_superstate(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_userstate(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_userstate(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     // Public UserState(D0=sysStack). A zero stack means SuperState found supervisor already.
     let sys = cpu.d[0u64]
-    if sys == 0u32 || (cpu.sr & amiga_hw.SR_S) == 0u16 {
+    if sys == 0u32 || (cpu.sr & bloodhard.SR_S) == 0u16 {
         return 8u32
     }
     // RTS after returning to user mode pops USP, so move the stub return PC there.
     let ret = bus.read32(cpu.a[7u64])
     cpu.a[7u64] = cpu.a[7u64] + 4u32
     cpu.ssp = sys
-    cpu.set_sr(cpu.sr & (0xFFFFu16 ^ amiga_hw.SR_S))
+    cpu.set_sr(cpu.sr & (0xFFFFu16 ^ bloodhard.SR_S))
     cpu.a[7u64] = cpu.a[7u64] - 4u32
     bus.write32(cpu.a[7u64], ret)
     cpu.usp = cpu.a[7u64]
@@ -244,14 +244,14 @@ pub fn exec_userstate(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
     12u32
 }
 
-pub fn exec_supervisor(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_supervisor(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     // Public Supervisor(A5): enter supervisor, run userFunc, userFunc ends with RTE.
     let target = cpu.a[5u64]
     if target == 0u32 { return 16u32 }
     let ret = bus.read32(cpu.a[7u64])
     cpu.a[7u64] = cpu.a[7u64] + 4u32
     let old_sr = cpu.sr
-    cpu.set_sr(old_sr | amiga_hw.SR_S)
+    cpu.set_sr(old_sr | bloodhard.SR_S)
     if cpu.cpu020 {
         cpu.a[7u64] = cpu.a[7u64] - 2u32
         bus.write16(cpu.a[7u64], 0u16)
@@ -264,7 +264,7 @@ pub fn exec_supervisor(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
     16u32
 }
 
-pub fn exec_initresident(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_initresident(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     // Public InitResident(A1=resident, D1=segList). M2 returns the library base in D0.
     let tag = cpu.a[1u64]
     cpu.d[0u64] = 0u32
@@ -281,7 +281,7 @@ pub fn exec_initresident(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: B
     disk_init_resident(mut cpu, mut bus, mut bk, tag, cpu.d[1u64], false)
 }
 
-pub fn exec_wait_poll(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_wait_poll(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if !bk.waiting {
         return 8u32
     }
@@ -298,31 +298,31 @@ pub fn exec_wait_poll(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
         return 12u32
     }
     if bk.disable_cnt == 0i32 {
-        bus.custom.intena = bus.custom.intena | amiga_hw.INT_MASTER
+        bus.custom.intena = bus.custom.intena | bloodhard.INT_MASTER
         cpu.sr = cpu.sr & 0xF8FFu16
     }
     8u32
 }
 
-priv fn exec_unimpl(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, trap_id: u16) -> u32 {
+priv fn exec_unimpl(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, trap_id: u16) -> u32 {
     bk_log_unimpl(mut bus, mut bk, cpu, trap_id)
     cpu.d[0u64] = 0u32
     8u32
 }
 
 @overflow(wrap)
-pub fn exec_trap(trap_id: u16, mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_trap(trap_id: u16, mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     match trap_id {
         TRAP_EXEC_DISABLE => {
             bk.disable_cnt += 1i32
-            bus.custom.intena = bus.custom.intena & (amiga_hw.INT_MASTER ^ 0xFFFFu16)
+            bus.custom.intena = bus.custom.intena & (bloodhard.INT_MASTER ^ 0xFFFFu16)
             12u32
         },
         TRAP_EXEC_ENABLE => {
             bk.disable_cnt -= 1i32
             if bk.disable_cnt <= 0i32 {
                 bk.disable_cnt = 0i32
-                bus.custom.intena = bus.custom.intena | amiga_hw.INT_MASTER
+                bus.custom.intena = bus.custom.intena | bloodhard.INT_MASTER
             }
             12u32
         },

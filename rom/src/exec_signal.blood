@@ -19,7 +19,7 @@ pub const TS_WAIT: u8 = 4u8
 pub const TC_STATE: u32 = 15u32
 
 @overflow(wrap)
-priv fn sig_this_task(mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+priv fn sig_this_task(mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     if bk.this_task != 0u32 { return bk.this_task }
     let t = bus.read32(BK_EXEC_BASE + EXB_THISTASK)
     if t != 0u32 { t } else { BK_THIS_TASK }
@@ -31,7 +31,7 @@ priv fn sig_bitmask(bit: u8) -> u32 {
 }
 
 @overflow(wrap)
-priv fn sig_addtail(mut bus: amiga_hw.Bus, list: u32, node: u32) {
+priv fn sig_addtail(mut bus: bloodhard.Bus, list: u32, node: u32) {
     if list == 0u32 || node == 0u32 { return }
     let pred = bus.read32(list + LH_TAILPRED)
     if pred == 0u32 { return }
@@ -42,7 +42,7 @@ priv fn sig_addtail(mut bus: amiga_hw.Bus, list: u32, node: u32) {
 }
 
 @overflow(wrap)
-priv fn sig_remove(mut bus: amiga_hw.Bus, node: u32) {
+priv fn sig_remove(mut bus: bloodhard.Bus, node: u32) {
     if node == 0u32 { return }
     let pred = bus.read32(node + LN_PRED)
     let succ = bus.read32(node + LN_SUCC)
@@ -52,7 +52,7 @@ priv fn sig_remove(mut bus: amiga_hw.Bus, node: u32) {
 }
 
 @overflow(wrap)
-priv fn sig_remhead(mut bus: amiga_hw.Bus, list: u32) -> u32 {
+priv fn sig_remhead(mut bus: bloodhard.Bus, list: u32) -> u32 {
     if list == 0u32 { return 0u32 }
     let node = bus.read32(list + LH_HEAD)
     if node == 0u32 { return 0u32 }
@@ -63,7 +63,7 @@ priv fn sig_remhead(mut bus: amiga_hw.Bus, list: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn sig_peekhead(mut bus: amiga_hw.Bus, list: u32) -> u32 {
+priv fn sig_peekhead(mut bus: bloodhard.Bus, list: u32) -> u32 {
     if list == 0u32 { return 0u32 }
     let node = bus.read32(list + LH_HEAD)
     if node == 0u32 { return 0u32 }
@@ -72,7 +72,7 @@ priv fn sig_peekhead(mut bus: amiga_hw.Bus, list: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn sig_streq(mut bus: amiga_hw.Bus, a: u32, b: u32) -> bool {
+priv fn sig_streq(mut bus: bloodhard.Bus, a: u32, b: u32) -> bool {
     if a == 0u32 || b == 0u32 { return false }
     let i = 0u32
     while i < 256u32 {
@@ -86,7 +86,7 @@ priv fn sig_streq(mut bus: amiga_hw.Bus, a: u32, b: u32) -> bool {
 }
 
 @overflow(wrap)
-priv fn sig_allocmem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, size: u32, reqs: u32) -> u32 {
+priv fn sig_allocmem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, size: u32, reqs: u32) -> u32 {
     let sd0 = cpu.d[0u64]
     let sd1 = cpu.d[1u64]
     cpu.d[0u64] = size
@@ -99,7 +99,7 @@ priv fn sig_allocmem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, size: u32, re
 }
 
 @overflow(wrap)
-priv fn sig_allocvec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, size: u32, reqs: u32) -> u32 {
+priv fn sig_allocvec(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, size: u32, reqs: u32) -> u32 {
     let sd0 = cpu.d[0u64]
     let sd1 = cpu.d[1u64]
     cpu.d[0u64] = size
@@ -117,7 +117,7 @@ priv fn sig_allocvec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, size: u32, re
 }
 
 @overflow(wrap)
-priv fn sig_freemem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, block: u32, size: u32) {
+priv fn sig_freemem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, block: u32, size: u32) {
     if block == 0u32 || size == 0u32 { return }
     let sa1 = cpu.a[1u64]
     let sd0 = cpu.d[0u64]
@@ -129,7 +129,7 @@ priv fn sig_freemem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, block: u32, si
 }
 
 @overflow(wrap)
-priv fn sig_freevec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, block: u32) {
+priv fn sig_freevec(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, block: u32) {
     if block == 0u32 { return }
     let sa1 = cpu.a[1u64]
     cpu.a[1u64] = block
@@ -138,15 +138,15 @@ priv fn sig_freevec(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, block: u32) {
 }
 
 @overflow(wrap)
-priv fn sig_enable_wait_irqs(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) {
+priv fn sig_enable_wait_irqs(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) {
     if bk.disable_cnt == 0i32 {
-        bus.custom.intena = bus.custom.intena | amiga_hw.INT_MASTER
+        bus.custom.intena = bus.custom.intena | bloodhard.INT_MASTER
         cpu.sr = cpu.sr & 0xF8FFu16
     }
 }
 
 @overflow(wrap)
-priv fn sig_begin_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState, mask: u32, resume: u32, pop_return: bool) {
+priv fn sig_begin_wait(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState, mask: u32, resume: u32, pop_return: bool) {
     let task = sig_this_task(mut bus, mut bk)
     bus.write32(task + TC_SIGWAIT, mask)
     bus.write8(task + TC_STATE, TS_WAIT)
@@ -161,7 +161,7 @@ priv fn sig_begin_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-priv fn sig_take_ready(mut bus: amiga_hw.Bus, mut bk: BloodstartState, mask: u32) -> u32 {
+priv fn sig_take_ready(mut bus: bloodhard.Bus, mut bk: BloodstartState, mask: u32) -> u32 {
     let task = sig_this_task(mut bus, mut bk)
     let recvd = bus.read32(task + TC_SIGRECVD)
     let hit = recvd & mask
@@ -174,7 +174,7 @@ priv fn sig_take_ready(mut bus: amiga_hw.Bus, mut bk: BloodstartState, mask: u32
 }
 
 @overflow(wrap)
-priv fn sig_or_task(mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32, mask: u32) {
+priv fn sig_or_task(mut bus: bloodhard.Bus, mut bk: BloodstartState, task: u32, mask: u32) {
     let target = if task != 0u32 { task } else { sig_this_task(mut bus, mut bk) }
     if target == 0u32 { return }
     let recvd = bus.read32(target + TC_SIGRECVD)
@@ -182,7 +182,7 @@ priv fn sig_or_task(mut bus: amiga_hw.Bus, mut bk: BloodstartState, task: u32, m
 }
 
 @overflow(wrap)
-priv fn sig_alloc_bit(mut bus: amiga_hw.Bus, mut bk: BloodstartState, want: u32) -> u32 {
+priv fn sig_alloc_bit(mut bus: bloodhard.Bus, mut bk: BloodstartState, want: u32) -> u32 {
     let task = sig_this_task(mut bus, mut bk)
     let alloc = bus.read32(task + TC_SIGALLOC)
     let req = want & 0xFFu32
@@ -213,7 +213,7 @@ priv fn sig_alloc_bit(mut bus: amiga_hw.Bus, mut bk: BloodstartState, want: u32)
 }
 
 @overflow(wrap)
-priv fn sig_free_bit(mut bus: amiga_hw.Bus, mut bk: BloodstartState, bit: u32) {
+priv fn sig_free_bit(mut bus: bloodhard.Bus, mut bk: BloodstartState, bit: u32) {
     let req = bit & 0xFFu32
     if req > 31u32 { return }
     let task = sig_this_task(mut bus, mut bk)
@@ -223,7 +223,7 @@ priv fn sig_free_bit(mut bus: amiga_hw.Bus, mut bk: BloodstartState, bit: u32) {
 }
 
 @overflow(wrap)
-priv fn sig_putmsg(mut bus: amiga_hw.Bus, mut bk: BloodstartState, port: u32, msg: u32) {
+priv fn sig_putmsg(mut bus: bloodhard.Bus, mut bk: BloodstartState, port: u32, msg: u32) {
     if port == 0u32 || msg == 0u32 { return }
     bus.write8(msg + LN_TYPE, NT_MESSAGE)
     sig_addtail(mut bus, port + MP_MSGLIST, msg)
@@ -236,7 +236,7 @@ priv fn sig_putmsg(mut bus: amiga_hw.Bus, mut bk: BloodstartState, port: u32, ms
 }
 
 @overflow(wrap)
-pub fn exec_setsignal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_setsignal(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let task = sig_this_task(mut bus, mut bk)
     let old = bus.read32(task + TC_SIGRECVD)
     let new_signals = cpu.d[0u64]
@@ -248,7 +248,7 @@ pub fn exec_setsignal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 }
 
 @overflow(wrap)
-pub fn exec_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_wait(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let mask = cpu.d[0u64]
     let hit = sig_take_ready(mut bus, mut bk, mask)
     if hit != 0u32 {
@@ -266,7 +266,7 @@ pub fn exec_wait(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodstar
 }
 
 @overflow(wrap)
-pub fn exec_signal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_signal(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let task = if cpu.a[1u64] != 0u32 { cpu.a[1u64] } else { sig_this_task(mut bus, mut bk) }
     sig_or_task(mut bus, mut bk, task, cpu.d[0u64])
     tasks_on_signal(mut cpu, mut bus, mut bk, task)
@@ -274,19 +274,19 @@ pub fn exec_signal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloodst
 }
 
 @overflow(wrap)
-pub fn exec_allocsignal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_allocsignal(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     cpu.d[0u64] = sig_alloc_bit(mut bus, mut bk, cpu.d[0u64])
     16u32
 }
 
 @overflow(wrap)
-pub fn exec_freesignal(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_freesignal(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     sig_free_bit(mut bus, mut bk, cpu.d[0u64])
     12u32
 }
 
 @overflow(wrap)
-pub fn exec_addport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_addport(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let port = cpu.a[1u64]
     if port == 0u32 { return 12u32 }
     bus.write8(port + LN_TYPE, NT_MSGPORT)
@@ -296,7 +296,7 @@ pub fn exec_addport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_remport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_remport(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let port = cpu.a[1u64]
     if port != 0u32 {
         sig_remove(mut bus, port)
@@ -305,13 +305,13 @@ pub fn exec_remport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_putmsg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_putmsg(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     sig_putmsg(mut bus, mut bk, cpu.a[0u64], cpu.a[1u64])
     16u32
 }
 
 @overflow(wrap)
-pub fn exec_getmsg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_getmsg(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let port = cpu.a[0u64]
     if port == 0u32 {
         cpu.d[0u64] = 0u32
@@ -322,7 +322,7 @@ pub fn exec_getmsg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_replymsg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_replymsg(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let msg = cpu.a[1u64]
     if msg == 0u32 { return 12u32 }
     let reply = bus.read32(msg + MN_REPLYPORT)
@@ -336,7 +336,7 @@ pub fn exec_replymsg(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blood
 }
 
 @overflow(wrap)
-pub fn exec_waitport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_waitport(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let port = cpu.a[0u64]
     if port == 0u32 {
         cpu.d[0u64] = 0u32
@@ -364,7 +364,7 @@ pub fn exec_waitport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blood
 }
 
 @overflow(wrap)
-pub fn exec_findport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_findport(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let name = cpu.a[1u64]
     cpu.d[0u64] = 0u32
     if name == 0u32 { return 16u32 }
@@ -386,7 +386,7 @@ pub fn exec_findport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_createmsgport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_createmsgport(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let port = sig_allocvec(mut cpu, mut bus, MSGPORT_SIZE, MEMF_PUBLIC | MEMF_CLEAR)
     if port == 0u32 {
         cpu.d[0u64] = 0u32
@@ -411,7 +411,7 @@ pub fn exec_createmsgport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-pub fn exec_deletemsgport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_deletemsgport(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let port = cpu.a[0u64]
     if port == 0u32 { return 8u32 }
     sig_free_bit(mut bus, mut bk, bus.read8(port + MP_SIGBIT).to_u32())
@@ -420,7 +420,7 @@ pub fn exec_deletemsgport(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: 
 }
 
 @overflow(wrap)
-pub fn exec_createioreq(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_createioreq(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let port = cpu.a[0u64]
     let size = cpu.d[0u64]
     if port == 0u32 || size < 32u32 || size > 0xFFFFu32 {
@@ -448,7 +448,7 @@ pub const NT_SIGNALSEM: u8 = 15u8
 pub const SIGF_SINGLE: u32 = 0x10u32
 
 @overflow(wrap)
-priv fn sem_queue_init(mut bus: amiga_hw.Bus, sem: u32) {
+priv fn sem_queue_init(mut bus: bloodhard.Bus, sem: u32) {
     let list = sem + SS_WAITQUEUE
     bus.write32(list, list + 4u32)
     bus.write32(list + 4u32, 0u32)
@@ -456,7 +456,7 @@ priv fn sem_queue_init(mut bus: amiga_hw.Bus, sem: u32) {
 }
 
 @overflow(wrap)
-priv fn sem_queue_empty(mut bus: amiga_hw.Bus, sem: u32) -> bool {
+priv fn sem_queue_empty(mut bus: bloodhard.Bus, sem: u32) -> bool {
     // Public MinList empty state: mln_Head points at mln_Tail and mln_Tail is NULL.
     let list = sem + SS_WAITQUEUE
     let head = bus.read32(list)
@@ -464,7 +464,7 @@ priv fn sem_queue_empty(mut bus: amiga_hw.Bus, sem: u32) -> bool {
 }
 
 @overflow(wrap)
-pub fn exec_initsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_initsem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let sem = cpu.a[0u64]
     if sem == 0u32 { return 8u32 }
     bus.write8(sem + LN_TYPE, NT_SIGNALSEM)
@@ -478,7 +478,7 @@ pub fn exec_initsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 pub const EXB_SEMAPHORELIST: u32 = 532u32
 
 @overflow(wrap)
-pub fn exec_findsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_findsem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let name = cpu.a[1u64]
     cpu.d[0u64] = 0u32
     if name == 0u32 { return 12u32 }
@@ -501,7 +501,7 @@ pub fn exec_findsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_addsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_addsem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let sem = cpu.a[1u64]
     if sem == 0u32 { return 8u32 }
     if bus.read8(sem + LN_TYPE) != NT_SIGNALSEM {
@@ -524,14 +524,14 @@ pub fn exec_addsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
 }
 
 @overflow(wrap)
-pub fn exec_remsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_remsem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let sem = cpu.a[1u64]
     if sem != 0u32 { list_remove(mut bus, sem) }
     8u32
 }
 
 @overflow(wrap)
-priv fn sem_take(mut bus: amiga_hw.Bus, sem: u32, task: u32) {
+priv fn sem_take(mut bus: bloodhard.Bus, sem: u32, task: u32) {
     let owner = bus.read32(sem + SS_OWNER)
     let nest = bus.read16(sem + SS_NESTCOUNT)
     if owner == task {
@@ -544,7 +544,7 @@ priv fn sem_take(mut bus: amiga_hw.Bus, sem: u32, task: u32) {
 }
 
 @overflow(wrap)
-pub fn exec_obtainsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_obtainsem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let sem = cpu.a[0u64]
     if sem == 0u32 { return 8u32 }
     let task = sig_this_task(mut bus, mut bk)
@@ -574,7 +574,7 @@ pub fn exec_obtainsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Bloo
 }
 
 @overflow(wrap)
-pub fn exec_attemptsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_attemptsem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let sem = cpu.a[0u64]
     cpu.d[0u64] = 0u32
     if sem == 0u32 { return 8u32 }
@@ -588,7 +588,7 @@ pub fn exec_attemptsem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-pub fn exec_releasesem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: BloodstartState) -> u32 {
+pub fn exec_releasesem(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus, mut bk: BloodstartState) -> u32 {
     let sem = cpu.a[0u64]
     if sem == 0u32 { return 8u32 }
     let nest = bus.read16(sem + SS_NESTCOUNT)
@@ -624,7 +624,7 @@ pub fn exec_releasesem(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus, mut bk: Blo
 }
 
 @overflow(wrap)
-pub fn exec_deleteioreq(mut cpu: amiga_hw.Cpu, mut bus: amiga_hw.Bus) -> u32 {
+pub fn exec_deleteioreq(mut cpu: bloodhard.Cpu, mut bus: bloodhard.Bus) -> u32 {
     let req = cpu.a[0u64]
     if req == 0u32 { return 8u32 }
     let size = bus.read16(req + MN_LENGTH).to_u32()

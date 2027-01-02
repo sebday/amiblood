@@ -1,6 +1,6 @@
-namespace amigabos
+namespace bloodos
 
-// Virtual Filesystem for amigabos:
+// Virtual Filesystem for bloodos:
 // - SYS:   System utilities (Shell, Prefs, ReadMe)
 // - Posts: Blog posts injected from sebday.dev (or default welcome notes)
 // - Games: Real Amiga ADF games scanned from disk

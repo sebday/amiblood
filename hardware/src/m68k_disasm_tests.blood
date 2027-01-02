@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 fn disasm_bus(words: Vec<u16>) -> Bus {
     let rom = Vec.new<u8>()

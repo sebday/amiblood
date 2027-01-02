@@ -97,26 +97,26 @@ pub const FIB_DATE: u32 = 132u32
 pub const FIB_COMMENT: u32 = 144u32
 
 @overflow(wrap)
-pub fn dos_ws_r32(mut bus: amiga_hw.Bus, off: u32) -> u32 {
+pub fn dos_ws_r32(mut bus: bloodhard.Bus, off: u32) -> u32 {
     bus.read32(DOS_WS + off)
 }
 
 @overflow(wrap)
-pub fn dos_ws_w32(mut bus: amiga_hw.Bus, off: u32, v: u32) {
+pub fn dos_ws_w32(mut bus: bloodhard.Bus, off: u32, v: u32) {
     bus.write32(DOS_WS + off, v)
 }
 
 @overflow(wrap)
-pub fn dos_ws_r8(mut bus: amiga_hw.Bus, off: u32) -> u8 {
+pub fn dos_ws_r8(mut bus: bloodhard.Bus, off: u32) -> u8 {
     bus.read8(DOS_WS + off)
 }
 
 @overflow(wrap)
-pub fn dos_ws_w8(mut bus: amiga_hw.Bus, off: u32, v: u8) {
+pub fn dos_ws_w8(mut bus: bloodhard.Bus, off: u32, v: u8) {
     bus.write8(DOS_WS + off, v)
 }
 
-pub fn dos_set_ioerr(mut bus: amiga_hw.Bus, mut bk: BloodstartState, err: u32) {
+pub fn dos_set_ioerr(mut bus: bloodhard.Bus, mut bk: BloodstartState, err: u32) {
     bk.dos_ioerr = err
 }
 
@@ -147,31 +147,31 @@ pub fn dos_hash_name(name: str, intl: bool) -> u32 {
     h % DOS_HASH_SIZE
 }
 
-pub fn dos_floppy_ready(bus: amiga_hw.Bus, unit: u64) -> bool {
+pub fn dos_floppy_ready(bus: bloodhard.Bus, unit: u64) -> bool {
     unit < bus.floppy.drive.len() && bus.floppy.drive[unit].inserted && bus.floppy.drive[unit].data.len() >= 1024u64
 }
 
-pub fn dos_floppy_is_dos(bus: amiga_hw.Bus, unit: u64) -> bool {
+pub fn dos_floppy_is_dos(bus: bloodhard.Bus, unit: u64) -> bool {
     if !dos_floppy_ready(bus, unit) { return false }
     let d = bus.floppy.drive[unit].data.view_of()
     d[0u64] == 0x44u8 && d[1u64] == 0x4Fu8 && d[2u64] == 0x53u8
 }
 
 @overflow(wrap)
-priv fn ide_u32(bus: amiga_hw.Bus, block: u32, off: u32) -> u32 {
+priv fn ide_u32(bus: bloodhard.Bus, block: u32, off: u32) -> u32 {
     let at = block.to_u64() * 512u64 + off.to_u64()
     if at + 3u64 >= bus.ide.image.len() { return 0u32 }
     (bus.ide.image[at].to_u32() << 24u32) | (bus.ide.image[at + 1u64].to_u32() << 16u32) | (bus.ide.image[at + 2u64].to_u32() << 8u32) | bus.ide.image[at + 3u64].to_u32()
 }
 
 @overflow(wrap)
-priv fn ide_u8(bus: amiga_hw.Bus, block: u32, off: u32) -> u8 {
+priv fn ide_u8(bus: bloodhard.Bus, block: u32, off: u32) -> u8 {
     let at = block.to_u64() * 512u64 + off.to_u64()
     if at >= bus.ide.image.len() { return 0u8 }
     bus.ide.image[at]
 }
 
-pub fn dos_scan_rdb(mut bus: amiga_hw.Bus) -> bool {
+pub fn dos_scan_rdb(mut bus: bloodhard.Bus) -> bool {
     dos_ws_w32(mut bus, DOS_W_DH0_START, 0u32)
     dos_ws_w32(mut bus, DOS_W_DH0_BLOCKS, 0u32)
     dos_ws_w32(mut bus, DOS_W_DH0_ROOT, 0u32)
@@ -231,7 +231,7 @@ pub fn dos_scan_rdb(mut bus: amiga_hw.Bus) -> bool {
 }
 
 @overflow(wrap)
-pub fn dos_vol_blocks(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
+pub fn dos_vol_blocks(mut bus: bloodhard.Bus, vol: u32) -> u32 {
     let fu = dos_vol_floppy_unit(vol)
     if fu >= 0i32 {
         let unit = fu.to_u64()
@@ -245,7 +245,7 @@ pub fn dos_vol_blocks(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn dos_vol_u8(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32) -> u8 {
+pub fn dos_vol_u8(mut bus: bloodhard.Bus, vol: u32, block: u32, off: u32) -> u8 {
     if off >= 512u32 { return 0u8 }
     let fu = dos_vol_floppy_unit(vol)
     if fu >= 0i32 {
@@ -263,7 +263,7 @@ pub fn dos_vol_u8(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32) -> u8 {
 }
 
 @overflow(wrap)
-pub fn dos_vol_u32(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32) -> u32 {
+pub fn dos_vol_u32(mut bus: bloodhard.Bus, vol: u32, block: u32, off: u32) -> u32 {
     (dos_vol_u8(mut bus, vol, block, off).to_u32() << 24u32)
         | (dos_vol_u8(mut bus, vol, block, off + 1u32).to_u32() << 16u32)
         | (dos_vol_u8(mut bus, vol, block, off + 2u32).to_u32() << 8u32)
@@ -271,11 +271,11 @@ pub fn dos_vol_u32(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32) -> u32
 }
 
 @overflow(wrap)
-pub fn dos_vol_i32(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32) -> i32 {
+pub fn dos_vol_i32(mut bus: bloodhard.Bus, vol: u32, block: u32, off: u32) -> i32 {
     dos_vol_u32(mut bus, vol, block, off).to_i32()
 }
 
-pub fn dos_vol_dostype(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
+pub fn dos_vol_dostype(mut bus: bloodhard.Bus, vol: u32) -> u32 {
     if vol == DOS_VOL_DH0 { return dos_ws_r32(mut bus, DOS_W_DH0_TYPE) }
     let fu = dos_vol_floppy_unit(vol)
     if fu >= 0i32 {
@@ -288,16 +288,16 @@ pub fn dos_vol_dostype(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
     0u32
 }
 
-pub fn dos_vol_ffs(mut bus: amiga_hw.Bus, vol: u32) -> bool {
+pub fn dos_vol_ffs(mut bus: bloodhard.Bus, vol: u32) -> bool {
     (dos_vol_dostype(mut bus, vol) & 1u32) != 0u32
 }
 
-pub fn dos_vol_intl(mut bus: amiga_hw.Bus, vol: u32) -> bool {
+pub fn dos_vol_intl(mut bus: bloodhard.Bus, vol: u32) -> bool {
     let t = dos_vol_dostype(mut bus, vol) & 0xFFu32
     t >= 2u32 && t <= 5u32
 }
 
-pub fn dos_vol_root(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
+pub fn dos_vol_root(mut bus: bloodhard.Bus, vol: u32) -> u32 {
     if vol == DOS_VOL_DH0 {
         let root = dos_ws_r32(mut bus, DOS_W_DH0_ROOT)
         if root != 0u32 { return root }
@@ -319,7 +319,7 @@ pub fn dos_vol_root(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
     0u32
 }
 
-pub fn dos_entry_name(mut bus: amiga_hw.Bus, vol: u32, block: u32) -> str {
+pub fn dos_entry_name(mut bus: bloodhard.Bus, vol: u32, block: u32) -> str {
     let n = dos_vol_u8(mut bus, vol, block, 432u32).to_u64()
     let out = std.bytes.Bytes.new()
     let i = 0u64
@@ -331,7 +331,7 @@ pub fn dos_entry_name(mut bus: amiga_hw.Bus, vol: u32, block: u32) -> str {
     try { out.to_str()? } catch { std.Malformed => "" }
 }
 
-pub fn dos_name_eq_block(mut bus: amiga_hw.Bus, vol: u32, block: u32, want: str) -> bool {
+pub fn dos_name_eq_block(mut bus: bloodhard.Bus, vol: u32, block: u32, want: str) -> bool {
     let intl = dos_vol_intl(mut bus, vol)
     let n = dos_vol_u8(mut bus, vol, block, 432u32).to_u64()
     if n != want.len() { return false }
@@ -344,7 +344,7 @@ pub fn dos_name_eq_block(mut bus: amiga_hw.Bus, vol: u32, block: u32, want: str)
     true
 }
 
-pub fn dos_lookup_dir(mut bus: amiga_hw.Bus, vol: u32, dir: u32, name: str) -> u32 {
+pub fn dos_lookup_dir(mut bus: bloodhard.Bus, vol: u32, dir: u32, name: str) -> u32 {
     if name.len() == 0u64 { return dir }
     let intl = dos_vol_intl(mut bus, vol)
     let slot = dos_hash_name(name, intl)
@@ -358,27 +358,27 @@ pub fn dos_lookup_dir(mut bus: amiga_hw.Bus, vol: u32, dir: u32, name: str) -> u
     0u32
 }
 
-pub fn dos_entry_type(mut bus: amiga_hw.Bus, vol: u32, block: u32) -> i32 {
+pub fn dos_entry_type(mut bus: bloodhard.Bus, vol: u32, block: u32) -> i32 {
     dos_vol_i32(mut bus, vol, block, 508u32)
 }
 
-pub fn dos_entry_is_dir(mut bus: amiga_hw.Bus, vol: u32, block: u32) -> bool {
+pub fn dos_entry_is_dir(mut bus: bloodhard.Bus, vol: u32, block: u32) -> bool {
     let t = dos_entry_type(mut bus, vol, block)
     t == ST_ROOT || t == ST_USERDIR
 }
 
-pub fn dos_entry_parent(mut bus: amiga_hw.Bus, vol: u32, block: u32) -> u32 {
+pub fn dos_entry_parent(mut bus: bloodhard.Bus, vol: u32, block: u32) -> u32 {
     if block == dos_vol_root(mut bus, vol) { return block }
     dos_vol_u32(mut bus, vol, block, 500u32)
 }
 
-pub fn dos_entry_size(mut bus: amiga_hw.Bus, vol: u32, block: u32) -> u32 {
+pub fn dos_entry_size(mut bus: bloodhard.Bus, vol: u32, block: u32) -> u32 {
     if dos_entry_is_dir(mut bus, vol, block) { return 0u32 }
     dos_vol_u32(mut bus, vol, block, 324u32)
 }
 
 @overflow(wrap)
-priv fn dos_collect_data_blocks(mut bus: amiga_hw.Bus, vol: u32, header: u32) -> Vec<u32> {
+priv fn dos_collect_data_blocks(mut bus: bloodhard.Bus, vol: u32, header: u32) -> Vec<u32> {
     let blocks = Vec.new<u32>()
     let hdr = header
     let steps = 0u32
@@ -413,7 +413,7 @@ priv fn dos_collect_data_blocks(mut bus: amiga_hw.Bus, vol: u32, header: u32) ->
     blocks
 }
 
-pub fn dos_read_entry(mut bus: amiga_hw.Bus, vol: u32, header: u32) -> Vec<u8> {
+pub fn dos_read_entry(mut bus: bloodhard.Bus, vol: u32, header: u32) -> Vec<u8> {
     let out = Vec.new<u8>()
     if header == 0u32 || dos_entry_is_dir(mut bus, vol, header) { return out }
     let size = dos_entry_size(mut bus, vol, header)
@@ -442,7 +442,7 @@ pub fn dos_read_entry(mut bus: amiga_hw.Bus, vol: u32, header: u32) -> Vec<u8> {
     out
 }
 
-pub fn dos_ram_find(mut bus: amiga_hw.Bus, parent: u32, name: str) -> u32 {
+pub fn dos_ram_find(mut bus: bloodhard.Bus, parent: u32, name: str) -> u32 {
     let i = 0u32
     while i < DOS_RAM_MAX {
         let base = DOS_RAM_BASE + i * DOS_RAM_STRIDE
@@ -466,7 +466,7 @@ pub fn dos_ram_find(mut bus: amiga_hw.Bus, parent: u32, name: str) -> u32 {
     0u32
 }
 
-pub fn dos_ram_name(mut bus: amiga_hw.Bus, key: u32) -> str {
+pub fn dos_ram_name(mut bus: bloodhard.Bus, key: u32) -> str {
     if key == 0u32 { return "RAM" }
     let base = DOS_RAM_BASE + (key - 1u32) * DOS_RAM_STRIDE
     let nlen = dos_ws_r8(mut bus, base + 16u32).to_u64()
@@ -479,28 +479,28 @@ pub fn dos_ram_name(mut bus: amiga_hw.Bus, key: u32) -> str {
     try { out.to_str()? } catch { std.Malformed => "" }
 }
 
-pub fn dos_ram_is_dir(mut bus: amiga_hw.Bus, key: u32) -> bool {
+pub fn dos_ram_is_dir(mut bus: bloodhard.Bus, key: u32) -> bool {
     if key == 0u32 { return true }
     let base = DOS_RAM_BASE + (key - 1u32) * DOS_RAM_STRIDE
     dos_ws_r32(mut bus, base) != 0u32 && dos_ws_r32(mut bus, base + 8u32) != 0u32
 }
 
-pub fn dos_ram_size(mut bus: amiga_hw.Bus, key: u32) -> u32 {
+pub fn dos_ram_size(mut bus: bloodhard.Bus, key: u32) -> u32 {
     if key == 0u32 { return 0u32 }
     dos_ws_r32(mut bus, DOS_RAM_BASE + (key - 1u32) * DOS_RAM_STRIDE + 12u32)
 }
 
-pub fn dos_ram_data(mut bus: amiga_hw.Bus, key: u32) -> u32 {
+pub fn dos_ram_data(mut bus: bloodhard.Bus, key: u32) -> u32 {
     if key == 0u32 { return 0u32 }
     dos_ws_r32(mut bus, DOS_RAM_BASE + (key - 1u32) * DOS_RAM_STRIDE + 40u32)
 }
 
-pub fn dos_ram_parent(mut bus: amiga_hw.Bus, key: u32) -> u32 {
+pub fn dos_ram_parent(mut bus: bloodhard.Bus, key: u32) -> u32 {
     if key == 0u32 { return 0u32 }
     dos_ws_r32(mut bus, DOS_RAM_BASE + (key - 1u32) * DOS_RAM_STRIDE + 4u32)
 }
 
-pub fn dos_ram_alloc_slot(mut bus: amiga_hw.Bus) -> u32 {
+pub fn dos_ram_alloc_slot(mut bus: bloodhard.Bus) -> u32 {
     let i = 0u32
     while i < DOS_RAM_MAX {
         let base = DOS_RAM_BASE + i * DOS_RAM_STRIDE
@@ -510,7 +510,7 @@ pub fn dos_ram_alloc_slot(mut bus: amiga_hw.Bus) -> u32 {
     0u32
 }
 
-pub fn dos_ram_create(mut bus: amiga_hw.Bus, parent: u32, name: str, is_dir: bool) -> u32 {
+pub fn dos_ram_create(mut bus: bloodhard.Bus, parent: u32, name: str, is_dir: bool) -> u32 {
     if name.len() == 0u64 || name.len() > 30u64 { return 0u32 }
     if dos_ram_find(mut bus, parent, name) != 0u32 { return 0u32 }
     let key = dos_ram_alloc_slot(mut bus)
@@ -530,7 +530,7 @@ pub fn dos_ram_create(mut bus: amiga_hw.Bus, parent: u32, name: str, is_dir: boo
     key
 }
 
-pub fn dos_ram_read(mut bus: amiga_hw.Bus, key: u32) -> Vec<u8> {
+pub fn dos_ram_read(mut bus: bloodhard.Bus, key: u32) -> Vec<u8> {
     let out = Vec.new<u8>()
     if key == 0u32 || dos_ram_is_dir(mut bus, key) { return out }
     let size = dos_ram_size(mut bus, key)
@@ -543,7 +543,7 @@ pub fn dos_ram_read(mut bus: amiga_hw.Bus, key: u32) -> Vec<u8> {
     out
 }
 
-pub fn dos_assign_set(mut bus: amiga_hw.Bus, name: str, vol: u32, key: u32) {
+pub fn dos_assign_set(mut bus: bloodhard.Bus, name: str, vol: u32, key: u32) {
     let slot = 0xFFFFFFFFu32
     let i = 0u32
     while i < DOS_ASSIGN_MAX {
@@ -581,7 +581,7 @@ pub fn dos_assign_set(mut bus: amiga_hw.Bus, name: str, vol: u32, key: u32) {
     dos_ws_w32(mut bus, base + 28u32, key)
 }
 
-pub fn dos_assign_lookup(mut bus: amiga_hw.Bus, name: str) -> (bool, u32, u32) {
+pub fn dos_assign_lookup(mut bus: bloodhard.Bus, name: str) -> (bool, u32, u32) {
     let i = 0u32
     while i < DOS_ASSIGN_MAX {
         let base = DOS_ASSIGN_BASE + i * DOS_ASSIGN_STRIDE
@@ -624,7 +624,7 @@ pub fn dos_path_colon(path: str) -> u64 {
 }
 
 // Resolve an AmigaDOS path to (ok, volume, key, is_dir).
-pub fn dos_resolve(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: str) -> (bool, u32, u32, bool) {
+pub fn dos_resolve(mut bus: bloodhard.Bus, mut bk: BloodstartState, path: str) -> (bool, u32, u32, bool) {
     let vol = dos_ws_r32(mut bus, DOS_W_CURVOL)
     let key = dos_ws_r32(mut bus, DOS_W_CURKEY)
     let rest = path.clone()
@@ -728,17 +728,17 @@ pub fn dos_resolve(mut bus: amiga_hw.Bus, mut bk: BloodstartState, path: str) ->
     (true, vol, key, is_dir)
 }
 
-pub fn dos_read_object(mut bus: amiga_hw.Bus, vol: u32, key: u32) -> Vec<u8> {
+pub fn dos_read_object(mut bus: bloodhard.Bus, vol: u32, key: u32) -> Vec<u8> {
     if vol == DOS_VOL_RAM { return dos_ram_read(mut bus, key) }
     dos_read_entry(mut bus, vol, key)
 }
 
-pub fn dos_object_size(mut bus: amiga_hw.Bus, vol: u32, key: u32) -> u32 {
+pub fn dos_object_size(mut bus: bloodhard.Bus, vol: u32, key: u32) -> u32 {
     if vol == DOS_VOL_RAM { return dos_ram_size(mut bus, key) }
     dos_entry_size(mut bus, vol, key)
 }
 
-pub fn dos_object_name(mut bus: amiga_hw.Bus, vol: u32, key: u32) -> str {
+pub fn dos_object_name(mut bus: bloodhard.Bus, vol: u32, key: u32) -> str {
     if vol == DOS_VOL_RAM { return dos_ram_name(mut bus, key) }
     if key == dos_vol_root(mut bus, vol) {
         return dos_entry_name(mut bus, vol, key)
@@ -746,13 +746,13 @@ pub fn dos_object_name(mut bus: amiga_hw.Bus, vol: u32, key: u32) -> str {
     dos_entry_name(mut bus, vol, key)
 }
 
-pub fn dos_object_is_dir(mut bus: amiga_hw.Bus, vol: u32, key: u32) -> bool {
+pub fn dos_object_is_dir(mut bus: bloodhard.Bus, vol: u32, key: u32) -> bool {
     if vol == DOS_VOL_RAM { return dos_ram_is_dir(mut bus, key) }
     dos_entry_is_dir(mut bus, vol, key)
 }
 
 // Next directory entry after `after_key` (0 = start). Returns 0 at end.
-pub fn dos_dir_next(mut bus: amiga_hw.Bus, vol: u32, dir: u32, after_key: u32) -> u32 {
+pub fn dos_dir_next(mut bus: bloodhard.Bus, vol: u32, dir: u32, after_key: u32) -> u32 {
     if vol == DOS_VOL_RAM {
         let seen = after_key == 0u32
         let i = 1u32
@@ -781,7 +781,7 @@ pub fn dos_dir_next(mut bus: amiga_hw.Bus, vol: u32, dir: u32, after_key: u32) -
     0u32
 }
 
-pub fn dos_fill_fib(mut bus: amiga_hw.Bus, fib: u32, vol: u32, key: u32) {
+pub fn dos_fill_fib(mut bus: bloodhard.Bus, fib: u32, vol: u32, key: u32) {
     let i = 0u32
     while i < 260u32 {
         bus.write8(fib + i, 0u8)
@@ -811,7 +811,7 @@ pub fn dos_fill_fib(mut bus: amiga_hw.Bus, fib: u32, vol: u32, key: u32) {
     }
 }
 
-pub fn dos_fill_info(mut bus: amiga_hw.Bus, info: u32, vol: u32) {
+pub fn dos_fill_info(mut bus: bloodhard.Bus, info: u32, vol: u32) {
     let i = 0u32
     while i < 36u32 {
         bus.write8(info + i, 0u8)
@@ -831,7 +831,7 @@ pub fn dos_fill_info(mut bus: amiga_hw.Bus, info: u32, vol: u32) {
     bus.write32(info + 24u32, dos_vol_dostype(mut bus, vol))
 }
 
-pub fn dos_cstr(mut bus: amiga_hw.Bus, addr: u32) -> str {
+pub fn dos_cstr(mut bus: bloodhard.Bus, addr: u32) -> str {
     let out = std.bytes.Bytes.new()
     if addr == 0u32 { return "" }
     let i = 0u32
@@ -849,7 +849,7 @@ pub fn dos_bptr_addr(bptr: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn dos_vol_w8(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32, v: u8) {
+priv fn dos_vol_w8(mut bus: bloodhard.Bus, vol: u32, block: u32, off: u32, v: u8) {
     if off >= 512u32 { return }
     let fu = dos_vol_floppy_unit(vol)
     if fu < 0i32 { return }
@@ -861,7 +861,7 @@ priv fn dos_vol_w8(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32, v: u8)
 }
 
 @overflow(wrap)
-priv fn dos_vol_w32(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32, v: u32) {
+priv fn dos_vol_w32(mut bus: bloodhard.Bus, vol: u32, block: u32, off: u32, v: u32) {
     dos_vol_w8(mut bus, vol, block, off, ((v >> 24u32) & 0xFFu32).to_u8())
     dos_vol_w8(mut bus, vol, block, off + 1u32, ((v >> 16u32) & 0xFFu32).to_u8())
     dos_vol_w8(mut bus, vol, block, off + 2u32, ((v >> 8u32) & 0xFFu32).to_u8())
@@ -869,7 +869,7 @@ priv fn dos_vol_w32(mut bus: amiga_hw.Bus, vol: u32, block: u32, off: u32, v: u3
 }
 
 @overflow(wrap)
-priv fn dos_ofs_checksum(mut bus: amiga_hw.Bus, vol: u32, block: u32, sum_at: u32) {
+priv fn dos_ofs_checksum(mut bus: bloodhard.Bus, vol: u32, block: u32, sum_at: u32) {
     dos_vol_w32(mut bus, vol, block, sum_at, 0u32)
     let sum = 0u32
     let i = 0u32
@@ -880,7 +880,7 @@ priv fn dos_ofs_checksum(mut bus: amiga_hw.Bus, vol: u32, block: u32, sum_at: u3
     dos_vol_w32(mut bus, vol, block, sum_at, 0u32 - sum)
 }
 
-priv fn dos_ofs_writable(mut bus: amiga_hw.Bus, vol: u32) -> bool {
+priv fn dos_ofs_writable(mut bus: bloodhard.Bus, vol: u32) -> bool {
     let fu = dos_vol_floppy_unit(vol)
     if fu < 0i32 { return false }
     let unit = fu.to_u64()
@@ -890,14 +890,14 @@ priv fn dos_ofs_writable(mut bus: amiga_hw.Bus, vol: u32) -> bool {
 }
 
 @overflow(wrap)
-priv fn dos_ofs_bitmap(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
+priv fn dos_ofs_bitmap(mut bus: bloodhard.Bus, vol: u32) -> u32 {
     let root = dos_vol_root(mut bus, vol)
     if root == 0u32 { return 0u32 }
     dos_vol_u32(mut bus, vol, root, 316u32)
 }
 
 @overflow(wrap)
-priv fn dos_ofs_set_used(mut bus: amiga_hw.Bus, vol: u32, block: u32, used: bool) {
+priv fn dos_ofs_set_used(mut bus: bloodhard.Bus, vol: u32, block: u32, used: bool) {
     if block < 2u32 { return }
     let bitmap = dos_ofs_bitmap(mut bus, vol)
     if bitmap == 0u32 { return }
@@ -914,7 +914,7 @@ priv fn dos_ofs_set_used(mut bus: amiga_hw.Bus, vol: u32, block: u32, used: bool
 }
 
 @overflow(wrap)
-priv fn dos_ofs_alloc(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
+priv fn dos_ofs_alloc(mut bus: bloodhard.Bus, vol: u32) -> u32 {
     let blocks = dos_vol_blocks(mut bus, vol)
     let root = dos_vol_root(mut bus, vol)
     let bitmap = dos_ofs_bitmap(mut bus, vol)
@@ -943,7 +943,7 @@ priv fn dos_ofs_alloc(mut bus: amiga_hw.Bus, vol: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn dos_ofs_link(mut bus: amiga_hw.Bus, vol: u32, parent: u32, block: u32, name: str) {
+priv fn dos_ofs_link(mut bus: bloodhard.Bus, vol: u32, parent: u32, block: u32, name: str) {
     let slot = dos_hash_name(name, dos_vol_intl(mut bus, vol))
     let head = dos_vol_u32(mut bus, vol, parent, 24u32 + slot * 4u32)
     if head == 0u32 {
@@ -966,7 +966,7 @@ priv fn dos_ofs_link(mut bus: amiga_hw.Bus, vol: u32, parent: u32, block: u32, n
 }
 
 @overflow(wrap)
-priv fn dos_ofs_free_data(mut bus: amiga_hw.Bus, vol: u32, header: u32) {
+priv fn dos_ofs_free_data(mut bus: bloodhard.Bus, vol: u32, header: u32) {
     let blocks = dos_collect_data_blocks(mut bus, vol, header)
     let i = 0u64
     while i < blocks.len() {
@@ -986,7 +986,7 @@ priv fn dos_ofs_free_data(mut bus: amiga_hw.Bus, vol: u32, header: u32) {
 
 // Create an empty OFS file in `parent`. Returns the header block, or 0.
 @overflow(wrap)
-pub fn dos_ofs_create(mut bus: amiga_hw.Bus, vol: u32, parent: u32, name: str) -> u32 {
+pub fn dos_ofs_create(mut bus: bloodhard.Bus, vol: u32, parent: u32, name: str) -> u32 {
     if !dos_ofs_writable(mut bus, vol) || name.len() == 0u64 || name.len() > 30u64 { return 0u32 }
     if !dos_entry_is_dir(mut bus, vol, parent) { return 0u32 }
     if dos_lookup_dir(mut bus, vol, parent, name) != 0u32 { return 0u32 }
@@ -1010,7 +1010,7 @@ pub fn dos_ofs_create(mut bus: amiga_hw.Bus, vol: u32, parent: u32, name: str) -
 
 // Replace an OFS file's contents. Returns false if the volume cannot store them.
 @overflow(wrap)
-pub fn dos_ofs_store(mut bus: amiga_hw.Bus, vol: u32, header: u32, data: [u8]) -> bool {
+pub fn dos_ofs_store(mut bus: bloodhard.Bus, vol: u32, header: u32, data: [u8]) -> bool {
     if !dos_ofs_writable(mut bus, vol) || header == 0u32 { return false }
     if dos_entry_is_dir(mut bus, vol, header) { return false }
     let nbytes = data.len().to_u32()
@@ -1061,7 +1061,7 @@ pub fn dos_ofs_store(mut bus: amiga_hw.Bus, vol: u32, header: u32, data: [u8]) -
 }
 
 @overflow(wrap)
-pub fn dos_ram_store(mut bus: amiga_hw.Bus, key: u32, data: [u8]) -> bool {
+pub fn dos_ram_store(mut bus: bloodhard.Bus, key: u32, data: [u8]) -> bool {
     if key == 0u32 || dos_ram_is_dir(mut bus, key) { return false }
     let base = DOS_RAM_BASE + (key - 1u32) * DOS_RAM_STRIDE
     let old = dos_ram_data(mut bus, key)

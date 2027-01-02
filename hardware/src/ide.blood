@@ -1,4 +1,4 @@
-namespace amiga_hw
+namespace bloodhard
 
 // A1200 Gayle IDE. Kickstart talks to the task file at $DA0000 and the
 // Gayle interrupt registers at $DA8000. One master ATA disk, 512-byte sectors.
