@@ -1528,11 +1528,6 @@ fn bloodbench_sync_view(mut live: BloodbenchLive) {
     }
 }
 
-fn is_windowed_a1200_app(idx: u8, title: str, base_count: u64) -> bool {
-    if title == "OctaMED" || title == "DeluxePaint" { return true }
-    idx >= 7u8 && idx.to_u64() < base_count
-}
-
 fn bloodbench_a1200_mouse_delta(mut live: BloodbenchLive, raw_dx: i32, raw_dy: i32) -> (i32, i32) {
     if !live.os.a1200_hover || !live.os.active_a1200_win() {
         return (0i32, 0i32)
@@ -1637,13 +1632,8 @@ fn bloodbench_launch(mut live: BloodbenchLive, idx: u8) needs { std.sys.Fs, std.
     live.emu.cpu.break_pc = keep_pc
     live.emu.wb_set_host(false)
     mount_df0_into_os(mut live.os, mut live.emu)
-    if live.os.ui_mode == amigabos.MODE_ENHANCED && is_windowed_a1200_app(idx, live.active_title, live.base_games_count) {
-        live.screen_mode = 0u8
-        live.os.open_a1200_window(live.active_title.clone())
-    } else {
-        live.os.close_a1200_window()
-        live.screen_mode = 1u8
-    }
+    live.os.close_a1200_window()
+    live.screen_mode = 1u8
     live.os.set_status("Booting ${live.active_title}")
     bloodbench_sync_view(mut live)
 }

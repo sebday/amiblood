@@ -238,43 +238,45 @@ test "bloodbench headless script can launch Galaga and flip back" {
     }
 }
 
-test "bloodbench Enhanced mode opens DPaint, OctaMED, and Demos in a window while Classic opens fullscreen" {
+test "bloodbench opens apps, demos, and games fullscreen in both Enhanced and Classic modes" {
     provide { std.sys.Host } {
         let live = bloodbench_live_new()?
         live.os.skip_boot()
         assert live.os.ui_mode == amigabos.MODE_ENHANCED
 
-        // Enhanced mode: DeluxePaint opens in a WIN_A1200 window on Bloodbench.
+        // Enhanced mode: DeluxePaint launches fullscreen (aligned with web).
         assert live.os.open_named("DeluxePaint")
         bloodbench_apply_actions(mut live)?
         assert live.emu_live
-        assert live.screen_mode == 0u8
-        assert live.os.has_a1200_window()
-        assert live.os.active_a1200_win()
+        assert live.screen_mode == 1u8
+        assert !live.os.has_a1200_window()
 
-        // Enhanced mode: OctaMED reuses the live WIN_A1200 window.
+        // Enhanced mode: OctaMED launches fullscreen and auto-mounts all 3 disks into DF0/DF1/DF2.
         assert live.os.open_named("OctaMED")
         bloodbench_apply_actions(mut live)?
         assert live.emu_live
-        assert live.screen_mode == 0u8
-        assert live.os.has_a1200_window()
+        assert live.screen_mode == 1u8
+        assert !live.os.has_a1200_window()
         assert live.active_title == "OctaMED"
+        assert live.emu.bus.floppy.drive[0u64].inserted
+        if live.active_disks.len() > 1u64 { assert live.emu.bus.floppy.drive[1u64].inserted }
+        if live.active_disks.len() > 2u64 { assert live.emu.bus.floppy.drive[2u64].inserted }
 
-        // Enhanced mode: Demoscene demos open in a WIN_A1200 window too.
+        // Enhanced mode: Demoscene demos launch fullscreen too.
         live.os.exec_shell_cmd("run state of the art")
         bloodbench_apply_actions(mut live)?
         assert live.emu_live
-        assert live.screen_mode == 0u8
-        assert live.os.has_a1200_window()
+        assert live.screen_mode == 1u8
+        assert !live.os.has_a1200_window()
         assert live.active_title == "State of the Art"
 
-        // Enhanced mode: Games still launch fullscreen and close the A1200 window.
+        // Enhanced mode: Games launch fullscreen.
         assert live.os.open_named("Deluxe Galaga")
         bloodbench_apply_actions(mut live)?
         assert live.screen_mode == 1u8
         assert !live.os.has_a1200_window()
 
-        // Classic 3.1 mode: OctaMED opens fullscreen (authentic Amiga screen).
+        // Classic 3.1 mode: OctaMED also launches fullscreen.
         bloodbench_stop(mut live)?
         live.os.ui_mode = amigabos.MODE_CLASSIC
         assert live.os.open_named("OctaMED")
