@@ -86,6 +86,7 @@ pub struct Custom {
     pub spr_vstart: [u32; 8]
     pub spr_vstop: [u32; 8]
     pub spr_armed: [bool; 8]
+    pub spr_dma_active: [bool; 8]
     // Sprite DMA fetches the first control words once per field, then again on VSTOP.
     // A 0,0 terminator leaves the channel idle until the next field.
     pub spr_ctl_loaded: [bool; 8]
@@ -186,8 +187,22 @@ pub struct Custom {
     priv snap_bplcon4: u16
     priv snap_bpl1mod: i16
     priv snap_bpl2mod: i16
+    priv snap_dmacon: u16
     priv snap_bplpt: [u32; 8]
+    priv snap_sprpt: [u32; 8]
     priv snap_sprpos: [u16; 8]
+    priv snap_sprctl: [u16; 8]
+    priv snap_sprdata: [u16; 8]
+    priv snap_sprdatb: [u16; 8]
+    priv snap_spr_dat_a: [u64; 8]
+    priv snap_spr_dat_b: [u64; 8]
+    priv snap_spr_vstart: [u32; 8]
+    priv snap_spr_vstop: [u32; 8]
+    priv snap_spr_armed: [bool; 8]
+    priv snap_spr_dma_active: [bool; 8]
+    priv snap_spr_ctl_loaded: [bool; 8]
+    priv snap_spr_dma_done: [bool; 8]
+    priv spr_replay_dmacon: u16
     priv snap_diwstrt: u16
     priv snap_diwstop: u16
     priv snap_ddfstrt: u16
@@ -205,7 +220,6 @@ pub struct Custom {
     priv end_bplcon4: u16
     priv end_bpl1mod: i16
     priv end_bpl2mod: i16
-    priv end_sprpos: [u16; 8]
     priv end_diwstrt: u16
     priv end_diwstop: u16
     priv end_ddfstrt: u16
@@ -305,6 +319,7 @@ pub fn Custom.new() -> Custom {
         spr_vstart: [0u32; 8],
         spr_vstop: [0u32; 8],
         spr_armed: [false; 8],
+        spr_dma_active: [false; 8],
         spr_ctl_loaded: [false; 8],
         spr_dma_done: [false; 8],
         spr0_valid: false,
@@ -385,8 +400,22 @@ pub fn Custom.new() -> Custom {
         snap_bplcon4: 0x0011u16,
         snap_bpl1mod: 0i16,
         snap_bpl2mod: 0i16,
+        snap_dmacon: 0u16,
         snap_bplpt: [0u32; 8],
+        snap_sprpt: [0u32; 8],
         snap_sprpos: [0u16; 8],
+        snap_sprctl: [0u16; 8],
+        snap_sprdata: [0u16; 8],
+        snap_sprdatb: [0u16; 8],
+        snap_spr_dat_a: [0u64; 8],
+        snap_spr_dat_b: [0u64; 8],
+        snap_spr_vstart: [0u32; 8],
+        snap_spr_vstop: [0u32; 8],
+        snap_spr_armed: [false; 8],
+        snap_spr_dma_active: [false; 8],
+        snap_spr_ctl_loaded: [false; 8],
+        snap_spr_dma_done: [false; 8],
+        spr_replay_dmacon: 0u16,
         snap_diwstrt: 0x2C81u16,
         snap_diwstop: 0x2CC1u16,
         snap_ddfstrt: 0x0038u16,
@@ -404,7 +433,6 @@ pub fn Custom.new() -> Custom {
         end_bplcon4: 0x0011u16,
         end_bpl1mod: 0i16,
         end_bpl2mod: 0i16,
-        end_sprpos: [0u16; 8],
         end_diwstrt: 0x2C81u16,
         end_diwstop: 0x2CC1u16,
         end_ddfstrt: 0x0038u16,
@@ -575,6 +603,7 @@ pub fn Custom.write16(mut c: Custom, reg: u16, val: u16) {
                 c.spr_vstart[idx] = (((c.sprpos[idx] >> 8u16) & 0xFFu16).to_u32()) | (((val >> 2u16) & 1u16).to_u32() << 8u32)
                 c.spr_vstop[idx] = (((val >> 8u16) & 0xFFu16).to_u32()) | (((val >> 1u16) & 1u16).to_u32() << 8u32)
                 c.spr_armed[idx] = false
+                c.spr_dma_active[idx] = false
                 c.spr_ctl_loaded[idx] = true
                 c.spr_dma_done[idx] = false
             },

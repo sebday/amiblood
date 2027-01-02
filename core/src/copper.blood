@@ -48,10 +48,23 @@ fn Custom.copper_snapshot(mut c: Custom) {
     c.snap_bplcon4 = c.bplcon4
     c.snap_bpl1mod = c.bpl1mod
     c.snap_bpl2mod = c.bpl2mod
+    c.snap_dmacon = c.dmacon
     let bp = 0u64
     while bp < 8u64 {
         c.snap_bplpt[bp] = c.bplpt[bp]
+        c.snap_sprpt[bp] = c.sprpt[bp]
         c.snap_sprpos[bp] = c.sprpos[bp]
+        c.snap_sprctl[bp] = c.sprctl[bp]
+        c.snap_sprdata[bp] = c.sprdata[bp]
+        c.snap_sprdatb[bp] = c.sprdatb[bp]
+        c.snap_spr_dat_a[bp] = c.spr_dat_a[bp]
+        c.snap_spr_dat_b[bp] = c.spr_dat_b[bp]
+        c.snap_spr_vstart[bp] = c.spr_vstart[bp]
+        c.snap_spr_vstop[bp] = c.spr_vstop[bp]
+        c.snap_spr_armed[bp] = c.spr_armed[bp]
+        c.snap_spr_dma_active[bp] = c.spr_dma_active[bp]
+        c.snap_spr_ctl_loaded[bp] = c.spr_ctl_loaded[bp]
+        c.snap_spr_dma_done[bp] = c.spr_dma_done[bp]
         bp = bp + 1u64
     }
     c.snap_diwstrt = c.diwstrt
@@ -82,11 +95,6 @@ fn Custom.copper_save_end(mut c: Custom) {
     c.end_bplcon4 = c.bplcon4
     c.end_bpl1mod = c.bpl1mod
     c.end_bpl2mod = c.bpl2mod
-    let sp = 0u64
-    while sp < 8u64 {
-        c.end_sprpos[sp] = c.sprpos[sp]
-        sp = sp + 1u64
-    }
     c.end_diwstrt = c.diwstrt
     c.end_diwstop = c.diwstop
     c.end_ddfstrt = c.ddfstrt
@@ -368,10 +376,20 @@ fn Custom.copper_apply_upto_sprites(mut c: Custom, x: i32, cursor: u32) -> u32 {
         }
         let r = c.cop_ev_reg[i.to_u64()] & 0x01FEu16
         let val = c.cop_ev_val[i.to_u64()]
-        let colour = r >= 0x180u16 && r <= 0x1BEu16
-        let sprpos = r >= 0x140u16 && r <= 0x178u16 && ((r & 7u16) == 0u16)
-        if colour || sprpos || r == 0x104u16 || r == 0x106u16 || r == 0x10Cu16 || r == 0x1FCu16 {
-            c.write16(r, val)
+        if r == 0x096u16 {
+            let bits = val & 0x07FFu16
+            if (val & 0x8000u16) != 0u16 {
+                c.spr_replay_dmacon = c.spr_replay_dmacon | bits
+            } else {
+                c.spr_replay_dmacon = c.spr_replay_dmacon & (bits ^ 0xFFFFu16)
+            }
+        } else {
+            let colour = r >= 0x180u16 && r <= 0x1BEu16
+            let sprpt = r >= 0x120u16 && r <= 0x13Eu16
+            let sprreg = r >= 0x140u16 && r <= 0x17Eu16
+            if colour || sprpt || sprreg || r == 0x104u16 || r == 0x106u16 || r == 0x10Cu16 || r == 0x1FCu16 {
+                c.write16(r, val)
+            }
         }
         i = i + 1u32
     }
@@ -380,20 +398,28 @@ fn Custom.copper_apply_upto_sprites(mut c: Custom, x: i32, cursor: u32) -> u32 {
 
 fn Custom.copper_restore_snap_sprites(mut c: Custom) {
     c.copper_restore_snap_display()
+    c.spr_replay_dmacon = c.snap_dmacon
     let sp = 0u64
     while sp < 8u64 {
+        c.sprpt[sp] = c.snap_sprpt[sp]
         c.sprpos[sp] = c.snap_sprpos[sp]
+        c.sprctl[sp] = c.snap_sprctl[sp]
+        c.sprdata[sp] = c.snap_sprdata[sp]
+        c.sprdatb[sp] = c.snap_sprdatb[sp]
+        c.spr_dat_a[sp] = c.snap_spr_dat_a[sp]
+        c.spr_dat_b[sp] = c.snap_spr_dat_b[sp]
+        c.spr_vstart[sp] = c.snap_spr_vstart[sp]
+        c.spr_vstop[sp] = c.snap_spr_vstop[sp]
+        c.spr_armed[sp] = c.snap_spr_armed[sp]
+        c.spr_dma_active[sp] = c.snap_spr_dma_active[sp]
+        c.spr_ctl_loaded[sp] = c.snap_spr_ctl_loaded[sp]
+        c.spr_dma_done[sp] = c.snap_spr_dma_done[sp]
         sp = sp + 1u64
     }
 }
 
 fn Custom.copper_restore_end_sprites(mut c: Custom) {
     c.copper_restore_end()
-    let sp = 0u64
-    while sp < 8u64 {
-        c.sprpos[sp] = c.end_sprpos[sp]
-        sp = sp + 1u64
-    }
     c.spr_cop_midline = false
     c.cop_ev_n = 0u32
 }

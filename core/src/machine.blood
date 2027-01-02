@@ -255,6 +255,7 @@ pub fn Amiga.run_line(mut m: Amiga) {
         let spr = 0u64
         while spr < 8u64 {
             m.bus.custom.spr_armed[spr] = false
+            m.bus.custom.spr_dma_active[spr] = false
             m.bus.custom.spr_ctl_loaded[spr] = false
             m.bus.custom.spr_dma_done[spr] = false
             spr = spr + 1u64

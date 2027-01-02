@@ -999,6 +999,7 @@ fn Custom.load_sprite_ctl(mut c: Custom, chip: [u8], chip_mask: u32, n: u64) {
     c.spr_vstart[n] = (((pos >> 8u16) & 0xFFu16).to_u32()) | (((ctl >> 2u16) & 1u16).to_u32() << 8u32)
     c.spr_vstop[n] = (((ctl >> 8u16) & 0xFFu16).to_u32()) | (((ctl >> 1u16) & 1u16).to_u32() << 8u32)
     c.spr_armed[n] = false
+    c.spr_dma_active[n] = false
     c.spr_ctl_loaded[n] = true
     // Two zero control words end this channel for the rest of the field.
     if pos == 0u16 && ctl == 0u16 {
@@ -1040,6 +1041,7 @@ fn Custom.fetch_sprite_data(mut c: Custom, chip: [u8], chip_mask: u32, n: u64) {
     c.spr_dat_b[n] = b
     c.sprdata[n] = (a & 0xFFFFu64).to_u16()
     c.sprdatb[n] = (b & 0xFFFFu64).to_u16()
+    c.spr_armed[n] = true
 }
 
 fn sprite_in_front(c: Custom, x: u64, pair: u64) -> bool {
@@ -1071,7 +1073,16 @@ pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
     let fb_y = if visible { (v - c.fb_vstart).to_u64() } else { 0u64 }
     let row_base = fb_y * FB_W
     let any_spr_px = false
-    let dma = (c.dmacon & (DMA_MASTER | DMA_SPRITE)) == (DMA_MASTER | DMA_SPRITE)
+    let spr_ev = 0u32
+    if c.spr_cop_midline {
+        // Rewind sprite & display state to start of line and replay Copper writes
+        // up to the Agnus sprite DMA window ($18 -> x = -170) so DMA sees the
+        // pre-midline DMACON, SPRxPT, and SPRxCTL values.
+        c.copper_restore_snap_sprites()
+        spr_ev = c.copper_apply_upto_sprites(-170i32, 0u32)
+    }
+    let dma_reg = if c.spr_cop_midline { c.spr_replay_dmacon } else { c.dmacon }
+    let dma = (dma_reg & (DMA_MASTER | DMA_SPRITE)) == (DMA_MASTER | DMA_SPRITE)
     // Hardware draws sprite 7 first so sprite 0, the pointer, stays on top.
     let n = 8u64
     while n > 0u64 {
@@ -1090,9 +1101,9 @@ pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
                 vstop_fetch = true
             }
             if !vstop_fetch && !c.spr_dma_done[n] && v == c.spr_vstart[n] {
-                c.spr_armed[n] = true
+                c.spr_dma_active[n] = true
             }
-            if !vstop_fetch && c.spr_armed[n] {
+            if !vstop_fetch && c.spr_dma_active[n] {
                 c.fetch_sprite_data(chip, chip_mask, n)
             }
         }
@@ -1148,8 +1159,7 @@ pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
     }
     if c.spr_cop_midline {
         if visible {
-            c.copper_restore_snap_sprites()
-            let spr_ev = c.copper_apply_upto_sprites(-128i32, 0u32)
+            spr_ev = c.copper_apply_upto_sprites(-128i32, spr_ev)
             let width = sprite_fetch_words(c.fmode) * 16u32
             let top_sh = (width - 1u32).to_u64()
             let shift_a: [u64; 8] = [0u64; 8]
@@ -1158,6 +1168,8 @@ pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
             let sx = -128i32
             while sx < 640i32 {
                 spr_ev = c.copper_apply_upto_sprites(sx, spr_ev)
+                width = sprite_fetch_words(c.fmode) * 16u32
+                top_sh = (width - 1u32).to_u64()
                 // Hardware compares beam H against each armed sprite's SPRxPOS.
                 // Rewriting SPRxPOS mid-line re-triggers the sprite later on the same scanline.
                 let k = 0u64
@@ -1229,6 +1241,9 @@ pub fn Custom.draw_sprites(mut c: Custom, chip: [u8], chip_mask: u32) {
                 sx = sx + 2i32
             }
         }
+        // Replay any remaining post-DMA / right-border sprite Copper writes so
+        // sprite registers hold their exact end-of-line state for vpos + 1.
+        let _ = c.copper_apply_upto_sprites(0x7FFFFFFFi32, spr_ev)
         c.copper_restore_end_sprites()
     }
     if visible && (any_spr_px || c.pf_line_valid) {

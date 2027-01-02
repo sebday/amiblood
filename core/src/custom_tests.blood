@@ -1471,3 +1471,107 @@ test "PAL fb_vstart pull-up respects v>=24 floor and late Copper BPLCON0 enable"
     }
     assert bus2.custom.fb_vstart == 32u32
 }
+
+test "midline copper SPRxDATA and SPRxCTL multiplexing draws distinct glyphs and disarms" {
+    let bus = custom_bus()
+    bus.custom.vpos = 60u32
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus.custom.bplcon0 = 0x1001u16
+    bus.custom.bplcon2 = 0x0024u16
+    bus.custom.bplcon3 = 0x0C00u16
+    bus.custom.bplcon4 = 0x0011u16
+    bus.custom.diwstrt = 0x2C81u16
+    bus.custom.diwstop = 0x2CC1u16
+    bus.custom.ddfstrt = 0x0028u16
+    bus.custom.ddfstop = 0x0028u16
+    bus.custom.fmode = 0x0000u16
+    bus.custom.aga_rgb[17u64] = 0x00FF0000u32 // pix=1 red
+    bus.custom.aga_rgb[18u64] = 0x000000FFu32 // pix=2 blue
+    bus.custom.sprctl[0u64] = 0x4000u16
+    // Copper list on line 60:
+    // hp=0:   SPR0POS H=$50 (x=62), SPR0DATA=$8000, SPR0DATB=$0000 (pix=1 -> red)
+    // hp=$70: SPR0POS H=$90 (x=318), SPR0DATA=$0000, SPR0DATB=$8000 (pix=2 -> blue)
+    // hp=$A8: SPR0CTL=$4000 (disarm), SPR0POS H=$C0 (x=510) -> must NOT draw
+    let pc = 0x2000u32
+    bus.write16(pc, 0x3C01u16); bus.write16(pc + 2u32, 0xFFFEu16); pc += 4u32
+    bus.write16(pc, 0x0140u16); bus.write16(pc + 2u32, 0x8050u16); pc += 4u32
+    bus.write16(pc, 0x0144u16); bus.write16(pc + 2u32, 0x8000u16); pc += 4u32
+    bus.write16(pc, 0x0146u16); bus.write16(pc + 2u32, 0x0000u16); pc += 4u32
+    bus.write16(pc, 0x3C71u16); bus.write16(pc + 2u32, 0xFFFEu16); pc += 4u32
+    bus.write16(pc, 0x0140u16); bus.write16(pc + 2u32, 0x8090u16); pc += 4u32
+    bus.write16(pc, 0x0144u16); bus.write16(pc + 2u32, 0x0000u16); pc += 4u32
+    bus.write16(pc, 0x0146u16); bus.write16(pc + 2u32, 0x8000u16); pc += 4u32
+    bus.write16(pc, 0x3CA9u16); bus.write16(pc + 2u32, 0xFFFEu16); pc += 4u32
+    bus.write16(pc, 0x0142u16); bus.write16(pc + 2u32, 0x4000u16); pc += 4u32
+    bus.write16(pc, 0x0140u16); bus.write16(pc + 2u32, 0x80C0u16); pc += 4u32
+    bus.write16(pc, 0xFFFFu16); bus.write16(pc + 2u32, 0xFFFEu16)
+    start_copper(mut bus, 0x2000u32)
+    bus.custom.run_copper_line(mut bus.chip, CHIP_RAM_MASK)
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    bus.custom.draw_sprites(bus.chip.view_of(), CHIP_RAM_MASK)
+    let row = (60u64 - 44u64) * FB_W
+    assert bus.custom.fb[row + 62u64] == 0xFFFF0000u32
+    assert bus.custom.fb[row + 318u64] == 0xFF0000FFu32
+    assert bus.custom.fb[row + 510u64] == 0xFF000000u32
+    assert !bus.custom.spr_armed[0u64]
+}
+
+test "manual SPRxDATA arm does not trigger Agnus sprite DMA before VSTOP" {
+    let bus = custom_bus()
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus.custom.bplcon0 = 0x1001u16
+    bus.custom.bplcon2 = 0x0024u16
+    bus.custom.bplcon3 = 0x0C00u16
+    bus.custom.bplcon4 = 0x0011u16
+    bus.custom.diwstrt = 0x2C81u16
+    bus.custom.diwstop = 0x2CC1u16
+    bus.custom.ddfstrt = 0x0028u16
+    bus.custom.ddfstop = 0x0028u16
+    bus.custom.fmode = 0x0000u16
+    bus.custom.aga_rgb[17u64] = 0x0000FF00u32 // pix=1 green
+
+    // DMA sprite at 0x4000: vstart=66 ($42), vstop=68 ($44), H=$50 (x=62), 2 lines of $8000/$0000.
+    bus.write16(0x4000u32, 0x4250u16)
+    bus.write16(0x4002u32, 0x4400u16)
+    bus.write16(0x4004u32, 0x8000u16)
+    bus.write16(0x4006u32, 0x0000u16)
+    bus.write16(0x4008u32, 0x8000u16)
+    bus.write16(0x400Au32, 0x0000u16)
+    bus.write16(0x400Cu32, 0x0000u16)
+    bus.write16(0x400Eu32, 0x0000u16)
+
+    // Zool-style handoff:
+    // Line 17: disable SPREN, set SPR0CTL=$4000 (vstop=64).
+    // Line 62: manual SPR0POS=$8050, SPR0DATA=$8000 (arms Denise, must not start DMA).
+    // Line 63: enable SPREN, clear SPR0DATA=0, load SPR0PT=0x4000.
+    // Line 64: v == vstop(64) fetches header at 0x4000 cleanly without line 63 consuming it.
+    let pc = 0x2000u32
+    bus.write16(pc, 0x1101u16); bus.write16(pc + 2u32, 0xFFFEu16); pc += 4u32
+    bus.write16(pc, 0x0096u16); bus.write16(pc + 2u32, 0x0020u16); pc += 4u32
+    bus.write16(pc, 0x0142u16); bus.write16(pc + 2u32, 0x4000u16); pc += 4u32
+    bus.write16(pc, 0x3E01u16); bus.write16(pc + 2u32, 0xFFFEu16); pc += 4u32
+    bus.write16(pc, 0x0140u16); bus.write16(pc + 2u32, 0x8050u16); pc += 4u32
+    bus.write16(pc, 0x0144u16); bus.write16(pc + 2u32, 0x8000u16); pc += 4u32
+    bus.write16(pc, 0x3F01u16); bus.write16(pc + 2u32, 0xFFFEu16); pc += 4u32
+    bus.write16(pc, 0x0096u16); bus.write16(pc + 2u32, 0x8020u16); pc += 4u32
+    bus.write16(pc, 0x0144u16); bus.write16(pc + 2u32, 0x0000u16); pc += 4u32
+    bus.write16(pc, 0x0120u16); bus.write16(pc + 2u32, 0x0000u16); pc += 4u32
+    bus.write16(pc, 0x0122u16); bus.write16(pc + 2u32, 0x4000u16); pc += 4u32
+    bus.write16(pc, 0xFFFFu16); bus.write16(pc + 2u32, 0xFFFEu16)
+    start_copper(mut bus, 0x2000u32)
+
+    let v = 0u32
+    while v <= 67u32 {
+        bus.custom.vpos = v
+        bus.custom.run_copper_line(mut bus.chip, CHIP_RAM_MASK)
+        bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+        bus.custom.draw_sprites(bus.chip.view_of(), CHIP_RAM_MASK)
+        if v == 63u32 {
+            assert bus.custom.sprpt[0u64] == 0x4000u32
+            assert !bus.custom.spr_dma_active[0u64]
+        }
+        v = v + 1u32
+    }
+    assert bus.custom.fb[(66u64 - 44u64) * FB_W + 62u64] == 0xFF00FF00u32
+    assert bus.custom.fb[(67u64 - 44u64) * FB_W + 62u64] == 0xFF00FF00u32
+}
