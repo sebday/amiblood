@@ -353,7 +353,7 @@ fn str_delete_at(s: str, idx: u64) -> str {
 }
 
 fn drawer_ncols(win_w: i32) -> i32 {
-    let cols = (win_w - 28i32) / 106i32
+    let cols = (win_w - 28i32) / 120i32
     if cols < 1i32 { 1i32 } else { cols }
 }
 
@@ -1088,7 +1088,7 @@ fn AmigaBos.apply_drawer_marquee(mut os: AmigaBos, wi: u64) {
             if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
             let row = slot / ncols
             let col = slot % ncols
-            let ix = cx + col * 106i32 + 28i32
+            let ix = cx + col * 120i32 + 36i32
             let iy = cy + row * 40i32 - win.scroll * 40i32
             if rects_overlap(xa, ya, xb + 1i32, yb + 1i32, ix - 20i32, iy, ix + 64i32, iy + 36i32) {
                 os.windows[wi].selected_items.push(i.to_i32())
@@ -1950,8 +1950,8 @@ pub fn AmigaBos.open_named(mut os: AmigaBos, name: str) -> bool {
 
 fn AmigaBos.open_icon_target(mut os: AmigaBos, ic: DeskIcon) {
     if ic.volume.len() > 0u64 {
-        let dw = if ic.volume == "Apps:" || ic.volume == "Games:" || ic.volume == "Demos:" || ic.volume == "DH1:" { 464i32 } else if ic.volume == "Posts:" { 440i32 } else { 390i32 }
-        let dh = if ic.volume == "Apps:" || ic.volume == "Games:" || ic.volume == "Demos:" || ic.volume == "DH1:" { 174i32 } else if ic.volume == "Posts:" { 174i32 } else { 146i32 }
+        let dw = if ic.volume == "Apps:" || ic.volume == "Games:" || ic.volume == "Demos:" || ic.volume == "DH1:" { 516i32 } else if ic.volume == "Posts:" { 440i32 } else { 390i32 }
+        let dh = if ic.volume == "Apps:" || ic.volume == "Games:" || ic.volume == "Demos:" || ic.volume == "DH1:" { 184i32 } else if ic.volume == "Posts:" { 174i32 } else { 146i32 }
         os.open_drawer(ic.volume.clone(), 84i32, 34i32, dw, dh)
     } else if ic.app_id != APP_NONE {
         os.launch_app(ic.app_id)
@@ -2801,7 +2801,7 @@ fn AmigaBos.click_drawer_item(mut os: AmigaBos, win: Window) {
             if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
             let row = slot / ncols
             let col = slot % ncols
-            let ix = cx + col * 106i32 + 28i32
+            let ix = cx + col * 120i32 + 36i32
             let iy = cy + row * 40i32 - win.scroll * 40i32
             if os.mx >= ix - 20i32 && os.mx < ix + 64i32 && os.my >= iy && os.my < iy + 36i32 {
                 hit = i.to_i32()
@@ -3334,14 +3334,14 @@ fn AmigaBos.render_window_body(mut os: AmigaBos, win: Window, pal: Palette) {
                 if e.volume != win.volume || !drawer_entry_visible(show_all, e) { continue }
                 let row = slot / ncols
                 let col = slot % ncols
-                let ix = cx + col * 106i32 + 28i32
+                let ix = cx + col * 120i32 + 36i32
                 let iy = cy + row * 40i32 - win.scroll * 40i32 + 2i32
                 if iy >= cy - 4i32 && iy + 32i32 <= y1 {
                     let short_lbl = ascii_truncate(e.name.clone(), 13u64)
                     let sel = drawer_item_selected(win, i.to_i32())
                     if e.custom_icon >= 0i32 && e.custom_icon.to_u64() < os.vfs.bitmaps.len() {
                         draw_wb_icon_bitmap(mut os.fb, ix, iy, os.vfs.bitmaps[e.custom_icon.to_u64()], short_lbl, sel, pal)
-                    } else {
+                    } else if !draw_magicwb_art_icon(mut os.fb, ix, iy, e.volume, e.name, short_lbl, sel, pal) {
                         draw_wb_icon(mut os.fb, ix, iy, e.icon, short_lbl, sel, pal)
                     }
                 }

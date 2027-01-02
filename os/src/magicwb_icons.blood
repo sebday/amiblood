@@ -1,0 +1,596 @@
+namespace amigabos
+
+// Hand-crafted MagicWB-style 36x18 pixel-art icons for built-in Bloodbench
+// Apps:, Games:, and Demos: drawers (rendered inside the authentic 44x24
+// Workbench 3.1 raised/sunken icon frame).
+//
+// Palette legend (authentic MagicWB 8-colour + classic Amiga accents):
+//   '.' transparent   'k' #000000 black     'w' #FFFFFF white
+//   'b' #3B67A2 blue  'd' #6E6E6E dark grey 'l' #B8B8B8 silver
+//   't' #AA907C tan   'p' #FFA997 peach     'r' #D83030 Boing red
+//   'g' #3CA048 green 'y' #E8C840 gold      'c' #58A8D8 cyan
+
+priv fn mwb_color(ch: u8) -> u32 {
+    match ch {
+        107u8 => 0xFF000000u32, // k
+        119u8 => 0xFFFFFFFFu32, // w
+        98u8  => 0xFF3B67A2u32, // b
+        100u8 => 0xFF6E6E6Eu32, // d
+        108u8 => 0xFFB8B8B8u32, // l
+        116u8 => 0xFFAA907Cu32, // t
+        112u8 => 0xFFFFA997u32, // p
+        114u8 => 0xFFD83030u32, // r
+        103u8 => 0xFF3CA048u32, // g
+        121u8 => 0xFFE8C840u32, // y
+        99u8  => 0xFF58A8D8u32, // c
+        _     => 0x00000000u32, // .
+    }
+}
+
+priv fn draw_mwb_grid(mut fb: Vec<u32>, x: i32, y: i32, rows: [str; 18], label: str, selected: bool, pal: Palette) {
+    let w = 44i32
+    let h = 24i32
+    if selected {
+        draw_bevel_sunken(mut fb, x, y, w, h, pal.blue, pal)
+    } else {
+        draw_bevel_raised(mut fb, x, y, w, h, pal.bg, pal)
+    }
+    let ox = x + 4i32
+    let oy = y + 3i32
+    let r = 0u64
+    while r < 18u64 {
+        let row = rows[r]
+        let c = 0u64
+        while c < row.len() && c < 36u64 {
+            let col = mwb_color(row.byte(c))
+            if (col & 0xFF000000u32) != 0u32 {
+                let draw_col = if selected {
+                    let cr = ((col >> 16u32) & 0xFFu32) * 3u32 / 4u32 + 24u32
+                    let cg = ((col >> 8u32) & 0xFFu32) * 3u32 / 4u32 + 32u32
+                    let cb = (col & 0xFFu32) * 3u32 / 4u32 + 60u32
+                    let rr = if cr > 255u32 { 255u32 } else { cr }
+                    let gg = if cg > 255u32 { 255u32 } else { cg }
+                    let bb = if cb > 255u32 { 255u32 } else { cb }
+                    0xFF000000u32 | (rr << 16u32) | (gg << 8u32) | bb
+                } else {
+                    col
+                }
+                put_px(mut fb, ox + c.to_i32(), oy + r.to_i32(), draw_col)
+            }
+            c += 1u64
+        }
+        r += 1u64
+    }
+    let tw = label.len().to_i32() * 8i32
+    let lx = x + (w - tw) / 2i32
+    let ly = y + h + 2i32
+    if selected {
+        fill_rect(mut fb, lx - 2i32, ly - 1i32, tw + 4i32, 9i32, pal.blue)
+        draw_text(mut fb, lx, ly, label, pal.hi)
+    } else {
+        draw_text(mut fb, lx, ly, label, pal.ink)
+    }
+}
+
+priv fn art_dpaint() -> [str; 18] {
+    [
+        "............................kk......",
+        ".........kkkkkkkkkk........kttkk....",
+        "......kkkttttttttttkkk....kttttk....",
+        "....kkttttttttttttttttkk.kttttk.....",
+        "...kttttrrrrttttbbbbttttkktttk......",
+        "..kttttrrrrrtttbbbbbbtttktttk.......",
+        "..kttttrrrrttttbbbbttttktttk........",
+        ".kttttttttttttttttttttktttk.........",
+        ".ktttyyyyttttttttttttktttk..........",
+        ".kttyyyyyyttttttggggktttk...........",
+        ".ktttyyyyttttttgggggkllk............",
+        "..kttttttttttttggggkllk.............",
+        "..ktttttkkkkttttttkrkk..............",
+        "...ktttk....kttttkrrk...............",
+        "....kkttkkkkttttkrrk................",
+        "......kkkkkkkkkkkk..................",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_octamed() -> [str; 18] {
+    [
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        ".kbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbk.",
+        ".kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwk.",
+        ".kwwwwwkkkkkkkkkkwwwwggggwwwwwwwwkk.",
+        ".kwwwwwkbbbbbbbbkwwwwggggwwwwggwwkk.",
+        ".kwwwwwkwwwwwwwwkwwwwggggwwwwggwwkk.",
+        ".kwwwwwkwwwwwwwwkwwwwyyyywwwwggwwkk.",
+        ".kwwwwwkwwwwwwwwkwwwwyyyywwwwyywwkk.",
+        ".kwwwwwkwwwwwwwwkwwwwrrrrwwwwyywwkk.",
+        ".kwwwkkkwwwwwwkkkwggwrrrrwggwyywwkk.",
+        ".kwwkkkkkwwwwkkkkkggwrrrrwggwrrwwkk.",
+        ".kwwkkkkkwwwwkkkkkggwrrrrwggwrrwwkk.",
+        ".kwwwkkkwwwwwwkkkwyywrrrrwyywrrwwkk.",
+        ".kwwwwwwwwwwwwwwwwrrwrrrrwrrwrrwwkk.",
+        ".kllllllllllllllllllllllllllllllllk.",
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_starfighter() -> [str; 18] {
+    [
+        ".................kk.................",
+        "................kwwk................",
+        "...............kwwwwk...............",
+        "...............kwccwk...............",
+        "......kk.......kwbbwk.......kk......",
+        ".....krrk.....kwwwwwwk.....krrk.....",
+        ".....krrk....kwwbbbbwwk....krrk.....",
+        "....kwwwwk..kwwwbbbbwwwk..kwwwwk....",
+        "...kwwwwwwkkwwwwbbbbwwwwkkwwwwwwk...",
+        "..kwwwwwwwwwbbbbwwwwbbbbwwwwwwwwwk..",
+        ".kwwwrrrrwwwwwwwwwwwwwwwwwwwwrrrrwk.",
+        ".kwwwrrrrwwwkwwwwwwwwwwkwwwwrrrrwwk.",
+        ".kwwwwwwwwwwkwwrrrrrrwwkwwwwwwwwwwk.",
+        "..kkkkkkkkkk.kwwyyyywwk.kkkkkkkkkk..",
+        "..............kwwyywwk..............",
+        "...............kkrrkk...............",
+        "................kkkk................",
+        "....................................",
+    ]
+}
+
+priv fn art_banshee() -> [str; 18] {
+    [
+        ".................kk.................",
+        "................kllk................",
+        "...............klwwlk...............",
+        "......kk......klcccckk......kk......",
+        ".....kllk.....klbbbbkk.....kllk.....",
+        "....klwwlk...klwwwwwwlk...klwwlk....",
+        "...kllwwllkkkllwwwwwwllkkkllwwllk...",
+        "..krrrlllllllllbbbbbblllllllllrrrk..",
+        ".krrrrllllllllllwwwwllllllllllrrrrk.",
+        "..kddddddddllllllwwllllllddddddddk..",
+        "...kkkkkkkkkllllwwwwllllkkkkkkkkk...",
+        "............klllwwwwlllk............",
+        "...........klllrrrrrrlllk...........",
+        "..........klllyyrrrrryyllk..........",
+        "...........kkk.kyyyyk.kkk...........",
+        "................kyyk................",
+        ".................kk.................",
+        "....................................",
+    ]
+}
+
+priv fn art_pacman() -> [str; 18] {
+    [
+        "....................................",
+        "........kkkkkkkk....................",
+        "......kkyyyyyyyykk..................",
+        ".....kyyyyyyyyyyyykk................",
+        "....kyyyyyykkyyyyyyyk...............",
+        "...kyyyyyyykkyyyyyyyyk..............",
+        "...kyyyyyyyyyyyyyyykk...............",
+        "..kyyyyyyyyyyyyykk.....kkk....kkk...",
+        "..kyyyyyyyyyykk.......kwwwk..kwwwk..",
+        "..kyyyyyyyyyyyykk.....kwwwk..kwwwk..",
+        "...kyyyyyyyyyyyyyykk...kkk....kkk...",
+        "...kyyyyyyyyyyyyyyyyk...............",
+        "....kyyyyyyyyyyyyyyyk...............",
+        ".....kyyyyyyyyyyyykk................",
+        "......kkyyyyyyyykk..................",
+        "........kkkkkkkk....................",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_lemming() -> [str; 18] {
+    [
+        "............kkkkkkkk................",
+        "..........kkggggggggkk..............",
+        ".........kggggggggggggk.............",
+        "........kggkggggggggkggk............",
+        "........kgkkppppppppkkgk............",
+        ".........kkppkppppkppkk.............",
+        "..........kppppppppppk..............",
+        "...........kkppppppkk...............",
+        "..........kbbbbbbbbbbk..............",
+        ".........kbbbbwbbwbbbbk.............",
+        "........kppkbbbbbbbbkppk............",
+        "........kppkbbbbbbbbkppk............",
+        ".........kkkbbbbbbbbkkk.............",
+        "...........kbbbbbbbbk...............",
+        "..........kbbbk..kbbbk..............",
+        ".........kttttk..kttttk.............",
+        ".........kkkkkk..kkkkkk.............",
+        "....................................",
+    ]
+}
+
+priv fn art_xmas_lemming() -> [str; 18] {
+    [
+        ".............kkkkkk...kkk...........",
+        "...........kkrrrrrrkkkwwwk..........",
+        "..........krrrrrrrrrrkwwwk..........",
+        "........kkwwwwwwwwwwwwkkk...........",
+        ".......kwwwwwwwwwwwwwwwwk...........",
+        "........kkkppppppppppkkk............",
+        "..........kppkppppkppk..............",
+        "...........kppppppppk...............",
+        "..........kbbbbbbbbbbk..............",
+        ".........kbbbbwbbwbbbbk.............",
+        "........kppkbbbbbbbbkppk............",
+        "........kppkbbbbbbbbkppk............",
+        ".........kkkbbbbbbbbkkk.............",
+        "...........kbbbbbbbbk...............",
+        "..........kbbbk..kbbbk..............",
+        ".........kttttk..kttttk.............",
+        ".........kkkkkk..kkkkkk.............",
+        "....................................",
+    ]
+}
+
+priv fn art_pinball() -> [str; 18] {
+    [
+        ".....kkkkkkkkkkkkkkkkkkkkkkkkkk.....",
+        "....kbbbbbbbbbbbbbbbbbbbbbbbbbbk....",
+        "...kbbkkrrkkbbbbbbbbbbbbkkrrkkbbk...",
+        "...kbkrrrrrrkbbbbbbbbbbkrrrrrrkbk...",
+        "...kbkrrwwrrkbbbkkkkbbbkrrwwrrkbk...",
+        "...kbbkkrrkkbbbkwwwwkbbbkkrrkkbbk...",
+        "...kbbbbbbbbbbbkwwllkbbbbbbbbbbbk...",
+        "...kbbbbbbbbbbbbkkkkbbbbbbbbbbbbk...",
+        "...kbbkkyykkbbbbbbbbbbbbkkyykkbbk...",
+        "...kbkyyyyyykbbbbbbbbbbkyyyyyykbk...",
+        "...kbbkkyykkbbbbbbbbbbbbkkyykkbbk...",
+        "...kbbbbbbbbbbbbbbbbbbbbbbbbbbbbk...",
+        "...kbbkkkkkkbbbbbbbbbbbbkkkkkkbbk...",
+        "...kbbkwwwwwwwkkbbbbkkwwwwwwwkbbk...",
+        "...kbbbkkkkkkkkbbbbbbkkkkkkkkbbbk...",
+        "....kbbbbbbbbbbbbbbbbbbbbbbbbbbk....",
+        ".....kkkkkkkkkkkkkkkkkkkkkkkkkk.....",
+        "....................................",
+    ]
+}
+
+priv fn art_bomb() -> [str; 18] {
+    [
+        "........................y..r........",
+        "......................y.ryr.y.......",
+        "....................kktk.y..........",
+        "..................kkttk.............",
+        "...............kkkkkk...............",
+        "..............kddddddk..............",
+        "............kkddddddddkk............",
+        "...........kddwwddddddddk...........",
+        "..........kddwwwddddddkkdk..........",
+        "..........kddwwddddddddkdk..........",
+        "..........kddddddddddddkdk..........",
+        "..........kddddddddddddkdk..........",
+        "...........kddddddddddkkdk..........",
+        "............kkddddddkkkk............",
+        "..............kkkkkkkk..............",
+        "....................................",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_worm() -> [str; 18] {
+    [
+        "...............kkkkkkk..............",
+        ".............kkgggggggkk............",
+        "............kgggggggggggk...........",
+        "............kkkkkkkkkkkkk...........",
+        ".............kpppppppppk............",
+        ".............kppwwkwwppk............",
+        ".............kppwkwwkppk............",
+        ".............kpppppppppk....kkkkk...",
+        "..............kpppppppk...kkgggggk..",
+        "........kkkkkkppppppppkkkkgggggggk..",
+        ".......kppppppppppppppgggggggggggk..",
+        "......kpppppppppppppppkkkkkkkkkkk...",
+        "......kpppppppppkkkkkkk.............",
+        ".......kppppppppk...................",
+        "........kkkkkkkk....................",
+        "....................................",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_castle() -> [str; 18] {
+    [
+        ".................kbbbbb.............",
+        ".................kbbbbb.............",
+        ".................k..................",
+        "......kkk...kkk..k..kkk...kkk.......",
+        "......kllk.kllk.kllkllk.kllk........",
+        "......kllllllllllllllllllllk........",
+        "......kllkkllllllllllllkkllk........",
+        "......kllkkllllkkkkllllkkllk........",
+        "......kllllllllkbbkllllllllk........",
+        "......kddddddddkbbkddddddddk........",
+        "......kllllllllllllllllllllk........",
+        "......kllllllkkkkkkkkllllllk........",
+        "......klllllkttttttttklllllk........",
+        "......klllllktttkktttklllllk........",
+        "......klllllktttkktttklllllk........",
+        "....ggggggggkkkkkkkkkkgggggggg......",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_car() -> [str; 18] {
+    [
+        "....................................",
+        "............kkkkkkkkkkkk............",
+        "..........kkrrrrrrrrrrrrkk..........",
+        ".........krrrccccccccccrrrk.........",
+        "........krrrccccccccccccrrrk........",
+        "......kkrrrrrrrrrrrrrrrrrrrrkk......",
+        ".....krrrrrrrrrrrrrrrrrrrrrrrrk.....",
+        "....krrrryyyyrrrrrrrrrryyyyrrrrk....",
+        "....krrrryyyyrrrrrrrrrryyyyrrrrk....",
+        "....krrrrrrrrrrrrrrrrrrrrrrrrrrk....",
+        "....kddddddddkkkkkkkkkkddddddddk....",
+        "....kddddkwwkddddddddddkwwkddddk....",
+        "....kkkkkkwwkkkkkkkkkkkkwwkkkkkk....",
+        ".....kddk..................kddk.....",
+        ".....kkkk..................kkkk.....",
+        "...dddddddddddddddddddddddddddddd...",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_soccer() -> [str; 18] {
+    [
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        ".kgggggggggggggggwwgggggggggggggggk.",
+        ".kgggggggggggggggwwgggggggggggggggk.",
+        ".kgggggggggggkkkkkkkkgggggggggggggk.",
+        ".kgggggggggkkwwkkkkwwkkgggggggggggk.",
+        ".kggggggggkwwwwkkkkwwwwkggggggggggk.",
+        ".kgggggggkkwwwwwkkwwwwwkkgggggggggk.",
+        ".kgggggggkwwwwwkkkkwwwwwkgggggggggk.",
+        ".kgggggggkkwwkkwwwwkkwwkkgggggggggk.",
+        ".kggggggggkwwkkwwwwkkwwkggggggggggk.",
+        ".kgggggggggkkwwwwwwwwkkgggggggggggk.",
+        ".kgggggggggggkkkkkkkkgggggggggggggk.",
+        ".kgggggggggggggggwwgggggggggggggggk.",
+        ".kgggggggggggggggwwgggggggggggggggk.",
+        ".kgggggggggggggggwwgggggggggggggggk.",
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_heli() -> [str; 18] {
+    [
+        ".....kkkkkkkkkkkkkkkkkkkkkkkkkk.....",
+        ".....kllllllllllllllllllllllllk.....",
+        ".................kk.................",
+        "..............kkkkkkkk..............",
+        "............kkddddddddkk............",
+        "...........kddddccccddddk...........",
+        "..........kdddccccccccdddk..........",
+        "..kkk....kddddccccccccddddk.........",
+        ".kdddkkkkddddddddddddddddddk........",
+        "..kddddddddddddddddddddddddk........",
+        "...kkkkkkkkdddddddddddddddk.........",
+        "............kkddddddddddkk..........",
+        "..............kkkkkkkkkk............",
+        ".............k..........k...........",
+        "...........kkkkkkkkkkkkkkkk.........",
+        "....................................",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_action() -> [str; 18] {
+    [
+        ".............kkkkkkkk...............",
+        "...........kkbbbbbbbbkk.............",
+        "..........kbbbbbbbbbbbbk............",
+        ".........kbbbbccccccbbbbk...........",
+        ".........kbbbccccccccbbbk...........",
+        "..........kkppppppppppkk............",
+        "...........kppkppppkppk.............",
+        "..........krrrrrrrrrrrrk............",
+        ".........krrrrwwwwwwrrrrk....kkkk...",
+        "........krrkrrrrrrrrrrkrrkkklllllk..",
+        "........kppkrrrrrrrrrrkppklllllllyk.",
+        ".........kkkbbbbbbbbbbkkkkkllllllk..",
+        "...........kbbbbbbbbbbk....kkkkkk...",
+        "..........kbbbbk..kbbbbk............",
+        ".........kdddddk..kdddddk...........",
+        ".........kkkkkkk..kkkkkkk...........",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_boing() -> [str; 18] {
+    [
+        ".............kkkkkkkk...............",
+        "..........kkkrrwwwwrrkkk............",
+        "........kkrrrrwwwwwwrrrrkk..........",
+        ".......kwwrrrrwwwwwwrrrrwwk.........",
+        "......kwwwwrrrrwwwwrrrrwwwwk........",
+        ".....kwwwwrrrrrrwwrrrrrrwwwwk.......",
+        ".....krrrrwwwwwwrrwwwwwwrrrrk.......",
+        ".....krrrrwwwwwwrrwwwwwwrrrrk.......",
+        ".....kwwwwrrrrrrwwrrrrrrwwwwk.......",
+        "......kwwwwrrrrwwwwrrrrwwwwk........",
+        ".......kwwrrrrwwwwwwrrrrwwk.........",
+        "........kkrrrrwwwwwwrrrrkk..........",
+        "..........kkkrrwwwwrrkkk............",
+        ".............kkkkkkkk...............",
+        "....................................",
+        "...........dddddddddddd.............",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_vector3d() -> [str; 18] {
+    [
+        ".................kk.................",
+        "...............kkcckk...............",
+        ".............kkcccccckk.............",
+        "...........kkcccccccccckk...........",
+        ".........kkcccccccccccccckk.........",
+        ".......kkwwwwwwwwccbbbbbbbbkk.......",
+        ".......kwwwwwwwwkcckbbbbbbbbk.......",
+        ".......kwwwwwwwwkcckbbbbbbbbk.......",
+        ".......kwwwwwwwwkcckbbbbbbbbk.......",
+        ".......kwwwwwwwwkcckbbbbbbbbk.......",
+        ".......kwwwwwwwwkcckbbbbbbbbk.......",
+        ".......kkwwwwwwwkcckbbbbbbbkk.......",
+        ".........kkwwwwwkcckbbbbbkk.........",
+        "...........kkwwwkcckbbbkk...........",
+        ".............kkwkcckbkk.............",
+        "...............kkkkkk...............",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_copper_bars() -> [str; 18] {
+    [
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        ".krrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrk.",
+        ".kppppppppppppppppppppppppppppppppk.",
+        ".kyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyk.",
+        ".kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwk.",
+        ".kggggggggggggggggggggggggggggggggk.",
+        ".kcccccccccccccccccccccccccccccccck.",
+        ".kbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbk.",
+        ".kddddddddddddddddddddddddddddddddk.",
+        ".kddwwddddwwddddwwddddwwddddwwddddk.",
+        ".kdwwwwddwwwwddwwwwddwwwwddwwwwdddk.",
+        ".kwwddwwwwddwwwwddwwwwddwwwwddwwwwk.",
+        ".kbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbk.",
+        ".kcccccccccccccccccccccccccccccccck.",
+        ".krrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrk.",
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        "....................................",
+        "....................................",
+    ]
+}
+
+priv fn art_moon_scene() -> [str; 18] {
+    [
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        ".kbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbk.",
+        ".kbbbbbbkkkkkbbbbbbbbbbbwbbbbbbbbbk.",
+        ".kbbbbkkyyyykkbbbbbbbbbbbbbbbbbbbbk.",
+        ".kbbbkyyyyykbbbbbbbbbbbbbbbbbwbbbbk.",
+        ".kbbbkyyyykbbbbbbbbbbbbbbbbbbbbbbbk.",
+        ".kbbbkyyyyykbbbbbwbbbbbbbbbbbbbbbbk.",
+        ".kbbbbkkyyyykkbbbbbbbbbbbbbbbbbbbbk.",
+        ".kbbbbbbkkkkkbbbbbbbbbbbbbbbbbbbbbk.",
+        ".kbbbbbbbbbbbbbbkkbbbbbbbbbbbbbbbbk.",
+        ".kbbbbbbbbbbbbbkyykbbbbbbbbbbbbbbbk.",
+        ".kbbbbbbbbbbbbkyyyykbbbbbbbbbbbbbbk.",
+        ".kbbbbbbbbbbbkyyyyyykbbbbbbbbbbbbbk.",
+        ".kttttttttttkyyyyyyyykttttttttttttk.",
+        ".kttttttttttttttttttttttttttttttttk.",
+        "..kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk..",
+        "....................................",
+        "....................................",
+    ]
+}
+
+/// Draws a custom MagicWB pixel-art icon for known Apps:/Games:/Demos: entries.
+/// Returns `true` if a MagicWB art icon was drawn, `false` to fall back to generic icon.
+pub fn draw_magicwb_art_icon(mut fb: Vec<u32>, x: i32, y: i32, volume: str, name: str, label: str, selected: bool, pal: Palette) -> bool {
+    if volume == "Apps:" {
+        if name == "DeluxePaint" {
+            draw_mwb_grid(mut fb, x, y, art_dpaint(), label, selected, pal)
+            return true
+        }
+        if name == "OctaMED" {
+            draw_mwb_grid(mut fb, x, y, art_octamed(), label, selected, pal)
+            return true
+        }
+    } else if volume == "Games:" {
+        if name == "Banshee AGA" {
+            draw_mwb_grid(mut fb, x, y, art_banshee(), label, selected, pal)
+            return true
+        }
+        if name == "Deluxe Galaga" {
+            draw_mwb_grid(mut fb, x, y, art_starfighter(), label, selected, pal)
+            return true
+        }
+        if name == "Deluxe Pacman" {
+            draw_mwb_grid(mut fb, x, y, art_pacman(), label, selected, pal)
+            return true
+        }
+        if name == "Lemmings 2" {
+            draw_mwb_grid(mut fb, x, y, art_lemming(), label, selected, pal)
+            return true
+        }
+        if name == "Xmas Lemmings" {
+            draw_mwb_grid(mut fb, x, y, art_xmas_lemming(), label, selected, pal)
+            return true
+        }
+        if name == "Pinball Dreams" || name == "Pinball Fantasies" {
+            draw_mwb_grid(mut fb, x, y, art_pinball(), label, selected, pal)
+            return true
+        }
+        if name == "Blitz Bombers" {
+            draw_mwb_grid(mut fb, x, y, art_bomb(), label, selected, pal)
+            return true
+        }
+        if name == "Worms" {
+            draw_mwb_grid(mut fb, x, y, art_worm(), label, selected, pal)
+            return true
+        }
+        if name == "The Settlers" {
+            draw_mwb_grid(mut fb, x, y, art_castle(), label, selected, pal)
+            return true
+        }
+        if name == "Lotus III" || name == "Skidmarks" {
+            draw_mwb_grid(mut fb, x, y, art_car(), label, selected, pal)
+            return true
+        }
+        if name == "Sensible Soccer" {
+            draw_mwb_grid(mut fb, x, y, art_soccer(), label, selected, pal)
+            return true
+        }
+        if name == "Zeewolf 2" {
+            draw_mwb_grid(mut fb, x, y, art_heli(), label, selected, pal)
+            return true
+        }
+        if name == "Exile" || name == "Ruff 'n' Tumble" || name == "Zool" {
+            draw_mwb_grid(mut fb, x, y, art_action(), label, selected, pal)
+            return true
+        }
+    } else if volume == "Demos:" {
+        if name == "Origin" || name == "State of the Art" || name == "World of Commodore" {
+            draw_mwb_grid(mut fb, x, y, art_boing(), label, selected, pal)
+            return true
+        }
+        if name == "Enigma" || name == "Real" || name == "Roots" || name == "Nexus 7" {
+            draw_mwb_grid(mut fb, x, y, art_vector3d(), label, selected, pal)
+            return true
+        }
+        if name == "242" || name == "Arte" || name == "Friday at Eight" || name == "Jesus on E's" {
+            draw_mwb_grid(mut fb, x, y, art_copper_bars(), label, selected, pal)
+            return true
+        }
+        if name == "Full Moon" || name == "Desert Dream" || name == "Love" {
+            draw_mwb_grid(mut fb, x, y, art_moon_scene(), label, selected, pal)
+            return true
+        }
+    }
+    false
+}
