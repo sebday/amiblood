@@ -2034,6 +2034,10 @@ fn setup_idle_screen(mut bus: Bus, phase: u32) {
     bus.write32(p, 0x009400D0u32); p += 4u32
     bus.write32(p, 0x01002200u32); p += 4u32
     bus.write32(p, 0x01020000u32); p += 4u32
+    bus.write32(p, 0x01040024u32); p += 4u32
+    bus.write32(p, 0x01060C00u32); p += 4u32
+    bus.write32(p, 0x010C0011u32); p += 4u32
+    bus.write32(p, 0x01FC0000u32); p += 4u32
     bus.write32(p, 0x01080000u32); p += 4u32
     bus.write32(p, 0x010A0000u32); p += 4u32
     bus.write32(p, 0x00E00000u32 | ((BK_IDLE_BPL0 >> 16u32) & 0xFFFFu32)); p += 4u32
@@ -2265,6 +2269,9 @@ pub fn bloodstart_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
             } else {
                 bus.bk.idle_phase = bus.bk.vblank_count
                 if bus.read32(BK_GFX_BASE + 34u32) == 0u32 {
+                    if bus.bk.booted_disk && !tasks_have_peers(bus) && bus.custom.fmode != 0u16 {
+                        draw_idle_floppy_art(mut bus)
+                    }
                     setup_idle_screen(mut bus, bus.bk.idle_phase)
                 }
                 if bus.bk.booted_disk && tasks_have_peers(bus) {
