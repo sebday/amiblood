@@ -19,8 +19,10 @@ fn copper_reached(v: u32, h: u32, wv: u32, wh: u32, vm: u32, hm: u32) -> bool {
 
 @overflow(wrap)
 fn copper_fb_x(h: u32) -> i32 {
-    // Copper HP is a colour clock. On the DIWSTRT scale, lores pixel ~= 2*h+4.
-    let lores = (h * 2u32 + 4u32).to_i32()
+    // Copper WAIT adds 4 colour clocks before the first MOVE executes, so a MOVE
+    // recorded at beam_h writes on the bus two colour clocks earlier (h - 2).
+    // On the DIWSTRT/SPRxPOS scale, lores pixel = 2 * (h - 2) = 2 * h - 4.
+    let lores = (h * 2u32).to_i32() - 4i32
     let x = (lores - 0x81i32) * 2i32
     // Far-right MOVEs still land on this scanline. Clamping keeps them inside
     // the replay window so a BPLPT write at HP $D0 is not dropped.
@@ -88,7 +90,7 @@ fn Custom.copper_save_end(mut c: Custom) {
     c.end_fmode = c.fmode
 }
 
-fn Custom.copper_restore_snap(mut c: Custom) {
+fn Custom.copper_restore_snap_display(mut c: Custom) {
     let i = 0u64
     while i < 32u64 {
         c.color_raw[i] = c.snap_color_raw[i]
@@ -107,11 +109,6 @@ fn Custom.copper_restore_snap(mut c: Custom) {
     c.bplcon4 = c.snap_bplcon4
     c.bpl1mod = c.snap_bpl1mod
     c.bpl2mod = c.snap_bpl2mod
-    let bp = 0u64
-    while bp < 8u64 {
-        c.bplpt[bp] = c.snap_bplpt[bp]
-        bp = bp + 1u64
-    }
     c.diwstrt = c.snap_diwstrt
     c.diwstop = c.snap_diwstop
     c.ddfstrt = c.snap_ddfstrt
@@ -119,6 +116,15 @@ fn Custom.copper_restore_snap(mut c: Custom) {
     c.diwhigh = c.snap_diwhigh
     c.diwhigh_written = c.snap_diwhigh_written
     c.fmode = c.snap_fmode
+}
+
+fn Custom.copper_restore_snap(mut c: Custom) {
+    c.copper_restore_snap_display()
+    let bp = 0u64
+    while bp < 8u64 {
+        c.bplpt[bp] = c.snap_bplpt[bp]
+        bp = bp + 1u64
+    }
 }
 
 fn Custom.copper_restore_end(mut c: Custom) {

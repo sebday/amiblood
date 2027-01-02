@@ -195,21 +195,16 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
     let row_base = fb_y * FB_W
     let bg = c.color_argb[0u64]
 
-    // Fill scanline with COLOR00 (border/background)
+    // Fill scanline with COLOR00 (border/background), or pure black when ECSENA+BRDRBLNK is active.
     let ev = 0u32
     for x in 0u64..FB_W {
         if c.cop_midline {
             ev = c.copper_apply_upto(x.to_i32(), ev)
         }
-        c.fb[row_base + x] = c.color_argb[0u64]
+        let brdrblnk = ((c.bplcon0 & 0x0001u16) != 0u16) && ((c.bplcon3 & 0x0020u16) != 0u16)
+        c.fb[row_base + x] = if brdrblnk { 0xFF000000u32 } else { c.color_argb[0u64] }
     }
     let _ = bg
-
-    // Check if bitplane DMA is enabled and BPU > 0
-    if (c.dmacon & (DMA_MASTER | DMA_BPL)) != (DMA_MASTER | DMA_BPL) {
-        c.finish_copper_replay()
-        return
-    }
 
     // Check if bitplane DMA is enabled and BPU > 0
     if (c.dmacon & (DMA_MASTER | DMA_BPL)) != (DMA_MASTER | DMA_BPL) {
@@ -318,10 +313,11 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
     } else {
         ddf_s.to_i32() * 2i32 + 17i32
     }
+    let base_origin = (fetch_beam - 0x81i32) * 2i32
     let scroll = pf_scroll_px(c.bplcon1, false, c.fmode)
     let scroll2 = pf_scroll_px(c.bplcon1, true, c.fmode)
-    let base_x = (fetch_beam - 0x81i32) * 2i32 + scroll
-    let base_x2 = (fetch_beam - 0x81i32) * 2i32 + scroll2
+    let base_x = base_origin + scroll
+    let base_x2 = base_origin + scroll2
 
     let ham_r: u32 = (c.color_argb[0u64] >> 16u32) & 0xFFu32
     let ham_g: u32 = (c.color_argb[0u64] >> 8u32) & 0xFFu32
@@ -335,6 +331,276 @@ pub fn Custom.render_scanline(mut c: Custom, chip: [u8], chip_mask: u32) {
         c.pf_cover[cover_i] = 0u8
         c.pf_planes[cover_i] = 0u8
         cover_i = cover_i + 1u64
+    }
+
+    // In Dual Playfield, when odd/even BPLCON1 delays differ, when mid-line Copper
+    // changes occur, or when AGA BPLAM is non-zero, fetch bitplanes at their hardware
+    // DMA colour clocks into pf_planes[0..640] (shifted by PF1H / PF2H) and then
+    // composite/shade across the display window [clip_x0, clip_x1).
+    let need_twopass = dblpf || scroll != scroll2 || c.cop_midline || ((c.bplcon4 & 0xFF00u16) != 0u16)
+    if need_twopass {
+        let clip_x0 = if win_x0 < 0i32 { 0i32 } else { win_x0 }
+        let clip_x1 = if win_x1 > 640i32 { 640i32 } else { win_x1 }
+        let ddf_s_eff = if ddf_s < 0x18u32 { 0x18u32 } else { ddf_s }
+        let unit: u32 = if fmode_bpl == 3u16 {
+            if hires { 16u32 } else { 32u32 }
+        } else if fmode_bpl == 1u16 || fmode_bpl == 2u16 {
+            if hires { 8u32 } else { 16u32 }
+        } else {
+            8u32
+        }
+        let words_per_block: u32 = if fmode_bpl == 3u16 {
+            4u32
+        } else if fmode_bpl == 1u16 || fmode_bpl == 2u16 {
+            2u32
+        } else if hires {
+            2u32
+        } else {
+            1u32
+        }
+        pix_ev = fetch_ev
+
+        for w in 0u32..fetch_words {
+            if c.cop_midline {
+                // Bitplane DMA fetches on fixed hardware colour clocks independent of BPLCON1,
+                // and 32/64-bit FMODE bursts fetch all words of a block at the block's start clock.
+                let fetch_h = ddf_s_eff + (w / words_per_block) * unit
+                let fetch_x = ((fetch_h * 2u32).to_i32() - 0x81i32) * 2i32
+                pix_ev = c.copper_apply_upto(fetch_x, pix_ev)
+                scroll = pf_scroll_px(c.bplcon1, false, c.fmode)
+                scroll2 = pf_scroll_px(c.bplcon1, true, c.fmode)
+                base_x = base_origin + scroll
+                base_x2 = base_origin + scroll2
+            }
+            let p0: u16 = if bpl_count >= 1u64 { chip_r16(chip, chip_mask, c.bplpt[0u64]) } else { 0u16 }
+            let p1: u16 = if bpl_count >= 2u64 { chip_r16(chip, chip_mask, c.bplpt[1u64]) } else { 0u16 }
+            let p2: u16 = if bpl_count >= 3u64 { chip_r16(chip, chip_mask, c.bplpt[2u64]) } else { 0u16 }
+            let p3: u16 = if bpl_count >= 4u64 { chip_r16(chip, chip_mask, c.bplpt[3u64]) } else { 0u16 }
+            let p4: u16 = if bpl_count >= 5u64 { chip_r16(chip, chip_mask, c.bplpt[4u64]) } else { 0u16 }
+            let p5: u16 = if bpl_count >= 6u64 { chip_r16(chip, chip_mask, c.bplpt[5u64]) } else { 0u16 }
+            let p6: u16 = if bpl_count >= 7u64 { chip_r16(chip, chip_mask, c.bplpt[6u64]) } else { 0u16 }
+            let p7: u16 = if bpl_count >= 8u64 { chip_r16(chip, chip_mask, c.bplpt[7u64]) } else { 0u16 }
+
+            for p in 0u64..bpl_count {
+                c.bplpt[p] = (c.bplpt[p] + 2u32) & chip_mask
+            }
+
+            let w0 = p0.reverse_bits()
+            let w1 = p1.reverse_bits()
+            let w2 = p2.reverse_bits()
+            let w3 = p3.reverse_bits()
+            let w4 = p4.reverse_bits()
+            let w5 = p5.reverse_bits()
+            let w6 = p6.reverse_bits()
+            let w7 = p7.reverse_bits()
+
+            if hires {
+                let wb1 = base_x + (w * 16u32).to_i32()
+                let wb2 = base_x2 + (w * 16u32).to_i32()
+                for bit in 0u16..16u16 {
+                    let odd: u8 = ((w0 & 1u16) | ((w2 & 1u16) << 2u16) | ((w4 & 1u16) << 4u16) | ((w6 & 1u16) << 6u16)).to_u8()
+                    let even: u8 = (((w1 & 1u16) << 1u16) | ((w3 & 1u16) << 3u16) | ((w5 & 1u16) << 5u16) | ((w7 & 1u16) << 7u16)).to_u8()
+                    w0 = w0 >> 1u16; w1 = w1 >> 1u16; w2 = w2 >> 1u16; w3 = w3 >> 1u16
+                    w4 = w4 >> 1u16; w5 = w5 >> 1u16; w6 = w6 >> 1u16; w7 = w7 >> 1u16
+                    if odd != 0u8 {
+                        let sx1 = wb1 + bit.to_i32()
+                        if sx1 >= clip_x0 && sx1 < clip_x1 {
+                            c.pf_planes[sx1.to_u64()] = c.pf_planes[sx1.to_u64()] | odd
+                        }
+                    }
+                    if even != 0u8 {
+                        let sx2 = wb2 + bit.to_i32()
+                        if sx2 >= clip_x0 && sx2 < clip_x1 {
+                            c.pf_planes[sx2.to_u64()] = c.pf_planes[sx2.to_u64()] | even
+                        }
+                    }
+                }
+            } else {
+                let wb1 = base_x + (w * 32u32).to_i32()
+                let wb2 = base_x2 + (w * 32u32).to_i32()
+                for bit in 0u16..16u16 {
+                    let odd: u8 = ((w0 & 1u16) | ((w2 & 1u16) << 2u16) | ((w4 & 1u16) << 4u16) | ((w6 & 1u16) << 6u16)).to_u8()
+                    let even: u8 = (((w1 & 1u16) << 1u16) | ((w3 & 1u16) << 3u16) | ((w5 & 1u16) << 5u16) | ((w7 & 1u16) << 7u16)).to_u8()
+                    w0 = w0 >> 1u16; w1 = w1 >> 1u16; w2 = w2 >> 1u16; w3 = w3 >> 1u16
+                    w4 = w4 >> 1u16; w5 = w5 >> 1u16; w6 = w6 >> 1u16; w7 = w7 >> 1u16
+                    if odd != 0u8 {
+                        let sx1 = wb1 + (bit.to_i32() * 2i32)
+                        if sx1 >= clip_x0 && sx1 < clip_x1 {
+                            c.pf_planes[sx1.to_u64()] = c.pf_planes[sx1.to_u64()] | odd
+                        }
+                        if sx1 + 1i32 >= clip_x0 && sx1 + 1i32 < clip_x1 {
+                            c.pf_planes[(sx1 + 1i32).to_u64()] = c.pf_planes[(sx1 + 1i32).to_u64()] | odd
+                        }
+                    }
+                    if even != 0u8 {
+                        let sx2 = wb2 + (bit.to_i32() * 2i32)
+                        if sx2 >= clip_x0 && sx2 < clip_x1 {
+                            c.pf_planes[sx2.to_u64()] = c.pf_planes[sx2.to_u64()] | even
+                        }
+                        if sx2 + 1i32 >= clip_x0 && sx2 + 1i32 < clip_x1 {
+                            c.pf_planes[(sx2 + 1i32).to_u64()] = c.pf_planes[(sx2 + 1i32).to_u64()] | even
+                        }
+                    }
+                }
+            }
+        }
+
+        // Apply odd/even bitplane modulos at end of scanline, then any late Copper
+        // BPLPT writes before rewinding palette/mode registers for pixel shading.
+        let m1 = c.bpl1mod.to_i32()
+        let m2 = c.bpl2mod.to_i32()
+        for p in 0u64..bpl_count {
+            let m = if (p & 1u64) == 0u64 { m1 } else { m2 }
+            c.bplpt[p] = ((c.bplpt[p].to_i32() + m).to_u32()) & chip_mask
+        }
+        if c.cop_midline {
+            let _ = c.copper_apply_upto(639i32, pix_ev)
+        }
+
+        if clip_x0 < clip_x1 {
+            let shade_ev = 0u32
+            if c.cop_midline {
+                c.copper_restore_snap_display()
+                shade_ev = c.copper_apply_upto_ex(clip_x0, 0u32, false)
+            }
+            if dblpf && !c.cop_midline {
+                let pf2pri = (c.bplcon2 & 0x0040u16) != 0u16
+                let off = pf2_colour_offset(c.bplcon3)
+                let bplam = ((c.bplcon4 >> 8u16) & 0xFFu16).to_u64()
+                let ux = clip_x0.to_u64()
+                let ux_end = clip_x1.to_u64()
+                while ux < ux_end {
+                    let idx = c.pf_planes[ux].to_u64()
+                    let pf1 = (idx & 1u64) | ((idx >> 1u64) & 2u64) | ((idx >> 2u64) & 4u64) | ((idx >> 3u64) & 8u64)
+                    let pf2 = ((idx >> 1u64) & 1u64) | ((idx >> 2u64) & 2u64) | ((idx >> 3u64) & 4u64) | ((idx >> 4u64) & 8u64)
+                    let chosen = 0u64
+                    let cover = 0u8
+                    if pf2pri {
+                        if pf2 != 0u64 {
+                            chosen = pf2 + off
+                            cover = 2u8
+                        } else if pf1 != 0u64 {
+                            chosen = pf1
+                            cover = 1u8
+                        }
+                    } else if pf1 != 0u64 {
+                        chosen = pf1
+                        cover = 1u8
+                    } else if pf2 != 0u64 {
+                        chosen = pf2 + off
+                        cover = 2u8
+                    }
+                    let looked = (chosen ^ bplam) & 255u64
+                    c.fb[row_base + ux] = 0xFF000000u32 | (c.aga_rgb[looked] & 0x00FFFFFFu32)
+                    c.pf_cover[ux] = cover
+                    ux = ux + 1u64
+                }
+            } else {
+                ham_r = (c.color_argb[0u64] >> 16u32) & 0xFFu32
+                ham_g = (c.color_argb[0u64] >> 8u32) & 0xFFu32
+                ham_b = c.color_argb[0u64] & 0xFFu32
+                let sx = clip_x0
+                while sx < clip_x1 {
+                    if c.cop_midline {
+                        shade_ev = c.copper_apply_upto_ex(sx, shade_ev, false)
+                    }
+                    let ux = sx.to_u64()
+                    let idx = c.pf_planes[ux].to_u64()
+                    let bplam = ((c.bplcon4 >> 8u16) & 0xFFu16).to_u64()
+                    let px_argb = if dblpf {
+                        let pf1 = (idx & 1u64) | ((idx >> 1u64) & 2u64) | ((idx >> 2u64) & 4u64) | ((idx >> 3u64) & 8u64)
+                        let pf2 = ((idx >> 1u64) & 1u64) | ((idx >> 2u64) & 2u64) | ((idx >> 3u64) & 4u64) | ((idx >> 4u64) & 8u64)
+                        let pf2pri = (c.bplcon2 & 0x0040u16) != 0u16
+                        let off = pf2_colour_offset(c.bplcon3)
+                        let chosen = 0u64
+                        let cover = 0u8
+                        if pf2pri {
+                            if pf2 != 0u64 {
+                                chosen = pf2 + off
+                                cover = 2u8
+                            } else if pf1 != 0u64 {
+                                chosen = pf1
+                                cover = 1u8
+                            }
+                        } else if pf1 != 0u64 {
+                            chosen = pf1
+                            cover = 1u8
+                        } else if pf2 != 0u64 {
+                            chosen = pf2 + off
+                            cover = 2u8
+                        }
+                        c.pf_cover[ux] = cover
+                        let looked = (chosen ^ bplam) & 255u64
+                        0xFF000000u32 | (c.aga_rgb[looked] & 0x00FFFFFFu32)
+                    } else if ham && bpl_count >= 8u64 {
+                        c.pf_cover[ux] = 2u8
+                        let mode = idx & 3u64
+                        let val6 = ((idx >> 2u64) & 0x3Fu64).to_u32()
+                        match mode {
+                            0u64 => {
+                                let pal = (val6.to_u64() ^ bplam) & 63u64
+                                let col = 0xFF000000u32 | (c.aga_rgb[pal] & 0x00FFFFFFu32)
+                                ham_r = (col >> 16u32) & 0xFFu32
+                                ham_g = (col >> 8u32) & 0xFFu32
+                                ham_b = col & 0xFFu32
+                                col
+                            },
+                            1u64 => {
+                                ham_b = (val6 << 2u32) | (ham_b & 3u32)
+                                0xFF000000u32 | (ham_r << 16u32) | (ham_g << 8u32) | ham_b
+                            },
+                            2u64 => {
+                                ham_r = (val6 << 2u32) | (ham_r & 3u32)
+                                0xFF000000u32 | (ham_r << 16u32) | (ham_g << 8u32) | ham_b
+                            },
+                            _ => {
+                                ham_g = (val6 << 2u32) | (ham_g & 3u32)
+                                0xFF000000u32 | (ham_r << 16u32) | (ham_g << 8u32) | ham_b
+                            },
+                        }
+                    } else if ham && bpl_count >= 6u64 {
+                        c.pf_cover[ux] = 2u8
+                        let mode = (idx >> 4u64) & 3u64
+                        let val4 = (idx & 0x0Fu64).to_u32()
+                        let val8 = (val4 << 4u32) | val4
+                        match mode {
+                            0u64 => {
+                                let col = c.color_argb[(idx & 0x0Fu64) ^ (bplam & 0x0Fu64)]
+                                ham_r = (col >> 16u32) & 0xFFu32
+                                ham_g = (col >> 8u32) & 0xFFu32
+                                ham_b = col & 0xFFu32
+                                col
+                            },
+                            1u64 => {
+                                ham_b = val8
+                                0xFF000000u32 | (ham_r << 16u32) | (ham_g << 8u32) | ham_b
+                            },
+                            2u64 => {
+                                ham_r = val8
+                                0xFF000000u32 | (ham_r << 16u32) | (ham_g << 8u32) | ham_b
+                            },
+                            _ => {
+                                ham_g = val8
+                                0xFF000000u32 | (ham_r << 16u32) | (ham_g << 8u32) | ham_b
+                            },
+                        }
+                    } else if ehb && idx >= 32u64 {
+                        c.pf_cover[ux] = 2u8
+                        let base_c = c.color_argb[(idx & 31u64) ^ (bplam & 31u64)]
+                        0xFF000000u32 | ((base_c >> 1u32) & 0x007F7F7Fu32)
+                    } else {
+                        c.pf_cover[ux] = if idx != 0u64 { 2u8 } else { 0u8 }
+                        let looked = (idx ^ bplam) & 255u64
+                        0xFF000000u32 | (c.aga_rgb[looked] & 0x00FFFFFFu32)
+                    }
+                    c.fb[row_base + ux] = px_argb
+                    sx = sx + 1i32
+                }
+            }
+        }
+        c.pf_line_valid = true
+        c.finish_copper_replay()
+        return
     }
 
     for w in 0u32..fetch_words {

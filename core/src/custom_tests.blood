@@ -1150,3 +1150,147 @@ test "paula four channel dma mixes left and right" {
     // Channels 0 and 3 feed the left output, 1 and 2 the right.
     assert left == right
 }
+
+test "dual playfield composites independent PF1H and PF2H scrolls without shadow holes" {
+    let bus = custom_bus()
+    setup_lores_line(mut bus)
+    bus.custom.ddfstrt = 0x0030u16
+    bus.custom.ddfstop = 0x00D0u16
+    bus.custom.bplcon0 = 0x6400u16 // 6 planes, DBLPF
+    bus.custom.bplcon2 = 0x0024u16 // PF2PRI=0 (PF1 in front of PF2)
+    bus.custom.bplcon3 = 0x0C00u16 // PF2OF=3 (+8)
+    bus.custom.bplcon1 = 0x002Cu16 // PF1H=12 (+24 hires px), PF2H=2 (+4 hires px)
+    // Solid purple sky on PF2 (planes 2,4,6 -> color 7+8=15), foreground object on PF1
+    // at bit 32..47 (word 2 = 0xFFFF -> lores 32..47 -> hires 64..95 before scroll).
+    bus.custom.aga_rgb[0u64] = 0x00000000u32
+    bus.custom.aga_rgb[1u64] = 0x00E0F0FFu32 // snow (PF1 color 1)
+    bus.custom.aga_rgb[9u64] = 0x00660088u32 // sky (PF2 color 1 -> reg 9)
+    let i = 0u64
+    while i < 42u64 {
+        bus.chip[0x4100u64 + i] = 0xFFu8 // PF2 solid sky everywhere
+        i = i + 1u64
+    }
+    // PF1 plane 0 has 16 lores pixels set in word 2 (bytes +4, +5) -> fetched bit 32..47.
+    // With DDFSTRT=$30 (origin -32) and PF1H=12 (+24), base_x = -8.
+    // Bits 32..47 land at hires x = -8 + 64..95 = 56..87.
+    // Previously PF2 was suppressed at base_x2 + 64..95 = (-32+4)+64..95 = 36..67, leaving
+    // black COLOR00 holes at x=36..55 and overwriting PF1 at x=68..87!
+    bus.chip[0x4004u64] = 0xFFu8
+    bus.chip[0x4005u64] = 0xFFu8
+    bus.custom.bplpt[0u64] = 0x4000u32
+    bus.custom.bplpt[1u64] = 0x4100u32
+    bus.custom.bplpt[2u64] = 0x4200u32
+    bus.custom.bplpt[3u64] = 0x4300u32
+    bus.custom.bplpt[4u64] = 0x4400u32
+    bus.custom.bplpt[5u64] = 0x4500u32
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    let row = (60u64 - 44u64) * FB_W
+    // Left of PF1 (x=36..55) must remain purple sky, never black COLOR00.
+    assert bus.custom.fb[row + 36u64] == 0xFF660088u32
+    assert bus.custom.fb[row + 54u64] == 0xFF660088u32
+    // Entire PF1 object (x=56..87) must remain snow, never overwritten by PF2 sky.
+    assert bus.custom.fb[row + 56u64] == 0xFFE0F0FFu32
+    assert bus.custom.fb[row + 72u64] == 0xFFE0F0FFu32
+    assert bus.custom.fb[row + 87u64] == 0xFFE0F0FFu32
+    // Right of PF1 (x=88) must be purple sky.
+    assert bus.custom.fb[row + 88u64] == 0xFF660088u32
+    // With PF2PRI=1, solid PF2 sky covers PF1 everywhere.
+    bus.custom.bplpt[0u64] = 0x4000u32
+    bus.custom.bplpt[1u64] = 0x4100u32
+    bus.custom.bplpt[2u64] = 0x4200u32
+    bus.custom.bplpt[3u64] = 0x4300u32
+    bus.custom.bplpt[4u64] = 0x4400u32
+    bus.custom.bplpt[5u64] = 0x4500u32
+    bus.custom.bplcon2 = 0x0064u16 // PF2PRI=1
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    assert bus.custom.fb[row + 56u64] == 0xFF660088u32
+    assert bus.custom.fb[row + 87u64] == 0xFF660088u32
+}
+
+test "dual playfield with midline copper color00 split preserves BPLPT and independent scroll" {
+    let bus = custom_bus()
+    bus.custom.vpos = 60u32
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus.custom.bplcon0 = 0x4400u16 // 4 planes, DBLPF
+    bus.custom.bplcon1 = 0x001Au16 // PF1H=10 (+20), PF2H=1 (+2)
+    bus.custom.bplcon2 = 0x0024u16
+    bus.custom.bplcon3 = 0x0C00u16
+    bus.custom.diwstrt = 0x2C81u16
+    bus.custom.diwstop = 0x2CC1u16
+    bus.custom.ddfstrt = 0x0030u16
+    bus.custom.ddfstop = 0x00D0u16
+    bus.custom.bpl1mod = 0i16
+    bus.custom.bpl2mod = 0i16
+    bus.custom.aga_rgb[0u64] = 0x00004488u32
+    bus.custom.aga_rgb[1u64] = 0x00FF0000u32 // PF1 red
+    bus.custom.aga_rgb[9u64] = 0x0000FF00u32 // PF2 green
+    // Word 2 (bits 32..47): PF1 lands at (-32+20)+64..95 = 52..83; PF2 lands at (-32+2)+64..95 = 34..65.
+    bus.chip[0x4004u64] = 0xFFu8
+    bus.chip[0x4005u64] = 0xFFu8
+    bus.chip[0x4104u64] = 0xFFu8
+    bus.chip[0x4105u64] = 0xFFu8
+    bus.custom.bplpt[0u64] = 0x4000u32
+    bus.custom.bplpt[1u64] = 0x4100u32
+    bus.custom.bplpt[2u64] = 0x4200u32
+    bus.custom.bplpt[3u64] = 0x4300u32
+    // WAIT line 60 hp=$B0 (x=454); MOVE COLOR00,$000F; end
+    bus.write16(0x2000u32, 0x3CB1u16)
+    bus.write16(0x2002u32, 0xFFFEu16)
+    bus.write16(0x2004u32, 0x0180u16)
+    bus.write16(0x2006u32, 0x000Fu16)
+    bus.write16(0x2008u32, 0xFFFFu16)
+    bus.write16(0x200Au32, 0xFFFEu16)
+    bus.write16(0xDFF080u32, 0x0000u16)
+    bus.write16(0xDFF082u32, 0x2000u16)
+    bus.write16(0xDFF088u32, 0x0000u16)
+    bus.custom.run_copper_line(mut bus.chip, CHIP_RAM_MASK)
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    let row = (60u64 - 44u64) * FB_W
+    assert bus.custom.fb[row + 10u64] == 0xFF004488u32 // COLOR00 before split
+    assert bus.custom.fb[row + 34u64] == 0xFF00FF00u32 // PF2 green only
+    assert bus.custom.fb[row + 52u64] == 0xFFFF0000u32 // PF1 red over PF2 green
+    assert bus.custom.fb[row + 83u64] == 0xFFFF0000u32 // PF1 red only
+    assert bus.custom.fb[row + 500u64] == 0xFF0000FFu32 // COLOR00 after mid-line split
+    assert bus.custom.bplpt[0u64] == 0x4000u32 + 42u32 // 21 words fetched
+}
+
+test "AGA FMODE=3 fetch clock finishes before late Copper BPLxPT reload even with large BPLCON1" {
+    let bus = custom_bus()
+    bus.custom.vpos = 60u32
+    bus.custom.dmacon = DMA_MASTER | DMA_BPL | DMA_COPPER
+    bus.custom.bplcon0 = 0x1001u16 // 1 plane, ECSENA
+    bus.custom.bplcon1 = 0x000Fu16 | 0x0800u16 // PF1H = 15 + 32 = 47 lores px
+    bus.custom.bplcon3 = 0x0C20u16 // BRDRBLNK=1
+    bus.custom.fmode = 0x0003u16 // 64-bit fetch
+    bus.custom.diwstrt = 0x2CC1u16 // win_x0 = 128
+    bus.custom.diwstop = 0x2BC1u16 // win_x1 = 640
+    bus.custom.ddfstrt = 0x0038u16
+    bus.custom.ddfstop = 0x00B0u16 // 5 blocks (0x38..0xB8) = 20 words
+    bus.custom.bpl1mod = 0i16
+    bus.custom.bpl2mod = 0i16
+    bus.custom.aga_rgb[0u64] = 0x002299EEu32
+    bus.custom.color_argb[0u64] = 0xFF2299EEu32
+    bus.custom.aga_rgb[1u64] = 0x00FFFFFFu32
+    bus.custom.bplpt[0u64] = 0x4000u32
+    // WAIT line 60 hp=190 ($BE): runs after block 4 fetch at $B8, reloading BPL1PT for line 61.
+    bus.write16(0x2000u32, 0x3CBFu16)
+    bus.write16(0x2002u32, 0xFFFEu16)
+    bus.write16(0x2004u32, 0x00E0u16)
+    bus.write16(0x2006u32, 0x0000u16)
+    bus.write16(0x2008u32, 0x00E2u16)
+    bus.write16(0x200Au32, 0x5000u16)
+    bus.write16(0x200Cu32, 0xFFFFu16)
+    bus.write16(0x200Eu32, 0xFFFEu16)
+    bus.write16(0xDFF080u32, 0x0000u16)
+    bus.write16(0xDFF082u32, 0x2000u16)
+    bus.write16(0xDFF088u32, 0x0000u16)
+    bus.custom.run_copper_line(mut bus.chip, CHIP_RAM_MASK)
+    bus.custom.render_scanline(bus.chip.view_of(), CHIP_RAM_MASK)
+    let row = (60u64 - 44u64) * FB_W
+    // ECSENA+BRDRBLNK blanks the left border (x < 128) to pure black, while inside DIW shows COLOR00.
+    assert bus.custom.fb[row + 10u64] == 0xFF000000u32
+    assert bus.custom.fb[row + 140u64] == 0xFF2299EEu32
+    // Reloaded BPL1PT for line 61 must NOT be incremented by line 60's fetch words.
+    assert bus.custom.bplpt[0u64] == 0x00005000u32
+}
+
