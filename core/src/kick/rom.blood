@@ -2285,7 +2285,7 @@ pub fn bloodstart_trap(trap_id: u16, mut cpu: Cpu, mut bus: Bus) -> u32 {
                     setup_idle_screen(mut bus, bus.bk.idle_phase)
                 }
                 if bus.bk.booted_disk && tasks_have_peers(bus) {
-                    tasks_on_vblank(mut cpu, mut bus)
+                    let _ = tasks_on_vblank(mut cpu, mut bus)
                 }
                 400u32
             }

@@ -397,23 +397,24 @@ pub fn tasks_on_signal(mut cpu: Cpu, mut bus: Bus, task: u32) {
 }
 
 @overflow(wrap)
-pub fn tasks_on_vblank(mut cpu: Cpu, mut bus: Bus) {
-    if !tasks_have_peers(bus) { return }
+pub fn tasks_on_vblank(mut cpu: Cpu, mut bus: Bus) -> bool {
+    if !tasks_have_peers(bus) { return false }
     tasks_wake_waiters(mut bus)
-    if bus.bk.forbid_cnt > 0i32 { return }
-    if bus.bk.irq_depth > 0u32 { return }
-    if bus.bk.input_active { return }
+    if bus.bk.forbid_cnt > 0i32 { return false }
+    if bus.bk.irq_depth > 0u32 { return false }
+    if bus.bk.input_active { return false }
     // Quantum: honour task priority. Preempt if a higher-priority task is ready,
     // or round-robin among equal-priority ready tasks. Never preempt for a lower priority.
     let next = tasks_pick_ready(mut bus)
-    if next == 0u32 { return }
+    if next == 0u32 { return false }
     let cur = if bus.bk.this_task != 0u32 { bus.bk.this_task } else { BK_THIS_TASK }
-    if next == cur { return }
+    if next == cur { return false }
     if bus.read8(cur + TC_STATE) != TS_WAIT && task_pri(mut bus, next) < task_pri(mut bus, cur) {
         task_list_enqueue(mut bus, BK_EXEC_BASE + EXB_TASKREADY, next)
-        return
+        return false
     }
     tasks_switch_to_mode(mut cpu, mut bus, next, cpu.pc, true)
+    true
 }
 
 @overflow(wrap)

@@ -165,7 +165,7 @@ pub fn exec_vblank(mut cpu: Cpu, mut bus: Bus) -> u32 {
         if bus.bk.irq_depth == 0u32 {
             let _ = input_begin_handlers(mut cpu, mut bus)
         }
-        tasks_on_vblank(mut cpu, mut bus)
+        let _ = tasks_on_vblank(mut cpu, mut bus)
     } else if is_coper {
         bus.custom.intreq = bus.custom.intreq & (INT_COPER ^ 0xFFFFu16)
         irq_on_level3_int(mut cpu, mut bus, INTB_COPER)

@@ -327,6 +327,9 @@ priv fn irq_finish_chain(mut cpu: Cpu, mut bus: Bus) {
     if input_begin_handlers(mut cpu, mut bus) {
         return
     }
+    if bus.bk.irq_intnum == INTB_VERTB && tasks_on_vblank(mut cpu, mut bus) {
+        return
+    }
     cpu.pc = BK_RTE_STUB
 }
 

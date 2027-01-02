@@ -561,6 +561,28 @@ test "DeluxePaint V boots, opens the paint canvas, and paints on Bloodstart" {
             assert flipped != after
             assert m.cpu.linef_count == 0u64
             assert m.bus.bk.unimpl_seen == 0u32
+
+            // Hold RMB -> Pic. -> Load.. spawns DPaint ASL Process and loads the next artwork.
+            m.set_mouse(-120i32, -120i32, false, false)
+            m.run_frames(2u64)
+            m.set_mouse(-120i32, -120i32, false, false)
+            m.run_frames(2u64)
+            m.set_mouse(16i32, 4i32, false, false)
+            m.run_frames(2u64)
+            m.set_mouse(0i32, 0i32, false, true)
+            m.run_frames(4u64)
+            assert m.bus.bk.menu_open
+            assert m.bus.bk.menu_sel_m == 0i32
+            m.set_mouse(0i32, 14i32, false, true)
+            m.run_frames(4u64)
+            assert m.bus.bk.menu_sel_i == 0i32
+            m.set_mouse(0i32, 0i32, false, false)
+            m.run_frames(120u64)
+            assert !m.bus.bk.menu_open
+            let loaded = harness_fb_hash(m.bus.custom.fb.view_of())
+            assert loaded != flipped
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
         }
     }
 }
