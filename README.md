@@ -30,6 +30,8 @@ Amiblood is a four-package Blood workspace:
 - **`native/` (`amiga` -> `amiblood`)** — SDL2 + OpenGL 3.3 Core host with subtle 1084S CRT / Sharp / Smooth HD shaders, live audio, multi-disk swapping, and an autonomous headless testbench.
 - **`web/` (`amiblood_web` -> `amiblood-web.wasm`)** — Pure Blood `blood-web` WebAssembly island (WebGL2 + WebAudio PCM, zero user JS) with the Commodore 1084S CRT monitor layout, quick-launch swatches, fullscreen mode, and drag-and-drop `.adf` support.
 
+Subsystem documentation lives in [`docs/`](docs/README.md) ([architecture](docs/architecture.md), [bloodstart](docs/bloodstart.md), [exec](docs/exec.md), [dos](docs/dos.md), [graphics](docs/graphics.md), [intuition](docs/intuition.md), [devices](docs/devices.md), [whdload](docs/whdload.md), [differential testing](docs/differential_testing.md)).
+
 ---
 
 ## Build & Run
@@ -42,13 +44,16 @@ blood check --all-errors
 blood test --release
 
 # Fast (~11s) regression gate for OctaMED, DeluxePaint V, Deluxe Galaga, and all 3 demos
-./tools/test-apps.sh
+./tools/test_apps.sh
+
+# Side-by-side Kickstart 3.1 vs Bloodstart differential API probes
+./tools/run_kick_diff.sh
 
 # Build the release native binary
 blood build amiga.main --release -o amiblood
 
 # Build the WebAssembly island (.build/amiblood-web.wasm)
-./tools/build-wasm.sh
+./tools/build_wasm.sh
 ```
 
 ### Modes
@@ -90,10 +95,10 @@ blood build amiga.main --release -o amiblood
 blood run --release tools/compat_matrix.blood
 
 # Drive a live running amiblood window over /tmp/amiblood.ctl
-tools/amiblood-ctl inspect
-tools/amiblood-ctl shot /tmp/live.png
-tools/amiblood-ctl record 100 /tmp/live.mp4
-tools/amiblood-ctl send dblclick lmb
+tools/amiblood_ctl inspect
+tools/amiblood_ctl shot /tmp/live.png
+tools/amiblood_ctl record 100 /tmp/live.mp4
+tools/amiblood_ctl send dblclick lmb
 ```
 
 ---
