@@ -3,15 +3,32 @@ namespace amiga_core
 // Denise / Lisa: playfield fetch, HAM/EHB/DBLPF, sprites, collisions, interlace.
 
 @overflow(wrap)
-fn pf_scroll_px(bplcon1: u16, playfield2: bool, fmode: u16) -> i32 {
+fn pf_scroll_px(bplcon1: u16, playfield2: bool, fmode: u16, hires: bool, fetch_beam: i32) -> i32 {
     let h2 = if playfield2 { (bplcon1 >> 4u16) & 0x0Fu16 } else { bplcon1 & 0x0Fu16 }
     let h01 = if playfield2 { (bplcon1 >> 12u16) & 3u16 } else { (bplcon1 >> 8u16) & 3u16 }
     let h67 = if playfield2 { (bplcon1 >> 14u16) & 3u16 } else { (bplcon1 >> 10u16) & 3u16 }
     let mode = fmode & 3u16
     let wide = if mode == 3u16 { h67 } else if mode != 0u16 { h67 & 1u16 } else { 0u16 }
     let lores = h2.to_i32() + wide.to_i32() * 16i32
+    // On Denise/Lisa, bitplane shift registers load when the horizontal counter matches
+    // BPLCON1 modulo the fetch width. An unaligned DDFSTRT (e.g. Banshee AGA $48 in
+    // 64-bit FMODE=3) shifts the arrival phase relative to $81, creating a hidden
+    // BPLCON1 offset equal to (fetch_beam - $81) mod shifter_lores.
+    let shifter_lores: i32 = if mode == 3u16 {
+        if hires { 32i32 } else { 64i32 }
+    } else if mode != 0u16 {
+        if hires { 16i32 } else { 32i32 }
+    } else {
+        if hires { 8i32 } else { 16i32 }
+    }
+    let phase = (fetch_beam - 0x81i32) & (shifter_lores - 1i32)
+    let eff_lores = if phase != 0i32 {
+        (lores - phase) & (shifter_lores - 1i32)
+    } else {
+        lores
+    }
     // Framebuffer pixels are hires: one lores pixel is two columns, one half-lores step is one column.
-    lores * 2i32 + (h01.to_i32() / 2i32)
+    eff_lores * 2i32 + (h01.to_i32() / 2i32)
 }
 
 @overflow(wrap)
@@ -402,8 +419,8 @@ fn Custom.render_scanline_body(mut c: Custom, chip: [u8], chip_mask: u32) {
         ddf_s.to_i32() * 2i32 + 17i32
     }
     let base_origin = (fetch_beam - 0x81i32) * 2i32
-    let scroll = pf_scroll_px(c.bplcon1, false, c.fmode)
-    let scroll2 = pf_scroll_px(c.bplcon1, true, c.fmode)
+    let scroll = pf_scroll_px(c.bplcon1, false, c.fmode, hires, fetch_beam)
+    let scroll2 = pf_scroll_px(c.bplcon1, true, c.fmode, hires, fetch_beam)
     let base_x = base_origin + scroll
     let base_x2 = base_origin + scroll2
 
@@ -455,8 +472,8 @@ fn Custom.render_scanline_body(mut c: Custom, chip: [u8], chip_mask: u32) {
                 let fetch_h = ddf_s_eff + (w / words_per_block) * unit
                 let fetch_x = ((fetch_h * 2u32).to_i32() - 0x81i32) * 2i32
                 pix_ev = c.copper_apply_upto(fetch_x, pix_ev)
-                scroll = pf_scroll_px(c.bplcon1, false, c.fmode)
-                scroll2 = pf_scroll_px(c.bplcon1, true, c.fmode)
+                scroll = pf_scroll_px(c.bplcon1, false, c.fmode, hires, fetch_beam)
+                scroll2 = pf_scroll_px(c.bplcon1, true, c.fmode, hires, fetch_beam)
                 base_x = base_origin + scroll
                 base_x2 = base_origin + scroll2
             }

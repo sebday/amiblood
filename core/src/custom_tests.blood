@@ -1575,3 +1575,15 @@ test "manual SPRxDATA arm does not trigger Agnus sprite DMA before VSTOP" {
     assert bus.custom.fb[(66u64 - 44u64) * FB_W + 62u64] == 0xFF00FF00u32
     assert bus.custom.fb[(67u64 - 44u64) * FB_W + 62u64] == 0xFF00FF00u32
 }
+
+test "unaligned AGA FMODE=3 DDFSTRT applies Lisa shifter phase offset to BPLCON1" {
+    // Standard aligned DDFSTRT=$38 (fetch_beam=$81): phase=0, BPLCON1=$8800 is +32 lores (+64 hires).
+    assert pf_scroll_px(0x8800u16, false, 0x000Fu16, false, 0x81i32) == 64i32
+    // Banshee AGA DDFSTRT=$48 (fetch_beam=$A1, +32 lores from $81): phase=32 mod 64,
+    // so BPLCON1=$8800 is zero delay and $AA88/$AAEE shift by +17/+29 hires pixels
+    // (keeping Banshee's 16-lores-pixel scroll margin clipped behind DIWSTRT=$C1).
+    let beam_48 = 0x48i32 * 2i32 + 17i32
+    assert pf_scroll_px(0x8800u16, false, 0x000Fu16, false, beam_48) == 0i32
+    assert pf_scroll_px(0xAA88u16, false, 0x000Fu16, false, beam_48) == 17i32
+    assert pf_scroll_px(0xAAEEu16, false, 0x000Fu16, false, beam_48) == 29i32
+}
