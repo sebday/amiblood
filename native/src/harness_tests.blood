@@ -1028,3 +1028,60 @@ test "Bloodbench Drop ADF icon triggers PickAdf and dropped ADF boots cleanly" {
     }
 }
 
+test "Bloodbench Mount Disk Folder groups multi-disk ADFs on DH1 and ejects cleanly" {
+    provide { std.sys.Host } {
+        let g1 = adf_group_title_and_disk("/tmp/The Settlers-1.adf")
+        assert g1.0 == "The Settlers" && g1.1 == 1u32
+        let g2 = adf_group_title_and_disk("/tmp/SWOS 96-97-2.adf")
+        assert g2.0 == "SWOS 96-97" && g2.1 == 2u32
+        let g3 = adf_group_title_and_disk("/tmp/Speedball 2-1.adf")
+        assert g3.0 == "Speedball 2" && g3.1 == 1u32
+        let g4 = adf_group_title_and_disk("/tmp/Cannon Fodder (Disk 3 of 3).adf")
+        assert g4.0 == "Cannon Fodder" && g4.1 == 3u32
+        let g5 = adf_group_title_and_disk("/tmp/deluxe-galaga.adf")
+        assert g5.0 == "deluxe-galaga" && g5.1 == 0u32
+
+        let tmp = "/tmp/amiblood-test-dh1"
+        std.sys.Fs.make_dir_all(tmp)?
+        let blank = Vec.filled<u8>(amiga_core.ADF_SIZE, 0u8)
+        std.sys.Fs.write("${tmp}/TestGame-1.adf", blank.clone())?
+        std.sys.Fs.write("${tmp}/TestGame-2.adf", blank.clone())?
+        std.sys.Fs.write("${tmp}/TestGame-3.adf", blank.clone())?
+        std.sys.Fs.write("${tmp}/Solo-1.adf", blank)?
+
+        let live = bloodbench_live_new()?
+        live.os.skip_boot()
+        // Dropping a folder onto Drop ADF mounts it as DH1: with grouped titles.
+        let folder: Vec<str> = [tmp.clone()]
+        assert bloodbench_boot_dropped_adfs(mut live, folder)?
+        assert live.os.vfs.find("DH1:", "Solo") is .Some(_)
+        assert live.os.vfs.find("DH1:", "TestGame") is .Some(_)
+
+        // Launching grouped 3-disk game loads Disk 1 in DF0, Disk 2 in DF1, queues 3 disks fullscreen.
+        let .Some(ent_i) = live.os.vfs.find("DH1:", "TestGame") else { assert false; return }
+        let idx = live.os.vfs.entries[ent_i].app_id - amigabos.APP_ADF_BASE
+        bloodbench_launch(mut live, idx)?
+        assert live.emu_live
+        assert live.screen_mode == 1u8
+        assert live.active_title == "TestGame"
+        assert live.active_disks.len() == 3u64
+        assert live.emu.bus.floppy.drive[0u64].inserted
+        assert live.emu.bus.floppy.drive[1u64].inserted
+
+        // Ejecting DH1: via Tools menu (row 5 when DH1: is mounted) removes the volume.
+        live.os.on_pointer_down(230i32, 4i32, 2u8)
+        live.os.on_pointer_move(230i32, 11i32 + 2i32 + 5i32 * 10i32 + 4i32)
+        live.os.on_pointer_up(2u8)
+        bloodbench_apply_actions(mut live)?
+        assert live.games.len() == live.base_games_count
+        assert live.os.vfs.find("DH1:", "TestGame") is .None
+
+        // Dropping just Disk 1 auto-discovers sibling Disk 2 and Disk 3.
+        let one: Vec<str> = ["${tmp}/TestGame-1.adf"]
+        assert bloodbench_boot_dropped_adfs(mut live, one)?
+        assert live.active_title == "TestGame"
+        assert live.active_disks.len() == 3u64
+        assert live.emu.bus.floppy.drive[1u64].inserted
+    }
+}
+

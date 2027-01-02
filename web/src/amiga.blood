@@ -1024,6 +1024,7 @@ fn handle_os_actions(mut s: State, acts: Vec<amigabos.OsAction>, mut cmds: web.C
             .PickAdf => {
                 s.load_err = "Drop an .adf onto the window"
             },
+            .EjectDiskDir => {},
             .None => {},
         }
     }

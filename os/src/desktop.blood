@@ -41,6 +41,7 @@ pub enum OsAction {
     LoadPath(str)
     Close68k(u32)
     PickAdf
+    EjectDiskDir
 }
 
 pub struct DeskIcon {
@@ -521,6 +522,9 @@ fn default_desktop_icons(vfs: Vfs, fb_w: u64, ui_mode: u8) -> Vec<DeskIcon> {
     }
     if vfs_has_volume(vfs, "DF0:") {
         icons.push(DeskIcon { x: 278i32, y: 112i32, kind: ICON_DISK, label: "DF0", volume: "DF0:", app_id: APP_NONE, selected: false })
+    }
+    if vfs_has_volume(vfs, "DH1:") {
+        icons.push(DeskIcon { x: 278i32, y: 154i32, kind: ICON_DISK, label: "DH1", volume: "DH1:", app_id: APP_NONE, selected: false })
     }
 
     // Extra Games: titles that are not in the freeware grid still appear.
@@ -1268,6 +1272,26 @@ fn AmigaBos.close_window(mut os: AmigaBos, id: u32) {
     }
 }
 
+pub fn AmigaBos.close_volume_windows(mut os: AmigaBos, volume: str) {
+    let out: Vec<Window> = []
+    let closed_active = false
+    for i in 0u64..os.windows.len() {
+        if os.windows[i].kind == WIN_DRAWER && os.windows[i].volume == volume {
+            if os.windows[i].id == os.active_win { closed_active = true }
+        } else {
+            out.push(clone_window(os.windows[i]))
+        }
+    }
+    os.windows = move out
+    if closed_active {
+        os.active_win = if os.windows.len() > 0u64 {
+            os.windows[os.windows.len() - 1u64].id
+        } else {
+            0u32
+        }
+    }
+}
+
 pub fn AmigaBos.open_drawer(mut os: AmigaBos, volume: str, x: i32, y: i32, w: i32, h: i32) {
     for i in 0u64..os.windows.len() {
         if os.windows[i].kind == WIN_DRAWER && os.windows[i].volume == volume {
@@ -1476,7 +1500,7 @@ fn AmigaBos.launch_app(mut os: AmigaBos, app_id: u8) {
     } else if app_id == APP_DROP_ADF {
         os.actions.push(.FloppyClick)
         os.actions.push(.PickAdf)
-        os.set_status("Drop .adf onto window or pick a file...")
+        os.set_status("Drop .adf or folder onto window, or pick...")
     } else if app_id >= APP_ADF_BASE {
         os.actions.push(.BootAdf(app_id - APP_ADF_BASE))
     }
@@ -1852,12 +1876,12 @@ fn menu_col_x(col: i32) -> i32 {
 
 fn menu_drop_w() -> i32 { 184i32 }
 
-fn menu_item_count(col: i32) -> i32 {
+fn menu_item_count(col: i32, os: AmigaBos) -> i32 {
     match col {
         0i32 => 6i32,
         1i32 => 10i32,
         2i32 => 8i32,
-        3i32 => 5i32,
+        3i32 => if vfs_has_volume(os.vfs, "DH1:") { 6i32 } else { 5i32 },
         _ => 5i32,
     }
 }
@@ -1905,7 +1929,8 @@ fn menu_item_label(col: i32, row: i32, os: AmigaBos) -> str {
             1i32 => "Preferences",
             2i32 => if os.muted { "* Mute Sound" } else { "  Mute Sound" },
             3i32 => if os.ui_mode == MODE_CLASSIC { "* Mode: Classic 3.1" } else { "* Mode: Enhanced" },
-            _ => "Restart All",
+            4i32 => "Restart All",
+            _ => "Eject Disk (DH1:)",
         }
     } else {
         match row {
@@ -2378,6 +2403,7 @@ fn AmigaBos.exec_menu_item(mut os: AmigaBos, col: i32, row: i32) {
             os.set_status(if next_mode == MODE_CLASSIC { "Mode: Classic 3.1" } else { "Mode: Enhanced" })
         }
         else if row == 4i32 { os.cold_boot() }
+        else if row == 5i32 && vfs_has_volume(os.vfs, "DH1:") { os.actions.push(.EjectDiskDir) }
     } else if col == 4i32 {
         if row == 0i32 { os.shader_id = SHADER_SHARP; os.actions.push(.SetShader(SHADER_SHARP)) }
         else if row == 1i32 { os.shader_id = SHADER_CRT; os.actions.push(.SetShader(SHADER_CRT)) }
@@ -2406,7 +2432,7 @@ fn AmigaBos.update_menu_hover(mut os: AmigaBos) {
     } else {
         let bx = menu_col_x(os.menu_col)
         let bw = menu_drop_w()
-        let cnt = menu_item_count(os.menu_col)
+        let cnt = menu_item_count(os.menu_col, os)
         let row = (os.my - TOPBAR_H - 2i32) / 10i32
         if os.mx >= bx && os.mx < bx + bw && row >= 0i32 && row < cnt {
             os.menu_row = row
@@ -3180,7 +3206,7 @@ pub fn AmigaBos.render(mut os: AmigaBos) {
         // RMB dropdown: paper + ink follow the active Light/Dark palette
         let bx = menu_col_x(os.menu_col)
         let bw = menu_drop_w()
-        let cnt = menu_item_count(os.menu_col)
+        let cnt = menu_item_count(os.menu_col, os)
         let bh = cnt * 10i32 + 4i32
         fill_rect(mut os.fb, bx, TOPBAR_H, bw, bh, pal.menu_bg)
         draw_rect_outline(mut os.fb, bx, TOPBAR_H, bw, bh, pal.shadow)

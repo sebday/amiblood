@@ -5,7 +5,7 @@ namespace amiga
 // that game's boot floppy and reset.
 
 pub const GAMES_ADF: str = "/mnt/internal/Software/Amiga/games/Games.adf"
-pub const GAMES_BOOT: str = "/mnt/internal/Software/Amiga/games/.boot"
+pub const GAMES_BOOT: str = "/mnt/internal/Software/Amiga/games/adfs"
 pub const FLOPPY_LIB: str = "/home/seb/Downloads/FS-UAE Full Database +CDRoms7Z/AutoPlay/Docs/fs-uae/Floppies"
 pub const LAUNCH_MAGIC: u32 = 0x414D0000u32
 

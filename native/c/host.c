@@ -2416,20 +2416,17 @@ void host_drop_clear(void)
     H.drop_count = 0;
 }
 
-void host_pick_adf(void)
+static void host_pick_dir_internal(void)
 {
-    if (!H.ready)
-        return;
-    SDL_SetRelativeMouseMode(SDL_FALSE);
-    FILE *fp = popen(
-        "zenity --file-selection --title='Insert Amiga Floppy (ADF)' "
-        "--file-filter='Amiga Disk Images (*.adf) | *.adf *.ADF' "
-        "--file-filter='All files | *' "
-        "--multiple --separator='\n' 2>/dev/null",
-        "r");
+    const char *cmd =
+        (access("/mnt/internal/Software/Amiga/games/adfs", R_OK | X_OK) == 0)
+            ? "zenity --file-selection --directory --title='Mount Amiga Disk Folder (ADFs)' "
+              "--filename='/mnt/internal/Software/Amiga/games/adfs/' 2>/dev/null"
+            : "zenity --file-selection --directory --title='Mount Amiga Disk Folder (ADFs)' 2>/dev/null";
+    FILE *fp = popen(cmd, "r");
     if (fp) {
         char line[4096];
-        while (fgets(line, (int)sizeof(line), fp)) {
+        if (fgets(line, (int)sizeof(line), fp)) {
             size_t n = strlen(line);
             while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
                 n--;
@@ -2442,6 +2439,54 @@ void host_pick_adf(void)
             }
         }
         pclose(fp);
+    }
+}
+
+void host_pick_adf(void)
+{
+    if (!H.ready)
+        return;
+    SDL_SetRelativeMouseMode(SDL_FALSE);
+    const char *cmd =
+        (access("/mnt/internal/Software/Amiga/games/adfs", R_OK | X_OK) == 0)
+            ? "zenity --file-selection --title='Drop ADF or Mount Folder' "
+              "--filename='/mnt/internal/Software/Amiga/games/adfs/' "
+              "--file-filter='Amiga Disk Images (*.adf) | *.adf *.ADF' "
+              "--file-filter='All files | *' "
+              "--multiple --separator='\n' "
+              "--extra-button='Mount Folder...' 2>/dev/null"
+            : "zenity --file-selection --title='Drop ADF or Mount Folder' "
+              "--file-filter='Amiga Disk Images (*.adf) | *.adf *.ADF' "
+              "--file-filter='All files | *' "
+              "--multiple --separator='\n' "
+              "--extra-button='Mount Folder...' 2>/dev/null";
+    int want_dir = 0;
+    FILE *fp = popen(cmd, "r");
+    if (fp) {
+        char line[4096];
+        while (fgets(line, (int)sizeof(line), fp)) {
+            size_t n = strlen(line);
+            while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+                n--;
+            if (n == 0)
+                continue;
+            if (strcmp(line, "Mount Folder...") == 0) {
+                want_dir = 1;
+                break;
+            }
+            if (H.drop_count < DROP_CAP) {
+                if (n >= sizeof(H.drop_paths[0]))
+                    n = sizeof(H.drop_paths[0]) - 1;
+                memcpy(H.drop_paths[H.drop_count], line, n);
+                H.drop_paths[H.drop_count][n] = '\0';
+                H.drop_count++;
+            }
+        }
+        pclose(fp);
+    }
+    if (want_dir) {
+        H.drop_count = 0;
+        host_pick_dir_internal();
     }
     if (H.win)
         SDL_RaiseWindow(H.win);
