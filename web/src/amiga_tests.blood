@@ -82,6 +82,9 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     let found_love = false
     let found_real = false
     let found_desert = false
+    let found_enigma = false
+    let found_woc = false
+    let found_242 = false
     for i in 0u64..os.vfs.entries.len() {
         if os.vfs.entries[i].volume == "Demos:" && os.vfs.entries[i].name == "State of the Art" {
             found_sota = true
@@ -123,6 +126,18 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
             found_desert = true
             assert os.vfs.entries[i].app_id == amigabos.APP_ADF_BASE + 17u8
         }
+        if os.vfs.entries[i].volume == "Demos:" && os.vfs.entries[i].name == "Enigma" {
+            found_enigma = true
+            assert os.vfs.entries[i].app_id == amigabos.APP_ADF_BASE + 18u8
+        }
+        if os.vfs.entries[i].volume == "Demos:" && os.vfs.entries[i].name == "World of Commodore" {
+            found_woc = true
+            assert os.vfs.entries[i].app_id == amigabos.APP_ADF_BASE + 19u8
+        }
+        if os.vfs.entries[i].volume == "Demos:" && os.vfs.entries[i].name == "242" {
+            found_242 = true
+            assert os.vfs.entries[i].app_id == amigabos.APP_ADF_BASE + 20u8
+        }
     }
     assert found_sota
     assert found_jesus
@@ -135,6 +150,9 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert found_love
     assert found_real
     assert found_desert
+    assert found_enigma
+    assert found_woc
+    assert found_242
     assert disk_file(0u8) == "octamed.adf"
     assert disk_file2(0u8) == "octamed-jungle.adf"
     assert disk_file3(0u8) == "octamed-jungle-2.adf"
@@ -154,6 +172,12 @@ test "web desktop shows pure AmiBlood icons without personal web icons" {
     assert disk_file(17u8) == "desert-dream.adf"
     assert disk_file2(17u8) == "desert-dream-2.adf"
     assert disk_count_for(17u8) == 2u8
+    assert disk_file(18u8) == "enigma.adf"
+    assert disk_count_for(18u8) == 1u8
+    assert disk_file(19u8) == "world-of-commodore.adf"
+    assert disk_count_for(19u8) == 1u8
+    assert disk_file(20u8) == "242.adf"
+    assert disk_count_for(20u8) == 1u8
     assert disk_url("deluxe-galaga.adf") == "/disks/deluxe-galaga.adf"
     assert amiga_raw_from_key("F1") == 0x50u8
     assert amiga_raw_from_key("F2") == 0x51u8
@@ -289,6 +313,9 @@ test "Monitor chrome renders swatches and theme/shader/faq handlers update state
     assert html.contains("/images/demos/love.png")
     assert html.contains("/images/demos/real.png")
     assert html.contains("/images/demos/desertdream.png")
+    assert html.contains("/images/demos/enigma.png")
+    assert html.contains("/images/demos/woc.png")
+    assert html.contains("/images/demos/242.png")
 
     let cmds = web.Cmds.new<Msg>()
     // Auto-detected system dark theme updates state until manually overridden

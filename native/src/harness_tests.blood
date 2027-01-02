@@ -1220,3 +1220,55 @@ test "Desert Dream boots from both disks and renders with audio on Bloodstart" {
     }
 }
 
+test "Enigma boots and renders PAL overscan with audio on Bloodstart" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/enigma.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/enigma.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(1000u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert m.bus.custom.fb_h >= 270u64
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 1.0
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.005f64
+        }
+    }
+}
+
+test "World of Commodore boots and renders with audio on Bloodstart" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/world-of-commodore.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/world-of-commodore.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(1000u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 20.0
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.005f64
+        }
+    }
+}
+
+test "242 boots and renders with audio on Bloodstart" {
+    provide { std.sys.Host } {
+        if std.sys.Fs.exists("disks/242.adf")? {
+            let m = amiga_core.Amiga.new_bloodstart()
+            let bytes = std.sys.Fs.read("disks/242.adf")?
+            assert m.insert_adf(0u64, move bytes, false)
+            m.reset()
+            m.run_frames(800u64)
+            assert m.cpu.linef_count == 0u64
+            assert m.bus.bk.unimpl_seen == 0u32
+            assert harness_non_black_pct(m.bus.custom.fb.view_of()) > 30.0
+            let audio = m.mix_audio()
+            assert harness_audio_rms(audio.view_of()) > 0.005f64
+        }
+    }
+}
+
